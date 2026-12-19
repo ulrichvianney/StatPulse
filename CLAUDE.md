@@ -50,6 +50,15 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
 été modifié.
 
+## Branches et workflow Git
+
+- `develop` est la branche principale (par défaut sur GitHub) : toute PR la cible.
+- `main` ne reçoit que les releases (merge de `develop` à chaque version).
+- Jamais de commit direct sur `develop` ni sur `main` : une branche `feature/...` par
+  sujet, puis une PR vers `develop`. Commits petits, messages en français.
+- Chaque itération a son milestone et ses issues GitHub ; la PR les référence
+  (`Closes #n` seulement si tous les critères de l'issue sont vérifiés, sinon `Refs #n`).
+
 ## Règles non négociables
 
 1. **Secrets** : jamais dans le repo, ni dans les logs, ni dans l'app mobile.
