@@ -3,7 +3,13 @@ name = "statpulse"
 version = "0.0.0"
 description = "Mono-repo StatPulse : racine du workspace uv"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "statpulse-api",
+    "statpulse-core",
+    "statpulse-engine",
+    "statpulse-providers",
+    "statpulse-worker",
+]
 
 [dependency-groups]
 dev = [
@@ -15,6 +21,13 @@ dev = [
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+statpulse-api = { workspace = true }
+statpulse-core = { workspace = true }
+statpulse-engine = { workspace = true }
+statpulse-providers = { workspace = true }
+statpulse-worker = { workspace = true }
 
 [tool.uv.workspace]
 members = ["services/*", "packages/py/*"]
@@ -32,7 +45,20 @@ python_version = "3.12"
 strict = true
 exclude = ["research/", "/alembic/versions/"]
 explicit_package_bases = true
+mypy_path = "packages/py/core/src:packages/py/engine/src:packages/py/providers/src:services/api/src:services/worker/src"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+addopts = "--import-mode=importlib"
 testpaths = ["packages", "services"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["statpulse_api", "statpulse_core", "statpulse_engine", "statpulse_providers", "statpulse_worker"]
+
+[[tool.mypy.overrides]]
+module = ["celery", "celery.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["statpulse_worker.tasks"]
+disallow_untyped_decorators = false

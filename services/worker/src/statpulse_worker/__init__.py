@@ -1,0 +1,1 @@
+"""Worker Celery de StatPulse."""
