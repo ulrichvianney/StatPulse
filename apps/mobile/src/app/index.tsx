@@ -32,11 +32,8 @@ export default function HomeScreen() {
 
   return (
     <View className="flex-1 gap-4 bg-background p-6">
-      <View className="flex-row items-start justify-between gap-4">
-        <View className="flex-1">
-          <Text className="text-xl font-bold text-foreground">{t.title}</Text>
-          <Text className="text-md text-muted">{t.tagline}</Text>
-        </View>
+      <View className="flex-row items-center justify-between gap-4">
+        <Text className="flex-1 text-md text-muted">{t.tagline}</Text>
         <Pressable
           onPress={toggleLocale}
           accessibilityRole="button"
