@@ -39,7 +39,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 
 ## Commandes
 
-- `docker compose -f infra/docker-compose.yml up -d` : PostgreSQL, Redis, API, worker
+- `docker compose --env-file .env -f infra/docker-compose.yml up -d` : PostgreSQL, Redis,
+  API, worker (`--env-file .env` est nécessaire : Compose ne lit sinon que `infra/.env`)
+- `uv run alembic upgrade head` : applique les migrations (`alembic.ini` à la racine,
+  `DATABASE_URL` dans `.env`)
 - `pnpm lint` · `pnpm typecheck` · `pnpm test`
 - `uv run ruff check .` · `uv run mypy packages services` · `uv run pytest`
 - `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
