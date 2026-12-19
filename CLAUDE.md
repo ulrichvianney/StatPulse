@@ -35,6 +35,13 @@ infra/                 docker-compose, Dockerfiles, Caddy
 docs/adr/              décisions d'architecture (une par fichier)
 ```
 
+Front (web et mobile) : React, **Tailwind CSS 4** pour tous les styles (via Uniwind sur
+mobile), **Zustand** pour l'état client partagé. Pas de CSS écrit à la main, de CSS
+Modules, de `StyleSheet` ni de `style={{…}}` ; les seuls fichiers CSS sont les points
+d'entrée Tailwind et le thème partagé `packages/ts/ui-tokens/theme.css`. Exception : les
+API qui n'acceptent qu'une couleur (options de navigation, `ActivityIndicator`) utilisent
+les tokens TypeScript. Voir `docs/adr/0002-tailwind-uniwind-zustand.md`.
+
 Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 
 ## Commandes

@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { colors, spacing, typography } from "@statpulse/ui-tokens";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { colors } from "@statpulse/ui-tokens";
 import type { components } from "@statpulse/api-client";
 import { api } from "@/lib/api";
-import { defaultLocale, messages } from "@/lib/messages";
+import { useLocaleStore, useMessages } from "@/stores/locale";
 
 type Health = components["schemas"]["HealthResponse"];
-const t = messages[defaultLocale];
 
 export default function HomeScreen() {
+  const { locale, toggleLocale } = useLocaleStore();
+  const t = useMessages();
   const [health, setHealth] = useState<Health | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -30,22 +31,28 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>{t.title}</Text>
-      <Text style={styles.muted}>{t.tagline}</Text>
+    <View className="flex-1 gap-4 bg-background p-6">
+      <View className="flex-row items-start justify-between gap-4">
+        <View className="flex-1">
+          <Text className="text-xl font-bold text-foreground">{t.title}</Text>
+          <Text className="text-md text-muted">{t.tagline}</Text>
+        </View>
+        <Pressable
+          onPress={toggleLocale}
+          accessibilityRole="button"
+          accessibilityLabel={t.switchLanguage}
+          className="min-h-11 min-w-11 items-center justify-center rounded-sm border border-border active:bg-surface"
+        >
+          <Text className="text-sm text-foreground">{locale === "fr" ? "EN" : "FR"}</Text>
+        </Pressable>
+      </View>
       {failed ? (
-        <Text style={[styles.text, { color: colors.danger }]}>{t.unreachable}</Text>
+        <Text className="text-md text-danger">{t.unreachable}</Text>
       ) : health ? (
-        <View style={styles.card}>
-          <Text style={styles.text}>
-            {t.apiStatus} : {health.status}
-          </Text>
-          <Text style={styles.text}>
-            {t.version} : {health.version}
-          </Text>
-          <Text style={styles.text}>
-            {t.database} : {health.database}
-          </Text>
+        <View className="gap-2 rounded-md border border-border bg-surface p-4">
+          <Row label={t.apiStatus} value={health.status} />
+          <Row label={t.version} value={health.version} />
+          <Row label={t.database} value={health.database} />
         </View>
       ) : (
         <ActivityIndicator color={colors.primary} accessibilityLabel={t.loading} />
@@ -54,17 +61,11 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: spacing.lg, gap: spacing.md },
-  title: { color: colors.text, fontSize: typography.size.xl, fontWeight: "700" },
-  muted: { color: colors.textMuted, fontSize: typography.size.md },
-  text: { color: colors.text, fontSize: typography.size.md },
-  card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-});
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="flex-row justify-between gap-4">
+      <Text className="text-md text-muted">{label}</Text>
+      <Text className="text-md font-medium text-foreground">{value}</Text>
+    </View>
+  );
+}

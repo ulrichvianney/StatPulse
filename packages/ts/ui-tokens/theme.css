@@ -1,0 +1,23 @@
+/* Thème Tailwind partagé par le web et le mobile.
+   Mêmes valeurs que src/index.ts : un test échoue si les deux divergent. */
+@theme {
+  --color-background: #0b1220;
+  --color-surface: #131c2e;
+  --color-border: #24324d;
+  --color-foreground: #e8edf6;
+  --color-muted: #8fa0bd;
+  --color-primary: #3b82f6;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+}

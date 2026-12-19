@@ -1,3 +1,5 @@
+import "../global.css";
+
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { colors } from "@statpulse/ui-tokens";
@@ -9,7 +11,7 @@ export default function RootLayout() {
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: colors.surface },
-          headerTintColor: colors.text,
+          headerTintColor: colors.foreground,
           contentStyle: { backgroundColor: colors.background },
         }}
       />
