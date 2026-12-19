@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Installer les dépendances
+        run: |
+          pnpm install --frozen-lockfile
+          uv sync --frozen
+
+      - name: TypeScript — lint, types, tests
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+
+      - name: Python — lint, types, tests
+        run: |
+          uv run ruff check .
+          uv run mypy packages services
+          uv run pytest
+
+      - name: Le client API est à jour
+        run: |
+          pnpm gen:api
+          git diff --exit-code -- services/api/openapi.json packages/ts/api-client
