@@ -1,7 +1,8 @@
-// Interface bilingue dès le départ (règle 9). Le choix de langue dynamique viendra avec l'i18n complète.
+// Interface bilingue (règle 9). La langue courante est dans stores/locale.ts.
 export const messages = {
   fr: {
     title: "StatPulse",
+    switchLanguage: "Switch to English",
     tagline: "Analyse statistique de football",
     apiStatus: "État de l'API",
     version: "Version",
@@ -11,6 +12,7 @@ export const messages = {
   },
   en: {
     title: "StatPulse",
+    switchLanguage: "Passer en français",
     tagline: "Football statistical analysis",
     apiStatus: "API status",
     version: "Version",
