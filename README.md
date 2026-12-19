@@ -38,7 +38,9 @@ docs/adr/              décisions d'architecture
 cp .env.example .env          # puis renseigner les valeurs
 pnpm install
 uv sync
-docker compose -f infra/docker-compose.yml up -d
+docker compose --env-file .env -f infra/docker-compose.yml up -d
+uv run alembic upgrade head   # crée feature_flags et job_runs
+curl localhost:8000/health
 ```
 
 ## Commandes
