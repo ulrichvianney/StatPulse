@@ -7,14 +7,20 @@
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "gen:api": "uv run python services/api/scripts/export_openapi.py && pnpm --filter @statpulse/api-client gen"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
     "prettier": "^3.10.3",
     "turbo": "^2.11.17",
-    "typescript": "^7.1.2"
-  }
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.9.1"
 }
