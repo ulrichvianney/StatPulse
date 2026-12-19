@@ -1,0 +1,20 @@
+{
+  "name": "statpulse",
+  "private": true,
+  "description": "Analyse statistique de football : mono-repo StatPulse",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,83 @@
+# CLAUDE.md — règles du projet (mono-repo pronostics football)
+
+Ce fichier est lu par Claude Code à chaque session. Il décrit ce qu'est le projet et
+les règles à respecter. Le document de référence complet est « Application de
+pronostics sportifs — Analyse experte et cahier des charges v2 » (onglets Analyse,
+Prototype football — résultats, Plan de développement).
+
+## Le produit
+
+Application mobile (iOS + Android) d'analyse statistique de matchs de football :
+probabilités 1N2, Over/Under 2,5, BTTS, score le plus probable, facteurs explicatifs
+(forme, absences, contexte), track record public et vérifiable. Modèle freemium avec
+abonnement VIP. Périmètre initial : Premier League, Liga, Serie A, Bundesliga,
+Ligue 1, Ligue des champions, Ligue Europa.
+
+C'est une app d'ANALYSE, pas de paris. Ne jamais ajouter : lien, logo, code promo
+ou publicité de bookmaker ; bouton « Parier » ; promesse de gains. Le module
+« value bets » existe dans le code mais reste désactivé par feature flag
+(`value_bets_enabled = false` par défaut, par pays et par plateforme).
+
+## Structure
+
+```
+apps/mobile            Expo (React Native, TypeScript, Expo Router)
+apps/web               Next.js : landing, track record public, back-office
+services/api           FastAPI
+services/worker        Celery + Celery Beat
+packages/py/core       modèles SQLAlchemy, settings, référentiel
+packages/py/engine     moteur de prédiction (Dixon-Coles, Elo, combinaison, absences)
+packages/py/providers  connecteurs API-Sports / football-data, cache brut, quotas
+packages/ts/api-client client TypeScript GÉNÉRÉ depuis l'OpenAPI de services/api
+packages/ts/ui-tokens  couleurs, typo, espacements partagés
+research/              prototype et backtests (jamais importé par la production)
+infra/                 docker-compose, Dockerfiles, Caddy
+docs/adr/              décisions d'architecture (une par fichier)
+```
+
+Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
+
+## Commandes
+
+- `docker compose -f infra/docker-compose.yml up -d` : PostgreSQL, Redis, API, worker
+- `pnpm lint` · `pnpm typecheck` · `pnpm test`
+- `uv run ruff check .` · `uv run mypy packages services` · `uv run pytest`
+- `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
+
+Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
+été modifié.
+
+## Règles non négociables
+
+1. **Secrets** : jamais dans le repo, ni dans les logs, ni dans l'app mobile.
+   `.env.example` liste les variables sans valeur. La clé API-Sports
+   (`API_SPORTS_KEY`) n'existe que côté serveur.
+2. **Point-in-time** : une prédiction ne peut utiliser que des données disponibles
+   avant son horodatage. Toute nouvelle variable du moteur doit le prouver par un test.
+3. **Journal immuable** : `prediction_ledger` est en ajout seul (trigger PostgreSQL
+   qui refuse UPDATE/DELETE), chaque ligne contient le hash de la précédente. Ne
+   jamais contourner ce mécanisme, même pour une correction : on ajoute une ligne
+   d'annulation motivée.
+4. **Droits VIP vérifiés côté serveur uniquement.** L'app n'est jamais une source de
+   vérité pour l'abonnement ; RevenueCat (webhooks signés) l'est.
+5. **Quota fournisseur** : tout appel externe passe par `packages/py/providers`, qui
+   met en cache la réponse brute (`raw_payloads`) et refuse d'appeler sous la
+   réserve de quota. Une réponse en erreur n'est jamais mise en cache.
+6. **Le moteur ne change pas sans backtest** : toute modification de
+   `packages/py/engine` doit passer le test de non-régression (matchs de référence
+   figés, tolérance 1e-6) ou être accompagnée d'un nouveau backtest documenté dans
+   `research/` montrant qu'elle ne dégrade ni la log loss ni la calibration.
+7. **Client API généré** : ne jamais écrire à la main de types qui existent dans
+   l'OpenAPI ; régénérer avec `pnpm gen:api`.
+8. **Dates** : tout est stocké en UTC ; l'affichage se fait dans le fuseau de
+   l'utilisateur.
+9. **Langue** : interface en français et en anglais dès le départ (i18n), code et
+   noms techniques en anglais, documentation projet en français.
+
+## Chiffres de référence du prototype (backtest 2023-24 à 2025-26)
+
+Log loss 1N2 sur 5 256 matchs de championnat : modèle C (Dixon-Coles buts + tirs
+cadrés combiné à Elo, recalibré) 0,9815 ; Elo 0,9862 ; fréquences 1,0756 ;
+marché à la clôture 0,9637. Calibration : 0,5 point d'écart. CLV des value bets :
+−4,2 % (d'où le module désactivé). Paramètres : demi-vie 200 jours, alpha 1e-3,
+poids des tirs cadrés 0,5 ; combinaison poids B 0,576, température 0,920.

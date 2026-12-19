@@ -1,0 +1,61 @@
+# --- Secrets : jamais dans le dépôt (seul .env.example est suivi)
+.env
+.env.*
+!.env.example
+
+# --- Données brutes et caches fournisseurs
+api_cache/
+raw/
+*.pkl
+*.pickle
+
+# --- Node / pnpm / Turborepo
+node_modules/
+.pnpm-store/
+.turbo/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# --- Next.js
+.next/
+out/
+next-env.d.ts
+
+# --- Expo / React Native
+.expo/
+.expo-shared/
+web-build/
+expo-env.d.ts
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+android/
+ios/
+
+# --- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Éditeurs / système
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# --- Fichiers locaux de Claude Code
+.claude/settings.local.json
