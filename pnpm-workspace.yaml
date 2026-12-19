@@ -6,3 +6,8 @@ packages:
 allowBuilds:
   sharp: false
   unrs-resolver: false
+
+# Correctif de sécurité (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4) : @expo/fingerprint
+# demande minimatch 10, corrigé seulement en 11.0.8. À retirer quand Expo sera à jour.
+overrides:
+  "@expo/fingerprint>minimatch": ^11.0.8
