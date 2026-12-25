@@ -180,7 +180,8 @@ def test_player_level_contributions(
         expected = 100 * (base - eng.predict([alt])[0].p_home)
         assert players[pid]["points"] == pytest.approx(expected, abs=1e-7)
     assert "A. Buteur" in players[10]["label_fr"] and "attaquant" in players[10]["label_fr"]
-    assert players[10]["label_en"] == "A. Buteur absent"
+    assert players[10]["label_en"] == "A. Buteur absent (forward)"
+    assert players[11]["label_fr"] == "G. Gardien incertain (gardien)"
     magnitudes = [abs(p["points"]) for p in home.detail["players"]]
     assert magnitudes == sorted(magnitudes, reverse=True)
 
@@ -204,3 +205,39 @@ def test_promoted_team_factor(setup: tuple[Explainer, list[UpcomingFixture]]) ->
     assert flagged, "le jeu synthétique contient des promus"
     assert "promoted_home" in _by_factor(explainer.explain(flagged[0]))
     assert "promoted_home" not in _by_factor(explainer.explain(others[0]))
+
+
+def test_unknown_absence_type_is_ignored(setup: tuple[Explainer, list[UpcomingFixture]]) -> None:
+    explainer, fixtures = setup
+    fixture = replace(next(f for f in fixtures if f.competition == "SYN1"), home_absences=HEAVY)
+    suspended = AbsentPlayer(1, "Suspended", "att", 0.5, 0.2, "X")
+    odd_role = AbsentPlayer(2, "Missing Fixture", "coach", 0.5, 0.2, "Y")
+    e = explainer.explain(fixture, absent_players={"home": [suspended, odd_role]})
+    home = next(f for f in e.factors if f.factor == "absences_home")
+    assert [p["player_id"] for p in home.detail["players"]] == [2]
+    assert "(" not in home.detail["players"][0]["label_fr"]  # rôle inconnu : pas de rôle affiché
+
+
+def test_fallback_model_is_explained_and_nothing_is_mutated(synth: Synthetic) -> None:
+    """Avant 5 matchs avec tirs cadrés, SYN2 passe par le modèle A ; SYN1 reste sur B."""
+    as_of = datetime(2024, 8, 26)
+    fixtures = synth.fixtures(as_of)
+    explainer = Explainer.fit(synth.history(as_of), as_of, fixtures, CONFIG_C)
+    eng = explainer.engine
+    syn2 = next(f for f in fixtures if f.competition == "SYN2")
+    syn1 = next(f for f in fixtures if f.competition == "SYN1")
+    assert eng.needs_fallback(syn2.home, syn2.away) and not eng.needs_fallback(syn1.home, syn1.away)
+
+    coef_before = eng.goal_model("A").coefficients()
+    frame_before = eng.frame.copy()
+    e = explainer.explain(syn2)
+    assert e.p_home_explained == pytest.approx(eng.predict([syn2])[0].p_home, abs=1e-12)
+    assert {"attack_home", "defense_away", "elo"} <= {f.factor for f in e.factors}
+    assert (eng.goal_model("A").coefficients() == coef_before).all()
+    assert eng.frame.equals(frame_before)
+
+    mixed = eng.fixture_frame([syn1, syn2])
+    with pytest.raises(ValueError, match="même modèle"):
+        eng.score(mixed, coef=coef_before)
+    with pytest.raises(ValueError, match="elo_diff"):
+        eng.score(mixed, elo_diff=[0.0])

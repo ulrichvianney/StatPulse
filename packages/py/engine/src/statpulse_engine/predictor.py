@@ -152,6 +152,8 @@ class FittedEngine:
         if coef is not None and len(names) != 1:
             raise ValueError("coef n'est accepté que pour des matchs utilisant le même modèle")
         diff = self.elo.diff_for(fx) if elo_diff is None else elo_diff
+        if len(diff) != len(fx):
+            raise ValueError("elo_diff doit avoir une valeur par match")
         elo_p = self.elo.proba(diff).values
         goal_p = np.zeros((len(fx), 3))
         lam_h, lam_a = np.zeros(len(fx)), np.zeros(len(fx))
@@ -181,11 +183,7 @@ class FittedEngine:
         elo_p = self.elo.proba(self.elo.diff_for(fx)).values
         goals_b = model_b.predict(fx)
 
-        use_fallback = [
-            self._sot_matches(r.home) < self.config.min_sot_matches
-            or self._sot_matches(r.away) < self.config.min_sot_matches
-            for r in fx.itertuples()
-        ]
+        use_fallback = [self.needs_fallback(r.home, r.away) for r in fx.itertuples()]
         model_a = self.goal_model(fallback.name) if any(use_fallback) else None
         goals_a = model_a.predict(fx) if model_a is not None else None
 

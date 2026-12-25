@@ -9,7 +9,11 @@ contribution du facteur. Positif = favorise l'équipe à domicile. Valeurs neutr
 - équipe promue : l'équipe n'est pas traitée comme promue ;
 - Elo : deux équipes de même niveau (seul l'avantage du terrain subsiste) ;
 - absences : le niveau habituel d'absents de l'équipe (écart à la normale nul). Pour un joueur,
-  on retire ce seul joueur des absents.
+  on retire ce seul joueur des absents (si l'équipe a moins de 3 matchs avec absences connues,
+  sa « normale » est nulle et la contribution d'un joueur est peu significative).
+
+Une équipe inconnue du modèle n'a ni facteur d'attaque ni de défense : son coefficient implicite
+est 0, déjà la valeur que le modèle lui applique.
 
 Chaque facteur correspond à un terme réel du modèle ; aucun texte décoratif. Les facteurs ne
 s'additionnent pas exactement (le modèle n'est pas linéaire) : chaque contribution est un effet
@@ -46,8 +50,17 @@ LABELS: dict[str, tuple[str, str]] = {
     "absences_home": ("Absences de {team}", "{team} absences"),
     "absences_away": ("Absences de {team}", "{team} absences"),
 }
-PLAYER_LABELS = ("Absence de {player}", "{player} absent")
-ROLES = {"gk": "gardien", "def": "défenseur", "mid": "milieu", "att": "attaquant"}
+# libellé joueur : (FR, EN) selon le type d'absence (le poids du modèle diffère : 1,0 ou 0,5)
+PLAYER_LABELS = {
+    "Missing Fixture": ("Absence de {player}", "{player} absent"),
+    "Questionable": ("{player} incertain", "{player} doubtful"),
+}
+ROLES = {
+    "gk": ("gardien", "goalkeeper"),
+    "def": ("défenseur", "defender"),
+    "mid": ("milieu", "midfielder"),
+    "att": ("attaquant", "forward"),
+}
 
 
 @dataclass(frozen=True)
@@ -201,9 +214,13 @@ class Explainer:
                 cf = _without_absences(fx, side)
                 detail: dict[str, Any] = {"team": team, "players": []}
                 for player in (absent_players or {}).get(side, ()):
+                    if player.type not in PLAYER_LABELS:
+                        continue  # type d'absence que le modèle ignore (ex. suspension inconnue)
                     pcf = _without_player(fx, side, player)
                     pts = points(home_win(fx=pcf))
                     pname = player.name or f"#{player.player_id}"
+                    fr, en = PLAYER_LABELS[player.type]
+                    role = ROLES.get(player.position_group or "")
                     detail["players"].append(
                         {
                             "player_id": player.player_id,
@@ -212,13 +229,8 @@ class Explainer:
                             "min_share": player.min_share,
                             "ga_share": player.ga_share,
                             "points": pts,
-                            "label_fr": PLAYER_LABELS[0].format(player=pname)
-                            + (
-                                f" ({ROLES[player.position_group]})"
-                                if player.position_group
-                                else ""
-                            ),
-                            "label_en": PLAYER_LABELS[1].format(player=pname),
+                            "label_fr": fr.format(player=pname) + (f" ({role[0]})" if role else ""),
+                            "label_en": en.format(player=pname) + (f" ({role[1]})" if role else ""),
                         }
                     )
                 detail["players"].sort(key=lambda d: -abs(d["points"]))
@@ -251,7 +263,9 @@ def _without_absences(fx: Any, side: str) -> Any:
 def _without_player(fx: Any, side: str, player: AbsentPlayer) -> Any:
     """Retire ce seul joueur des absents : son poids sort de chaque variable d'absences."""
     cf = fx.copy()
-    w = ABSENCE_WEIGHT.get(player.type, 0.0)
+    if player.type not in ABSENCE_WEIGHT:
+        return cf
+    w = ABSENCE_WEIGHT[player.type]
     count_col = f"{side}_miss_dev" if player.type == MISSING else f"{side}_quest_dev"
     if count_col in cf.columns:
         cf[count_col] = cf[count_col] - 1.0
