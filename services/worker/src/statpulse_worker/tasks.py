@@ -3,14 +3,16 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
+from statpulse_engine import service
 from statpulse_ingest import sync
+from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, build_api_sports
 from statpulse_worker.app import app
 
@@ -70,3 +72,29 @@ def sync_player_stats(competition: int, season: int) -> dict[str, Any]:
 @app.task(name="statpulse.backfill")
 def backfill(competitions: list[int], seasons: list[int]) -> dict[str, Any]:
     return run(lambda s, p: sync.backfill(s, p, competitions, seasons))
+
+
+async def predict_upcoming_job(
+    sessions: async_sessionmaker[AsyncSession], day: date, now: datetime | None = None
+) -> dict[str, Any]:
+    """Publie en `provisional` les pronostics J-1 du jour UTC `day` (aucun appel fournisseur)."""
+    async with track_job(sessions, "predict_upcoming", {"day": day.isoformat()}) as info:
+        counts = await service.predict_day(sessions, day, now=now)
+        info.update(counts)
+        return counts
+
+
+@app.task(name="statpulse.predict_upcoming")
+def predict_upcoming(day: str) -> dict[str, Any]:
+    """`day` au format AAAA-MM-JJ : jour UTC des matchs à pronostiquer. Beat désactivé."""
+
+    async def main() -> dict[str, Any]:
+        engine = create_engine()
+        try:
+            return await predict_upcoming_job(
+                create_session_factory(engine), date.fromisoformat(day), datetime.now(UTC)
+            )
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(main())

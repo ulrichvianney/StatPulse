@@ -5,6 +5,7 @@ description = "StatPulse : ingestion des données fournisseur dans PostgreSQL"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "statpulse-core",
+    "statpulse-engine",
     "statpulse-providers",
     "typer>=0.29.5",
 ]
@@ -21,4 +22,5 @@ packages = ["src/statpulse_ingest"]
 
 [tool.uv.sources]
 statpulse-core = { workspace = true }
+statpulse-engine = { workspace = true }
 statpulse-providers = { workspace = true }
