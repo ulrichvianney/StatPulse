@@ -1,0 +1,75 @@
+{
+ "get": "injuries",
+ "parameters": {
+  "league": "39",
+  "season": "2024"
+ },
+ "errors": [],
+ "results": 3,
+ "paging": {
+  "current": 1,
+  "total": 1
+ },
+ "response": [
+  {
+   "player": {
+    "id": 70001,
+    "name": "Joueur 70001",
+    "type": "Missing Fixture",
+    "reason": "Knee Injury"
+   },
+   "team": {
+    "id": 9001,
+    "name": "Alpha FC"
+   },
+   "fixture": {
+    "id": 900001,
+    "date": "2024-08-17T15:00:00+02:00"
+   },
+   "league": {
+    "id": 39,
+    "season": 2024
+   }
+  },
+  {
+   "player": {
+    "id": 70002,
+    "name": "Joueur 70002",
+    "type": "Questionable",
+    "reason": "Illness"
+   },
+   "team": {
+    "id": 9002,
+    "name": "Beta United"
+   },
+   "fixture": {
+    "id": 900001,
+    "date": "2024-08-17T15:00:00+02:00"
+   },
+   "league": {
+    "id": 39,
+    "season": 2024
+   }
+  },
+  {
+   "player": {
+    "id": 70003,
+    "name": "Joueur 70003",
+    "type": "Missing Fixture",
+    "reason": "Suspended"
+   },
+   "team": {
+    "id": 9001,
+    "name": "Alpha FC"
+   },
+   "fixture": {
+    "id": 999999,
+    "date": "2024-08-17T15:00:00+02:00"
+   },
+   "league": {
+    "id": 39,
+    "season": 2024
+   }
+  }
+ ]
+}

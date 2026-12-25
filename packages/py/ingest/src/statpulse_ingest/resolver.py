@@ -1,0 +1,113 @@
+"""Rapprochement des équipes fournisseur avec le référentiel interne.
+
+Une équipe inconnue n'est JAMAIS créée en silence : elle part dans `unmatched_entities`
+(visible dans les logs et par `statpulse unmatched list`). Seule une action explicite
+(`statpulse unmatched adopt`) crée une équipe.
+"""
+
+import logging
+from collections import defaultdict
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from statpulse_core.models import Team, TeamAlias, UnmatchedEntity, utcnow
+from statpulse_ingest.names import normalize_name
+
+log = logging.getLogger("statpulse.ingest")
+
+
+async def record_unmatched(
+    session: AsyncSession,
+    *,
+    provider: str,
+    entity_type: str,
+    external_id: str | None,
+    name: str | None,
+    context: dict[str, Any] | None = None,
+) -> None:
+    """Ajoute (ou incrémente) une entité non rapprochée, et la signale dans les logs."""
+    key = external_id or name or "?"
+    stmt = insert(UnmatchedEntity).values(
+        provider=provider,
+        entity_type=entity_type,
+        key=key,
+        external_id=external_id,
+        name=name,
+        context=context,
+    )
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_unmatched_entities_key",
+        set_={
+            "occurrences": UnmatchedEntity.occurrences + 1,
+            "last_seen_at": utcnow(),
+            "name": stmt.excluded.name,
+            "context": stmt.excluded.context,
+        },
+    )
+    await session.execute(stmt)
+    log.warning("entité non rapprochée : %s %s %r (%s)", provider, entity_type, name, external_id)
+
+
+class TeamResolver:
+    """Charge les alias en mémoire (quelques centaines de lignes) puis résout sans requête."""
+
+    def __init__(self, provider: str) -> None:
+        self.provider = provider
+        self._by_id: dict[str, int] = {}
+        self._by_name: dict[str, set[int]] = defaultdict(set)
+        self.unmatched: set[str] = set()
+
+    @classmethod
+    async def load(cls, session: AsyncSession, provider: str) -> "TeamResolver":
+        resolver = cls(provider)
+        rows = (
+            await session.execute(
+                select(TeamAlias.team_id, TeamAlias.provider, TeamAlias.external_id, TeamAlias.name)
+            )
+        ).all()
+        for team_id, alias_provider, external_id, name in rows:
+            if external_id is not None and alias_provider == provider:
+                resolver._by_id[external_id] = team_id
+            if name:
+                resolver._by_name[normalize_name(name)].add(team_id)
+        for team_id, name in (await session.execute(select(Team.id, Team.name))).all():
+            resolver._by_name[normalize_name(name)].add(team_id)
+        return resolver
+
+    async def resolve(
+        self,
+        session: AsyncSession,
+        external_id: int | str,
+        name: str,
+        *,
+        context: dict[str, Any] | None = None,
+    ) -> int | None:
+        """Id de l'équipe interne, ou None (entité mise en file « non rapprochée »)."""
+        ext = str(external_id)
+        if ext in self._by_id:
+            return self._by_id[ext]
+        candidates = self._by_name.get(normalize_name(name), set())
+        if len(candidates) == 1:
+            (team_id,) = candidates
+            # Le nom correspond à une seule équipe : on mémorise l'identifiant fournisseur.
+            await session.execute(
+                insert(TeamAlias)
+                .values(team_id=team_id, provider=self.provider, external_id=ext)
+                .on_conflict_do_nothing()
+            )
+            self._by_id[ext] = team_id
+            return team_id
+        reason = "ambigu" if candidates else "inconnu"
+        await record_unmatched(
+            session,
+            provider=self.provider,
+            entity_type="team",
+            external_id=ext,
+            name=name,
+            context={**(context or {}), "reason": reason},
+        )
+        self.unmatched.add(ext)
+        return None
