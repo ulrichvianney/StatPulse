@@ -25,7 +25,13 @@ from statpulse_engine.contracts import (
 from statpulse_engine.elo import Elo
 from statpulse_engine.ensemble import combine
 from statpulse_engine.frame import build_frame, result_label, to_naive_utc
-from statpulse_engine.goals import DixonColes, add_absence_dev, add_promoted, most_likely_score
+from statpulse_engine.goals import (
+    DixonColes,
+    add_absence_dev,
+    add_promoted,
+    markets,
+    most_likely_score,
+)
 
 
 class EngineError(Exception):
@@ -118,6 +124,54 @@ class FittedEngine:
         recent = f[(f.date >= self.as_of - pd.Timedelta(days=window))]
         return int(((recent.home == team) | (recent.away == team)).sum())
 
+    def needs_fallback(self, home: str, away: str) -> bool:
+        """Vrai si une des équipes a trop peu de matchs avec tirs cadrés pour utiliser B."""
+        need = self.config.min_sot_matches
+        return self._sot_matches(home) < need or self._sot_matches(away) < need
+
+    def score(
+        self,
+        fx: Any,
+        *,
+        elo_diff: Any = None,
+        coef: Any = None,
+    ) -> tuple[Any, Any, Any]:
+        """Probabilités C (n, 3) et buts attendus pour des lignes de `fixture_frame`.
+
+        `elo_diff` et `coef` remplacent l'écart Elo et les coefficients du modèle de buts :
+        c'est ce qui permet de remettre un facteur à sa valeur neutre (explications). Le
+        modèle de buts (B ou repli A) est choisi match par match comme dans `predict` ; `coef`
+        n'est accepté que si tous les matchs utilisent le même modèle.
+        """
+        names = {
+            self.config.fallback_goals.name
+            if self.needs_fallback(r.home, r.away)
+            else self.config.goals.name
+            for r in fx.itertuples()
+        }
+        if coef is not None and len(names) != 1:
+            raise ValueError("coef n'est accepté que pour des matchs utilisant le même modèle")
+        diff = self.elo.diff_for(fx) if elo_diff is None else elo_diff
+        if len(diff) != len(fx):
+            raise ValueError("elo_diff doit avoir une valeur par match")
+        elo_p = self.elo.proba(diff).values
+        goal_p = np.zeros((len(fx), 3))
+        lam_h, lam_a = np.zeros(len(fx)), np.zeros(len(fx))
+        for i, r in enumerate(fx.itertuples()):
+            name = (
+                self.config.fallback_goals.name
+                if self.needs_fallback(r.home, r.away)
+                else self.config.goals.name
+            )
+            model = self.goal_model(name)
+            row = fx.iloc[[i]]
+            lh, la = model.expected_goals(row, coef)
+            lam_h[i], lam_a[i] = float(lh[0]), float(la[0])
+            assert model.rho is not None
+            m = markets(lam_h[i], lam_a[i], model.rho)
+            goal_p[i] = (m["p_h"], m["p_d"], m["p_a"])
+        return combine(goal_p, elo_p, self.config.ensemble), lam_h, lam_a
+
     def predict(self, fixtures: Sequence[UpcomingFixture]) -> list[MatchPrediction]:
         if not fixtures:
             return []
@@ -129,11 +183,7 @@ class FittedEngine:
         elo_p = self.elo.proba(self.elo.diff_for(fx)).values
         goals_b = model_b.predict(fx)
 
-        use_fallback = [
-            self._sot_matches(r.home) < self.config.min_sot_matches
-            or self._sot_matches(r.away) < self.config.min_sot_matches
-            for r in fx.itertuples()
-        ]
+        use_fallback = [self.needs_fallback(r.home, r.away) for r in fx.itertuples()]
         model_a = self.goal_model(fallback.name) if any(use_fallback) else None
         goals_a = model_a.predict(fx) if model_a is not None else None
 

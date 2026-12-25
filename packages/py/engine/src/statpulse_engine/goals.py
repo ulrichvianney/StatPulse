@@ -244,13 +244,32 @@ class DixonColes:
 
         return float(minimize_scalar(nll, bounds=(-0.25, 0.1), method="bounded").x)
 
-    def expected_goals(self, fixtures: Any) -> tuple[Any, Any]:
-        lam = self.glm.predict(self._design(fixtures))
+    def expected_goals(self, fixtures: Any, coef: Any = None) -> tuple[Any, Any]:
+        """Buts attendus (domicile, extérieur) ; `coef` remplace les coefficients (explications)."""
+        x = self._design(fixtures)
+        lam = self.glm.predict(x) if coef is None else np.exp(x @ coef)
         n = len(fixtures)
         return lam[:n], lam[n:]
 
-    def predict(self, fixtures: Any) -> Any:
+    def coefficients(self) -> Any:
+        """Copie des coefficients de la régression (attaque, défense, puis le reste)."""
+        return np.array(self.glm.coef_, dtype=float)
+
+    def attack_index(self, team: str) -> int | None:
+        return int(self.tidx[team]) if team in self.tidx.index else None
+
+    def defense_index(self, team: str) -> int | None:
+        i = self.attack_index(team)
+        return None if i is None else len(self.teams) + i
+
+    def league_average(self) -> tuple[float, float]:
+        """Attaque et défense moyennes des équipes du modèle : la valeur « neutre »."""
+        t = len(self.teams)
+        c = self.glm.coef_
+        return float(np.mean(c[:t])), float(np.mean(c[t : 2 * t]))
+
+    def predict(self, fixtures: Any, coef: Any = None) -> Any:
         assert self.rho is not None
-        lh, la = self.expected_goals(fixtures)
+        lh, la = self.expected_goals(fixtures, coef)
         out = [markets(float(a), float(b), self.rho) for a, b in zip(lh, la, strict=True)]
         return pd.DataFrame(out, index=fixtures.index)
