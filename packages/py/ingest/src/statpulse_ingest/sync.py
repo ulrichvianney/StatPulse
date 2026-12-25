@@ -1,0 +1,258 @@
+"""Orchestration : appelle le fournisseur, normalise, trace dans `job_runs`.
+
+Chaque fonction ouvre sa propre transaction et écrit une ligne `job_runs`. Les réponses
+sont mises en cache par le provider : rejouer une synchronisation déjà faite ne consomme
+aucune requête, ce qui permet à `backfill` de reprendre là où il s'est arrêté.
+"""
+
+import asyncio
+import logging
+from collections import Counter
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from statpulse_core.models import Fixture, Season, TeamAlias
+from statpulse_ingest.jobs import track_job
+from statpulse_ingest.normalize import (
+    PROVIDER,
+    competition_id,
+    ingest_fixtures,
+    ingest_injuries,
+    ingest_league_seasons,
+    ingest_players,
+    ingest_teams,
+    upsert_competition,
+)
+from statpulse_ingest.resolver import TeamResolver
+from statpulse_providers import ApiSportsProvider, QuotaExceeded, RateLimited
+from statpulse_providers.config import API_SPORTS_COMPETITIONS
+
+log = logging.getLogger("statpulse.ingest")
+
+Sessions = async_sessionmaker[AsyncSession]
+
+RATE_LIMIT_WAIT = 61.0  # limite par minute (plan gratuit : 10 requêtes/min)
+RATE_LIMIT_ATTEMPTS = 3
+# Matchs du jour : rafraîchis au plus toutes les heures ; une saison passée ne change plus.
+TODAY_MAX_AGE = timedelta(hours=1)
+
+
+def _config(api_sports_id: int):  # type: ignore[no-untyped-def]
+    for c in API_SPORTS_COMPETITIONS:
+        if c.api_sports_id == api_sports_id:
+            return c
+    raise ValueError(f"compétition {api_sports_id} absente de la configuration")
+
+
+async def _with_rate_limit[T](
+    call: Callable[[], Awaitable[T]],
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> T:
+    """Attend la minute suivante si la limite par minute est atteinte, puis réessaie."""
+    for attempt in range(RATE_LIMIT_ATTEMPTS):
+        try:
+            return await call()
+        except RateLimited:
+            if attempt == RATE_LIMIT_ATTEMPTS - 1:
+                raise
+            log.warning("limite par minute atteinte : attente de %s s", RATE_LIMIT_WAIT)
+            await sleep(RATE_LIMIT_WAIT)
+    raise AssertionError("inatteignable")
+
+
+async def _team_pages(
+    provider: ApiSportsProvider,
+    team: int,
+    season: int,
+    sleep: Callable[[float], Awaitable[None]],
+) -> list[dict[str, Any]]:
+    return await _with_rate_limit(lambda: provider.players_all(team=team, season=season), sleep)
+
+
+async def sync_reference(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    competition: int,
+    season: int,
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Compétition, saisons (`/leagues`) et équipes (`/teams`) d'une compétition-saison."""
+    async with track_job(
+        sessions, "sync_reference", {"competition": competition, "season": season}
+    ) as info:
+        leagues = await _with_rate_limit(lambda: provider.leagues(league=competition), sleep)
+        teams = await _with_rate_limit(
+            lambda: provider.teams(league=competition, season=season), sleep
+        )
+        async with sessions() as session, session.begin():
+            comp_id = await upsert_competition(session, _config(competition))
+            counts = await ingest_league_seasons(session, comp_id, leagues)
+            resolver = await TeamResolver.load(session, PROVIDER)
+            counts += await ingest_teams(session, teams, resolver, competition)
+        info.update(counts)
+    return info
+
+
+async def sync_fixtures(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    competition: int,
+    season: int,
+    *,
+    max_age: timedelta | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    async with track_job(
+        sessions, "sync_fixtures", {"competition": competition, "season": season}
+    ) as info:
+        body = await _with_rate_limit(
+            lambda: provider.fixtures(league=competition, season=season, max_age=max_age), sleep
+        )
+        async with sessions() as session, session.begin():
+            comp_id = await upsert_competition(session, _config(competition))
+            assert comp_id is not None
+            resolver = await TeamResolver.load(session, PROVIDER)
+            info.update(await ingest_fixtures(session, body, resolver))
+    return info
+
+
+async def sync_fixtures_by_date(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    day: date,
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Matchs d'un jour (toutes compétitions suivies). Rafraîchi au plus toutes les heures."""
+    async with track_job(sessions, "sync_fixtures_by_date", {"date": day.isoformat()}) as info:
+        body = await _with_rate_limit(
+            lambda: provider.fixtures(on_date=day, max_age=TODAY_MAX_AGE), sleep
+        )
+        followed = {c.api_sports_id for c in API_SPORTS_COMPETITIONS}
+        body = {
+            **body,
+            "response": [i for i in body.get("response") or [] if i["league"]["id"] in followed],
+        }
+        async with sessions() as session, session.begin():
+            for config in API_SPORTS_COMPETITIONS:
+                await upsert_competition(session, config)
+            resolver = await TeamResolver.load(session, PROVIDER)
+            info.update(await ingest_fixtures(session, body, resolver))
+    return info
+
+
+async def sync_injuries(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    competition: int,
+    season: int,
+    *,
+    max_age: timedelta | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    async with track_job(
+        sessions, "sync_injuries", {"competition": competition, "season": season}
+    ) as info:
+        body = await _with_rate_limit(
+            lambda: provider.injuries(league=competition, season=season, max_age=max_age), sleep
+        )
+        async with sessions() as session, session.begin():
+            resolver = await TeamResolver.load(session, PROVIDER)
+            info.update(await ingest_injuries(session, body, resolver))
+    return info
+
+
+async def sync_player_stats(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    competition: int,
+    season: int,
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Statistiques joueurs, équipe par équipe (le plan gratuit n'accepte pas la ligue)."""
+    async with track_job(
+        sessions, "sync_player_stats", {"competition": competition, "season": season}
+    ) as info:
+        async with sessions() as session:
+            comp_id = await competition_id(session, competition)
+            external_ids = (
+                (
+                    await session.execute(
+                        select(TeamAlias.external_id)
+                        .join(
+                            Fixture,
+                            (Fixture.home_team_id == TeamAlias.team_id)
+                            | (Fixture.away_team_id == TeamAlias.team_id),
+                        )
+                        .join(Season, Season.id == Fixture.season_id)
+                        .where(
+                            TeamAlias.provider == PROVIDER,
+                            TeamAlias.external_id.is_not(None),
+                            Season.competition_id == comp_id,
+                            Season.year == season,
+                        )
+                        .distinct()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        counts: Counter[str] = Counter()
+        done = 0
+        for ext in sorted(e for e in external_ids if e is not None):
+            pages = await _team_pages(provider, int(ext), season, sleep)
+            async with sessions() as session, session.begin():
+                resolver = await TeamResolver.load(session, PROVIDER)
+                for page in pages:
+                    counts += await ingest_players(session, page, resolver)
+            done += 1
+        counts["teams_processed"] = done
+        info.update(counts)
+    return info
+
+
+async def backfill(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    competitions: Sequence[int],
+    seasons: Sequence[int],
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Enchaîne référence, matchs, absences et stats joueurs pour chaque compétition-saison.
+
+    Si le quota est atteint, s'arrête proprement (statut `paused`) en indiquant l'étape où
+    reprendre. Relancer la commande ignore ce qui est déjà en cache : aucune requête n'est
+    consommée pour les étapes terminées.
+    """
+    steps = (
+        ("reference", sync_reference),
+        ("fixtures", sync_fixtures),
+        ("injuries", sync_injuries),
+        ("player_stats", sync_player_stats),
+    )
+    async with track_job(
+        sessions, "backfill", {"competitions": list(competitions), "seasons": list(seasons)}
+    ) as info:
+        completed: list[str] = []
+        for competition in competitions:
+            for season in seasons:
+                for name, step in steps:
+                    label = f"{competition}/{season}/{name}"
+                    try:
+                        await step(sessions, provider, competition, season, sleep=sleep)
+                    except QuotaExceeded as exc:
+                        info.update(
+                            status="paused", next=label, reason=str(exc), completed=completed
+                        )
+                        log.warning("backfill en pause (quota) avant %s", label)
+                        return info
+                    completed.append(label)
+        info["completed"] = completed
+    return info

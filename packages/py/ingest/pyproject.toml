@@ -1,0 +1,20 @@
+[project]
+name = "statpulse-ingest"
+version = "0.0.0"
+description = "StatPulse : ingestion des données fournisseur dans PostgreSQL"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "statpulse-core",
+    "statpulse-providers",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/statpulse_ingest"]
+
+[tool.uv.sources]
+statpulse-core = { workspace = true }
+statpulse-providers = { workspace = true }

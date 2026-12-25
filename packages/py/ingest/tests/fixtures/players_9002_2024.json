@@ -1,0 +1,70 @@
+{
+ "get": "players",
+ "parameters": {
+  "team": "9002",
+  "season": "2024",
+  "page": "1"
+ },
+ "errors": [],
+ "results": 1,
+ "paging": {
+  "current": 1,
+  "total": 1
+ },
+ "response": [
+  {
+   "player": {
+    "id": 70002,
+    "name": "Joueur 70002",
+    "firstname": "J",
+    "lastname": "70002",
+    "birth": {
+     "date": "1999-04-02"
+    },
+    "nationality": "England"
+   },
+   "statistics": [
+    {
+     "team": {
+      "id": 9002,
+      "name": "Beta United"
+     },
+     "league": {
+      "id": 39,
+      "season": 2024
+     },
+     "games": {
+      "appearences": 30,
+      "minutes": 2500,
+      "position": "Midfielder",
+      "rating": "6.912"
+     },
+     "goals": {
+      "total": 4,
+      "assists": 6
+     }
+    },
+    {
+     "team": {
+      "id": 9002,
+      "name": "Beta United"
+     },
+     "league": {
+      "id": 999,
+      "season": 2024
+     },
+     "games": {
+      "appearences": 2,
+      "minutes": 100,
+      "position": "Midfielder",
+      "rating": null
+     },
+     "goals": {
+      "total": 0,
+      "assists": 0
+     }
+    }
+   ]
+  }
+ ]
+}

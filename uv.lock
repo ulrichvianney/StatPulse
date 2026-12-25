@@ -8,6 +8,7 @@ members = [
     "statpulse-api",
     "statpulse-core",
     "statpulse-engine",
+    "statpulse-ingest",
     "statpulse-providers",
     "statpulse-worker",
 ]
@@ -601,6 +602,18 @@ wheels = [
 ]
 
 [[package]]
+name = "respx"
+version = "0.23.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/43/98/4e55c9c486404ec12373708d015ebce157966965a5ebe7f28ff2c784d41b/respx-0.23.1.tar.gz", hash = "sha256:242dcc6ce6b5b9bf621f5870c82a63997e8e82bc7c947f9ffe272b8f3dd5a780", size = 29243, upload-time = "2026-04-08T14:37:16.008Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/4a/221da6ca167db45693d8d26c7dc79ccfc978a440251bf6721c9aaf251ac0/respx-0.23.1-py2.py3-none-any.whl", hash = "sha256:b18004b029935384bccfa6d7d9d74b4ec9af73a081cc28600fffc0447f4b8c1a", size = 25557, upload-time = "2026-04-08T14:37:14.613Z" },
+]
+
+[[package]]
 name = "ruff"
 version = "0.17.8"
 source = { registry = "https://pypi.org/simple" }
@@ -682,6 +695,7 @@ dependencies = [
     { name = "statpulse-api" },
     { name = "statpulse-core" },
     { name = "statpulse-engine" },
+    { name = "statpulse-ingest" },
     { name = "statpulse-providers" },
     { name = "statpulse-worker" },
 ]
@@ -691,6 +705,7 @@ dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "respx" },
     { name = "ruff" },
 ]
 
@@ -699,6 +714,7 @@ requires-dist = [
     { name = "statpulse-api", editable = "services/api" },
     { name = "statpulse-core", editable = "packages/py/core" },
     { name = "statpulse-engine", editable = "packages/py/engine" },
+    { name = "statpulse-ingest", editable = "packages/py/ingest" },
     { name = "statpulse-providers", editable = "packages/py/providers" },
     { name = "statpulse-worker", editable = "services/worker" },
 ]
@@ -708,6 +724,7 @@ dev = [
     { name = "mypy", specifier = ">=2.5.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
+    { name = "respx", specifier = ">=0.23.1" },
     { name = "ruff", specifier = ">=0.17.8" },
 ]
 
@@ -755,9 +772,34 @@ version = "0.0.0"
 source = { editable = "packages/py/engine" }
 
 [[package]]
+name = "statpulse-ingest"
+version = "0.0.0"
+source = { editable = "packages/py/ingest" }
+dependencies = [
+    { name = "statpulse-core" },
+    { name = "statpulse-providers" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "statpulse-core", editable = "packages/py/core" },
+    { name = "statpulse-providers", editable = "packages/py/providers" },
+]
+
+[[package]]
 name = "statpulse-providers"
 version = "0.0.0"
 source = { editable = "packages/py/providers" }
+dependencies = [
+    { name = "httpx" },
+    { name = "statpulse-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "statpulse-core", editable = "packages/py/core" },
+]
 
 [[package]]
 name = "statpulse-worker"
@@ -767,6 +809,8 @@ dependencies = [
     { name = "celery" },
     { name = "redis" },
     { name = "statpulse-core" },
+    { name = "statpulse-ingest" },
+    { name = "statpulse-providers" },
 ]
 
 [package.metadata]
@@ -774,6 +818,8 @@ requires-dist = [
     { name = "celery", specifier = ">=5.7.0" },
     { name = "redis", specifier = ">=8.2.1" },
     { name = "statpulse-core", editable = "packages/py/core" },
+    { name = "statpulse-ingest", editable = "packages/py/ingest" },
+    { name = "statpulse-providers", editable = "packages/py/providers" },
 ]
 
 [[package]]

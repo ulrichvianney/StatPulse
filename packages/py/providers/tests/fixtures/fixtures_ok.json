@@ -1,0 +1,29 @@
+{
+  "get": "fixtures",
+  "parameters": {"league": "39", "season": "2024"},
+  "errors": [],
+  "results": 1,
+  "paging": {"current": 1, "total": 1},
+  "response": [
+    {
+      "fixture": {
+        "id": 900001,
+        "date": "2024-08-17T15:00:00+02:00",
+        "timestamp": 1723899600,
+        "status": {"long": "Match Finished", "short": "FT", "elapsed": 90}
+      },
+      "league": {"id": 39, "season": 2024, "round": "Regular Season - 1"},
+      "teams": {
+        "home": {"id": 9001, "name": "Alpha FC", "winner": true},
+        "away": {"id": 9002, "name": "Beta United", "winner": false}
+      },
+      "goals": {"home": 2, "away": 1},
+      "score": {
+        "halftime": {"home": 1, "away": 0},
+        "fulltime": {"home": 2, "away": 1},
+        "extratime": {"home": null, "away": null},
+        "penalty": {"home": null, "away": null}
+      }
+    }
+  ]
+}
