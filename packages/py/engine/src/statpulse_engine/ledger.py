@@ -1,0 +1,281 @@
+"""Journal immuable des pronostics (règle 3 de CLAUDE.md).
+
+Chaque ligne contient le hash de la précédente :
+
+    hash = sha256(JSON canonique de la ligne + prev_hash)
+
+La ligne hachée contient : `seq`, `entry_type`, `prediction_id`, `references_seq`, `reason`,
+`payload` et `created_at` (UTC, microsecondes). Jamais de mise à jour ni de suppression
+(triggers PostgreSQL) : une correction est une ligne `cancel` ou `supersede` qui référence
+l'ancienne et donne un motif. `verify` recalcule toute la chaîne.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from statpulse_core.models import GENESIS_HASH, LedgerDailyHash, LedgerEntry, Prediction
+from statpulse_engine.hashing import canonical_hash, canonical_json, sha256_hex
+
+LEDGER_LOCK_KEY = 727_001  # verrou consultatif : une seule écriture à la fois dans la chaîne
+BATCH = 5000
+
+
+def format_ts(value: datetime) -> str:
+    """Horodatage canonique : UTC, microsecondes, suffixe Z."""
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def entry_hash(
+    *,
+    seq: int,
+    entry_type: str,
+    prediction_id: int | None,
+    references_seq: int | None,
+    reason: str | None,
+    payload: dict[str, Any],
+    created_at: datetime,
+    prev_hash: str,
+) -> str:
+    content = canonical_json(
+        {
+            "seq": seq,
+            "entry_type": entry_type,
+            "prediction_id": prediction_id,
+            "references_seq": references_seq,
+            "reason": reason,
+            "payload": payload,
+            "created_at": format_ts(created_at),
+        }
+    )
+    return sha256_hex(content + prev_hash)
+
+
+def _row_hash(row: LedgerEntry) -> str:
+    return entry_hash(
+        seq=row.seq,
+        entry_type=row.entry_type,
+        prediction_id=row.prediction_id,
+        references_seq=row.references_seq,
+        reason=row.reason,
+        payload=row.payload,
+        created_at=row.created_at,
+        prev_hash=row.prev_hash,
+    )
+
+
+async def append(
+    session: AsyncSession,
+    *,
+    entry_type: str,
+    payload: dict[str, Any],
+    prediction_id: int | None = None,
+    references_seq: int | None = None,
+    reason: str | None = None,
+    now: datetime | None = None,
+) -> LedgerEntry:
+    """Ajoute une ligne à la fin de la chaîne (verrou consultatif pour la sérialiser)."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(:k)").bindparams(k=LEDGER_LOCK_KEY))
+    last = (
+        await session.execute(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(1))
+    ).scalar_one_or_none()
+    seq = 1 if last is None else last.seq + 1
+    prev_hash = GENESIS_HASH if last is None else last.hash
+    created_at = (now or datetime.now(UTC)).astimezone(UTC)
+    if last is not None and created_at < last.created_at:
+        created_at = last.created_at  # l'horloge ne remonte jamais dans la chaîne
+    row = LedgerEntry(
+        seq=seq,
+        entry_type=entry_type,
+        prediction_id=prediction_id,
+        references_seq=references_seq,
+        reason=reason,
+        payload=payload,
+        created_at=created_at,
+        prev_hash=prev_hash,
+        hash=entry_hash(
+            seq=seq,
+            entry_type=entry_type,
+            prediction_id=prediction_id,
+            references_seq=references_seq,
+            reason=reason,
+            payload=payload,
+            created_at=created_at,
+            prev_hash=prev_hash,
+        ),
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def append_publish(
+    session: AsyncSession,
+    prediction: Prediction,
+    payload: dict[str, Any],
+    now: datetime | None = None,
+) -> LedgerEntry:
+    return await append(
+        session, entry_type="publish", payload=payload, prediction_id=prediction.id, now=now
+    )
+
+
+async def append_cancel(
+    session: AsyncSession, seq: int, reason: str, now: datetime | None = None
+) -> LedgerEntry:
+    """Annule une ligne : nouvelle ligne `cancel` qui la référence, avec un motif."""
+    await require_target(session, seq, reason)
+    return await append(
+        session,
+        entry_type="cancel",
+        payload={"cancels": seq},
+        references_seq=seq,
+        reason=reason,
+        now=now,
+    )
+
+
+async def append_supersede(
+    session: AsyncSession,
+    seq: int,
+    prediction: Prediction,
+    payload: dict[str, Any],
+    reason: str,
+    now: datetime | None = None,
+) -> LedgerEntry:
+    """Remplace une ligne par un nouveau pronostic, avec un motif."""
+    await require_target(session, seq, reason)
+    return await append(
+        session,
+        entry_type="supersede",
+        payload={**payload, "supersedes": seq},
+        prediction_id=prediction.id,
+        references_seq=seq,
+        reason=reason,
+        now=now,
+    )
+
+
+class LedgerError(Exception):
+    pass
+
+
+async def require_target(session: AsyncSession, seq: int, reason: str) -> None:
+    if not reason.strip():
+        raise LedgerError("un motif est obligatoire pour corriger le journal")
+    if await session.get(LedgerEntry, seq) is None:
+        raise LedgerError(f"ligne {seq} introuvable dans le journal")
+
+
+@dataclass(frozen=True)
+class VerifyReport:
+    ok: bool
+    checked: int
+    first_break_seq: int | None = None
+    reason: str | None = None
+    sealed_days_checked: int = 0
+
+
+async def verify(session: AsyncSession) -> VerifyReport:
+    """Recalcule toute la chaîne ; signale la première rupture.
+
+    Contrôles : numéros contigus, `prev_hash` égal au hash précédent (genesis pour la première
+    ligne), hash recalculé égal au hash stocké, références valides, pronostic référencé
+    présent et conforme au contenu haché, hashes quotidiens égaux au dernier hash du jour.
+    """
+    expected_seq, prev_hash, checked = 1, GENESIS_HASH, 0
+    last_per_day: dict[date, tuple[int, str]] = {}
+    after = 0
+    while True:
+        rows = (
+            (
+                await session.execute(
+                    select(LedgerEntry)
+                    .where(LedgerEntry.seq > after)
+                    .order_by(LedgerEntry.seq)
+                    .limit(BATCH)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not rows:
+            break
+        for row in rows:
+            problem = await _check_row(session, row, expected_seq, prev_hash)
+            if problem:
+                return VerifyReport(False, checked, row.seq, problem)
+            last_per_day[row.created_at.astimezone(UTC).date()] = (row.seq, row.hash)
+            expected_seq, prev_hash, checked, after = row.seq + 1, row.hash, checked + 1, row.seq
+    sealed = (
+        await session.execute(select(LedgerDailyHash).order_by(LedgerDailyHash.day))
+    ).scalars()
+    days = 0
+    for day_row in sealed:
+        days += 1
+        expected = last_per_day.get(day_row.day)
+        if expected is None or expected != (day_row.last_seq, day_row.last_hash):
+            return VerifyReport(
+                False,
+                checked,
+                day_row.last_seq,
+                f"le hash quotidien du {day_row.day} ne correspond plus au journal",
+                days,
+            )
+    return VerifyReport(True, checked, sealed_days_checked=days)
+
+
+async def _check_row(
+    session: AsyncSession, row: LedgerEntry, expected_seq: int, prev_hash: str
+) -> str | None:
+    if row.seq != expected_seq:
+        return f"numéro attendu {expected_seq}, trouvé {row.seq} (ligne manquante ou insérée)"
+    if row.prev_hash != prev_hash:
+        return "prev_hash différent du hash de la ligne précédente"
+    if _row_hash(row) != row.hash:
+        return "le hash recalculé ne correspond pas au hash stocké (ligne altérée)"
+    if row.references_seq is not None and row.references_seq >= row.seq:
+        return "référence vers une ligne qui n'est pas antérieure"
+    if row.prediction_id is not None:
+        prediction = await session.get(Prediction, row.prediction_id)
+        if prediction is None:
+            return "pronostic référencé introuvable"
+        if canonical_hash(prediction.output) != prediction.output_hash:
+            return "le contenu du pronostic ne correspond plus à son empreinte (pronostic altéré)"
+        if row.payload.get("output_hash") != prediction.output_hash:
+            return "l'empreinte du pronostic ne correspond pas à celle écrite dans le journal"
+    return None
+
+
+async def seal_days(session: AsyncSession, today: date | None = None) -> int:
+    """Écrit le hash de la dernière ligne de chaque jour UTC écoulé (idempotent).
+
+    Un jour n'est scellé qu'une fois terminé : le dernier hash du jour ne bouge plus.
+    """
+    limit = datetime.combine(today or datetime.now(UTC).date(), datetime.min.time(), tzinfo=UTC)
+    rows = (
+        await session.execute(
+            text(
+                "SELECT DISTINCT ON (day) day, seq, hash FROM ("
+                " SELECT (created_at AT TIME ZONE 'UTC')::date AS day, seq, hash"
+                " FROM prediction_ledger WHERE created_at < :limit) t"
+                " ORDER BY day, seq DESC"
+            ).bindparams(limit=limit)
+        )
+    ).all()
+    sealed = 0
+    for day, seq, hash_ in rows:
+        stmt = (
+            insert(LedgerDailyHash)
+            .values(day=day, last_seq=seq, last_hash=hash_)
+            .on_conflict_do_nothing(index_elements=["day"])
+        )
+        result = await session.execute(stmt)
+        sealed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return sealed
