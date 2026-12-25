@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr | None = None
     api_sports_key: SecretStr | None = None
     revenuecat_webhook_secret: SecretStr | None = None
+    # API-Sports : plan (« free » ou « pro »), limite du jour (sinon lue via /status)
+    # et part de la limite gardée en réserve (le client refuse d'appeler en dessous).
+    api_sports_plan: str = "free"
+    api_sports_daily_limit: int | None = None
+    provider_quota_reserve: float = 0.05
 
 
 @lru_cache
