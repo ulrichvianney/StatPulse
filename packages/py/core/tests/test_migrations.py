@@ -15,9 +15,9 @@ EXPECTED_TABLES = {
     "feature_flags", "job_runs", "raw_payloads", "provider_quota", "unmatched_entities",
     "competitions", "seasons", "teams", "team_aliases", "players", "player_aliases",
     "fixtures", "fixture_results", "absences", "lineups", "player_match_stats",
-    "player_season_stats", "odds_snapshots",
+    "player_season_stats", "odds_snapshots", "team_match_stats", "feature_snapshots",
 }  # fmt: skip
-REVISIONS = ["0001", "0002", "0003", "0004", "0005"]
+REVISIONS = ["0001", "0002", "0003", "0004", "0005", "0006"]
 
 
 def _tables(sync_conn: Connection) -> set[str]:
