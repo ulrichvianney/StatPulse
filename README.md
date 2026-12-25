@@ -50,7 +50,7 @@ curl localhost:8000/health
 | `pnpm lint` · `pnpm typecheck` · `pnpm test` | vérifications TypeScript |
 | `uv run ruff check .` | lint Python |
 | `uv run mypy packages services` | types Python |
-| `uv run pytest` | tests Python |
+| `uv run pytest` | tests Python (ceux qui touchent PostgreSQL exigent `TEST_DATABASE_URL`, sinon ils sont ignorés) |
 | `pnpm gen:api` | régénère le client TypeScript depuis l'OpenAPI |
 
 Les règles du projet sont décrites dans [CLAUDE.md](CLAUDE.md).
