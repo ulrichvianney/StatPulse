@@ -12,6 +12,36 @@ COUNTRY_NAMES = {
     "ITA": "Italy",
 }
 
+# Tous les pays du CSV data/seeds/team_aliases_api_sports.csv (clubs des coupes d'Europe).
+ALL_COUNTRY_NAMES = {
+    **COUNTRY_NAMES,
+    "AUT": "Austria",
+    "AZE": "Azerbaijan",
+    "BEL": "Belgium",
+    "BUL": "Bulgaria",
+    "CRO": "Croatia",
+    "CYP": "Cyprus",
+    "CZE": "Czech Republic",
+    "DEN": "Denmark",
+    "GRE": "Greece",
+    "HUN": "Hungary",
+    "ISR": "Israel",
+    "LVA": "Latvia",
+    "MDA": "Moldova",
+    "NED": "Netherlands",
+    "NOR": "Norway",
+    "POL": "Poland",
+    "POR": "Portugal",
+    "ROU": "Romania",
+    "SCO": "Scotland",
+    "SRB": "Serbia",
+    "SUI": "Switzerland",
+    "SVK": "Slovakia",
+    "SWE": "Sweden",
+    "TUR": "Turkey",
+    "UKR": "Ukraine",
+}
+
 # clé interne -> (nom, code pays, alias openfootball)
 TEAM_SEED: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "ENG:Arsenal": ("Arsenal", "ENG", ("Arsenal FC",)),

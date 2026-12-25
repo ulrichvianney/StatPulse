@@ -1,0 +1,166 @@
+api_sports_team_id,api_sports_name,internal_key,country_code,internal_name,competitions_seen
+571,Red Bull Salzburg,AUT:FC Red Bull Salzburg,AUT,FC Red Bull Salzburg,Ligue des champions
+1026,Lask Linz,AUT:LASK,AUT,LASK,Ligue Europa
+637,Sturm Graz,AUT:SK Sturm Graz,AUT,SK Sturm Graz,Ligue Europa | Ligue des champions
+556,Qarabag,AZE:Qarabağ FK,AZE,Qarabağ FK,Ligue Europa | Ligue des champions
+569,Club Brugge KV,BEL:Club Brugge KV,BEL,Club Brugge KV,Ligue des champions
+554,Anderlecht,BEL:RSC Anderlecht,BEL,RSC Anderlecht,Ligue Europa
+740,Antwerp,BEL:Royal Antwerp FC,BEL,Royal Antwerp FC,Ligue des champions
+1393,Union St. Gilloise,BEL:Union Saint-Gilloise,BEL,Union Saint-Gilloise,Ligue Europa | Ligue des champions
+566,Ludogorets,BUL:PFC Ludogorets Razgrad,BUL,PFC Ludogorets Razgrad,Ligue Europa | Ligue des champions
+620,Dinamo Zagreb,CRO:GNK Dinamo Zagreb,CRO,GNK Dinamo Zagreb,Ligue Europa | Ligue des champions
+3408,Aris,CYP:Aris Limassol,CYP,Aris Limassol,Ligue Europa | Ligue des champions
+628,Sparta Praha,CZE:AC Sparta Praha,CZE,AC Sparta Praha,Ligue Europa | Ligue des champions
+560,Slavia Praha,CZE:Slavia Praha,CZE,Slavia Praha,Ligue Europa | Ligue des champions
+567,Plzen,CZE:Viktoria Plzeň,CZE,Viktoria Plzeň,Ligue Europa
+400,FC Copenhagen,DEN:FC København,DEN,FC København,Ligue des champions
+397,FC Midtjylland,DEN:FC Midtjylland,DEN,FC Midtjylland,Ligue Europa | Ligue des champions
+42,Arsenal,ENG:Arsenal,ENG,Arsenal,Ligue des champions | Premier League
+66,Aston Villa,ENG:Aston Villa,ENG,Aston Villa,Ligue des champions | Premier League
+35,Bournemouth,ENG:Bournemouth,ENG,Bournemouth,Premier League
+55,Brentford,ENG:Brentford,ENG,Brentford,Premier League
+51,Brighton,ENG:Brighton,ENG,Brighton,Ligue Europa | Premier League
+44,Burnley,ENG:Burnley,ENG,Burnley,Premier League
+49,Chelsea,ENG:Chelsea,ENG,Chelsea,Premier League
+52,Crystal Palace,ENG:Crystal Palace,ENG,Crystal Palace,Premier League
+45,Everton,ENG:Everton,ENG,Everton,Premier League
+36,Fulham,ENG:Fulham,ENG,Fulham,Premier League
+57,Ipswich,ENG:Ipswich,ENG,Ipswich,Premier League
+63,Leeds,ENG:Leeds,ENG,Leeds,Premier League
+46,Leicester,ENG:Leicester,ENG,Leicester,Premier League
+40,Liverpool,ENG:Liverpool,ENG,Liverpool,Ligue Europa | Ligue des champions | Premier League
+1359,Luton,ENG:Luton,ENG,Luton,Premier League
+50,Manchester City,ENG:Man City,ENG,Man City,Ligue des champions | Premier League
+33,Manchester United,ENG:Man United,ENG,Man United,Ligue Europa | Ligue des champions | Premier League
+34,Newcastle,ENG:Newcastle,ENG,Newcastle,Ligue des champions | Premier League
+65,Nottingham Forest,ENG:Nott'm Forest,ENG,Nott'm Forest,Premier League
+62,Sheffield Utd,ENG:Sheffield United,ENG,Sheffield United,Premier League
+41,Southampton,ENG:Southampton,ENG,Southampton,Premier League
+47,Tottenham,ENG:Tottenham,ENG,Tottenham,Ligue Europa | Premier League
+48,West Ham,ENG:West Ham,ENG,West Ham,Ligue Europa | Premier League
+39,Wolves,ENG:Wolves,ENG,Wolves,Premier League
+542,Alaves,ESP:Alaves,ESP,Alaves,Liga
+723,Almeria,ESP:Almeria,ESP,Almeria,Liga
+531,Athletic Club,ESP:Ath Bilbao,ESP,Ath Bilbao,Liga | Ligue Europa
+530,Atletico Madrid,ESP:Ath Madrid,ESP,Ath Madrid,Liga | Ligue des champions
+529,Barcelona,ESP:Barcelona,ESP,Barcelona,Liga | Ligue des champions
+543,Real Betis,ESP:Betis,ESP,Betis,Liga | Ligue Europa
+724,Cadiz,ESP:Cadiz,ESP,Cadiz,Liga
+538,Celta Vigo,ESP:Celta,ESP,Celta,Liga
+797,Elche,ESP:Elche,ESP,Elche,Liga
+540,Espanyol,ESP:Espanol,ESP,Espanol,Liga
+546,Getafe,ESP:Getafe,ESP,Getafe,Liga
+547,Girona,ESP:Girona,ESP,Girona,Liga | Ligue des champions
+715,Granada CF,ESP:Granada,ESP,Granada,Liga
+534,Las Palmas,ESP:Las Palmas,ESP,Las Palmas,Liga
+537,Leganes,ESP:Leganes,ESP,Leganes,Liga
+798,Mallorca,ESP:Mallorca,ESP,Mallorca,Liga
+727,Osasuna,ESP:Osasuna,ESP,Osasuna,Liga
+541,Real Madrid,ESP:Real Madrid,ESP,Real Madrid,Liga | Ligue des champions
+536,Sevilla,ESP:Sevilla,ESP,Sevilla,Liga | Ligue des champions
+548,Real Sociedad,ESP:Sociedad,ESP,Sociedad,Liga | Ligue Europa | Ligue des champions
+532,Valencia,ESP:Valencia,ESP,Valencia,Liga
+720,Valladolid,ESP:Valladolid,ESP,Valladolid,Liga
+728,Rayo Vallecano,ESP:Vallecano,ESP,Vallecano,Liga
+533,Villarreal,ESP:Villarreal,ESP,Villarreal,Liga | Ligue Europa
+77,Angers,FRA:Angers,FRA,Angers,Ligue 1
+108,Auxerre,FRA:Auxerre,FRA,Auxerre,Ligue 1
+106,Stade Brestois 29,FRA:Brest,FRA,Brest,Ligue 1 | Ligue des champions
+99,Clermont Foot,FRA:Clermont,FRA,Clermont,Ligue 1
+111,Le Havre,FRA:Le Havre,FRA,Le Havre,Ligue 1
+116,Lens,FRA:Lens,FRA,Lens,Ligue 1 | Ligue Europa | Ligue des champions
+79,Lille,FRA:Lille,FRA,Lille,Ligue 1 | Ligue des champions
+97,Lorient,FRA:Lorient,FRA,Lorient,Ligue 1
+80,Lyon,FRA:Lyon,FRA,Lyon,Ligue 1 | Ligue Europa
+81,Marseille,FRA:Marseille,FRA,Marseille,Ligue 1 | Ligue Europa | Ligue des champions
+112,Metz,FRA:Metz,FRA,Metz,Ligue 1
+91,Monaco,FRA:Monaco,FRA,Monaco,Ligue 1 | Ligue des champions
+82,Montpellier,FRA:Montpellier,FRA,Montpellier,Ligue 1
+83,Nantes,FRA:Nantes,FRA,Nantes,Ligue 1
+84,Nice,FRA:Nice,FRA,Nice,Ligue 1 | Ligue Europa
+85,Paris Saint Germain,FRA:Paris SG,FRA,Paris SG,Ligue 1 | Ligue des champions
+93,Reims,FRA:Reims,FRA,Reims,Ligue 1
+94,Rennes,FRA:Rennes,FRA,Rennes,Ligue 1 | Ligue Europa
+1063,Saint Etienne,FRA:St Etienne,FRA,St Etienne,Ligue 1
+95,Strasbourg,FRA:Strasbourg,FRA,Strasbourg,Ligue 1
+96,Toulouse,FRA:Toulouse,FRA,Toulouse,Ligue 1 | Ligue Europa
+170,FC Augsburg,GER:Augsburg,GER,Augsburg,Bundesliga
+157,Bayern München,GER:Bayern Munich,GER,Bayern Munich,Bundesliga | Ligue des champions
+176,VfL Bochum,GER:Bochum,GER,Bochum,Bundesliga
+181,SV Darmstadt 98,GER:Darmstadt,GER,Darmstadt,Bundesliga
+165,Borussia Dortmund,GER:Dortmund,GER,Dortmund,Bundesliga | Ligue des champions
+169,Eintracht Frankfurt,GER:Ein Frankfurt,GER,Ein Frankfurt,Bundesliga | Ligue Europa
+192,1. FC Köln,GER:FC Koln,GER,FC Koln,Bundesliga
+160,SC Freiburg,GER:Freiburg,GER,Freiburg,Bundesliga | Ligue Europa
+180,1. FC Heidenheim,GER:Heidenheim,GER,Heidenheim,Bundesliga
+167,1899 Hoffenheim,GER:Hoffenheim,GER,Hoffenheim,Bundesliga | Ligue Europa
+191,Holstein Kiel,GER:Holstein Kiel,GER,Holstein Kiel,Bundesliga
+168,Bayer Leverkusen,GER:Leverkusen,GER,Leverkusen,Bundesliga | Ligue Europa | Ligue des champions
+163,Borussia Mönchengladbach,GER:M'gladbach,GER,M'gladbach,Bundesliga
+164,FSV Mainz 05,GER:Mainz,GER,Mainz,Bundesliga
+173,RB Leipzig,GER:RB Leipzig,GER,RB Leipzig,Bundesliga | Ligue des champions
+186,FC St. Pauli,GER:St Pauli,GER,St Pauli,Bundesliga
+172,VfB Stuttgart,GER:Stuttgart,GER,Stuttgart,Bundesliga | Ligue des champions
+182,Union Berlin,GER:Union Berlin,GER,Union Berlin,Bundesliga | Ligue des champions
+162,Werder Bremen,GER:Werder Bremen,GER,Werder Bremen,Bundesliga
+161,VfL Wolfsburg,GER:Wolfsburg,GER,Wolfsburg,Bundesliga
+575,AEK Athens FC,GRE:AEK Athen,GRE,AEK Athen,Ligue Europa | Ligue des champions
+553,Olympiakos Piraeus,GRE:Olympiakos Piraeus,GRE,Olympiakos Piraeus,Ligue Europa
+619,PAOK,GRE:PAOK Saloniki,GRE,PAOK Saloniki,Ligue Europa | Ligue des champions
+617,Panathinaikos,GRE:Panathinaikos,GRE,Panathinaikos,Ligue Europa | Ligue des champions
+651,Ferencvarosi TC,HUN:Ferencvárosi TC,HUN,Ferencvárosi TC,Ligue Europa | Ligue des champions
+4195,Maccabi Haifa,ISR:Maccabi Haifa,ISR,Maccabi Haifa,Ligue Europa | Ligue des champions
+604,Maccabi Tel Aviv,ISR:Maccabi Tel Aviv,ISR,Maccabi Tel Aviv,Ligue Europa | Ligue des champions
+499,Atalanta,ITA:Atalanta,ITA,Atalanta,Ligue Europa | Ligue des champions | Serie A
+500,Bologna,ITA:Bologna,ITA,Bologna,Ligue des champions | Serie A
+490,Cagliari,ITA:Cagliari,ITA,Cagliari,Serie A
+895,Como,ITA:Como,ITA,Como,Serie A
+511,Empoli,ITA:Empoli,ITA,Empoli,Serie A
+502,Fiorentina,ITA:Fiorentina,ITA,Fiorentina,Serie A
+512,Frosinone,ITA:Frosinone,ITA,Frosinone,Serie A
+495,Genoa,ITA:Genoa,ITA,Genoa,Serie A
+505,Inter,ITA:Inter,ITA,Inter,Ligue des champions | Serie A
+496,Juventus,ITA:Juventus,ITA,Juventus,Ligue des champions | Serie A
+487,Lazio,ITA:Lazio,ITA,Lazio,Ligue Europa | Ligue des champions | Serie A
+867,Lecce,ITA:Lecce,ITA,Lecce,Serie A
+489,AC Milan,ITA:Milan,ITA,Milan,Ligue Europa | Ligue des champions | Serie A
+1579,Monza,ITA:Monza,ITA,Monza,Serie A
+492,Napoli,ITA:Napoli,ITA,Napoli,Ligue des champions | Serie A
+523,Parma,ITA:Parma,ITA,Parma,Serie A
+497,AS Roma,ITA:Roma,ITA,Roma,Ligue Europa | Serie A
+514,Salernitana,ITA:Salernitana,ITA,Salernitana,Serie A
+488,Sassuolo,ITA:Sassuolo,ITA,Sassuolo,Serie A
+503,Torino,ITA:Torino,ITA,Torino,Serie A
+494,Udinese,ITA:Udinese,ITA,Udinese,Serie A
+517,Venezia,ITA:Venezia,ITA,Venezia,Serie A
+504,Hellas Verona,ITA:Verona,ITA,Verona,Serie A
+4160,Rīgas FS,LVA:FK RFS,LVA,FK RFS,Ligue Europa | Ligue des champions
+568,Sheriff Tiraspol,MDA:FC Sheriff,MDA,FC Sheriff,Ligue Europa | Ligue des champions
+194,Ajax,NED:AFC Ajax,NED,AFC Ajax,Ligue Europa
+201,AZ Alkmaar,NED:AZ Alkmaar,NED,AZ Alkmaar,Ligue Europa
+415,Twente,NED:FC Twente,NED,FC Twente,Ligue Europa | Ligue des champions
+209,Feyenoord,NED:Feyenoord Rotterdam,NED,Feyenoord Rotterdam,Ligue Europa | Ligue des champions
+197,PSV Eindhoven,NED:PSV,NED,PSV,Ligue des champions
+327,Bodo/Glimt,NOR:FK Bodø/Glimt,NOR,FK Bodø/Glimt,Ligue Europa | Ligue des champions
+329,Molde,NOR:Molde FK,NOR,Molde FK,Ligue Europa | Ligue des champions
+3491,Raków Częstochowa,POL:Raków Częstochowa,POL,Raków Częstochowa,Ligue Europa | Ligue des champions
+212,FC Porto,POR:FC Porto,POR,FC Porto,Ligue Europa | Ligue des champions
+211,Benfica,POR:Sport Lisboa e Benfica,POR,Sport Lisboa e Benfica,Ligue Europa | Ligue des champions
+217,SC Braga,POR:Sporting Braga,POR,Sporting Braga,Ligue Europa | Ligue des champions
+228,Sporting CP,POR:Sporting Clube de Portugal,POR,Sporting Clube de Portugal,Ligue Europa | Ligue des champions
+559,FCSB,ROU:FCSB,ROU,FCSB,Ligue Europa | Ligue des champions
+247,Celtic,SCO:Celtic FC,SCO,Celtic FC,Ligue des champions
+257,Rangers,SCO:Rangers FC,SCO,Rangers FC,Ligue Europa | Ligue des champions
+598,FK Crvena Zvezda,SRB:FK Crvena Zvezda,SRB,FK Crvena Zvezda,Ligue des champions
+2646,TSC Backa Topola,SRB:TSC Bačka Topola,SRB,TSC Bačka Topola,Ligue Europa | Ligue des champions
+565,BSC Young Boys,SUI:BSC Young Boys,SUI,BSC Young Boys,Ligue Europa | Ligue des champions
+2184,Servette FC,SUI:Servette FC,SUI,Servette FC,Ligue Europa | Ligue des champions
+656,Slovan Bratislava,SVK:ŠK Slovan Bratislava,SVK,ŠK Slovan Bratislava,Ligue Europa | Ligue des champions
+367,BK Hacken,SWE:BK Häcken,SWE,BK Häcken,Ligue Europa | Ligue des champions
+372,IF Elfsborg,SWE:IF Elfsborg,SWE,IF Elfsborg,Ligue Europa
+375,Malmo FF,SWE:Malmö FF,SWE,Malmö FF,Ligue Europa | Ligue des champions
+549,Beşiktaş,TUR:Beşiktaş,TUR,Beşiktaş,Ligue Europa
+611,Fenerbahçe,TUR:Fenerbahçe,TUR,Fenerbahçe,Ligue Europa | Ligue des champions
+645,Galatasaray,TUR:Galatasaray,TUR,Galatasaray,Ligue Europa | Ligue des champions
+572,Dynamo Kyiv,UKR:Dinamo Kiev,UKR,Dinamo Kiev,Ligue Europa | Ligue des champions
+550,Shakhtar Donetsk,UKR:FK Shakhtar Donetsk,UKR,FK Shakhtar Donetsk,Ligue Europa | Ligue des champions
