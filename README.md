@@ -56,6 +56,8 @@ curl localhost:8000/health
 | `uv run statpulse seed team-aliases` | ids API-Sports des 165 clubs (`data/seeds/`), résout les non-rapprochés |
 | `uv run statpulse provider status` | plan API-Sports détecté et quota du jour |
 | `uv run statpulse ingest backfill -c 39 -s 2024` | ingestion d'une compétition-saison (reprend si interrompu) |
+| `uv run statpulse predict --fixture <id> --as-of 2025-01-12` | pronostic d'un match (`--publish` : journal immuable) |
+| `uv run statpulse ledger verify` | recalcule la chaîne de hashes du journal |
 | `uv run statpulse data-report` | couverture par compétition-saison |
 | `uv run statpulse unmatched list` · `adopt <id>` · `map <id> <clé>` | équipes non rapprochées |
 
