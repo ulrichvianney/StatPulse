@@ -91,10 +91,13 @@ async def load_fixtures(
     before: datetime | None = None,
     after: datetime | None = None,
     unplayed: bool = False,
+    match_ids: set[int] | None = None,
 ) -> None:
     """Insère les matchs du CSV (avec résultat, tirs cadrés et absences) dans une période."""
     for r in synth.rows:
         kick = aware(r["kickoff"])
+        if match_ids is not None and int(r["match_id"]) not in match_ids:
+            continue
         if (before and kick >= before) or (after and kick < after):
             continue
         comp = r["competition"]

@@ -954,6 +954,7 @@ version = "0.0.0"
 source = { editable = "packages/py/ingest" }
 dependencies = [
     { name = "statpulse-core" },
+    { name = "statpulse-engine" },
     { name = "statpulse-providers" },
     { name = "typer" },
 ]
@@ -961,6 +962,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "statpulse-core", editable = "packages/py/core" },
+    { name = "statpulse-engine", editable = "packages/py/engine" },
     { name = "statpulse-providers", editable = "packages/py/providers" },
     { name = "typer", specifier = ">=0.29.5" },
 ]
@@ -988,6 +990,7 @@ dependencies = [
     { name = "celery" },
     { name = "redis" },
     { name = "statpulse-core" },
+    { name = "statpulse-engine" },
     { name = "statpulse-ingest" },
     { name = "statpulse-providers" },
 ]
@@ -997,6 +1000,7 @@ requires-dist = [
     { name = "celery", specifier = ">=5.7.0" },
     { name = "redis", specifier = ">=8.2.1" },
     { name = "statpulse-core", editable = "packages/py/core" },
+    { name = "statpulse-engine", editable = "packages/py/engine" },
     { name = "statpulse-ingest", editable = "packages/py/ingest" },
     { name = "statpulse-providers", editable = "packages/py/providers" },
 ]

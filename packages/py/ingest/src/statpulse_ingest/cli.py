@@ -1,6 +1,7 @@
 """CLI de développement : `uv run statpulse ...` (jamais exposée par l'API)."""
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -11,6 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
+from statpulse_engine import ledger, service
+from statpulse_engine.cli_support import parse_as_of, render_text
+from statpulse_engine.features import FeatureError
+from statpulse_engine.predictor import EngineError
 from statpulse_ingest import sync
 from statpulse_ingest.report import build_report, format_report
 from statpulse_ingest.seed import DEFAULT_ALIASES_CSV, seed_team_aliases, seed_teams
@@ -32,6 +37,8 @@ app.add_typer(provider_app, name="provider")
 app.add_typer(ingest_app, name="ingest")
 app.add_typer(unmatched_app, name="unmatched")
 app.add_typer(seed_app, name="seed")
+ledger_app = typer.Typer(help="Journal immuable des pronostics.")
+app.add_typer(ledger_app, name="ledger")
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -233,3 +240,126 @@ def unmatched_map(entity_id: int, team_key: str) -> None:
     except UnmatchedError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
+
+
+@app.command("predict")
+def predict(
+    fixture: Annotated[int, typer.Option("--fixture", help="Identifiant interne du match.")],
+    as_of: Annotated[
+        str | None,
+        typer.Option(
+            "--as-of",
+            help="Instant ISO (UTC) ou date seule = fin de ce jour UTC. Défaut : maintenant.",
+        ),
+    ] = None,
+    publish: Annotated[bool, typer.Option("--publish", help="Écrire dans le journal.")] = False,
+    status: Annotated[str, typer.Option("--status", help="provisional | final")] = "provisional",
+    supersede: Annotated[
+        int | None, typer.Option("--supersede", help="Numéro de la ligne du journal remplacée.")
+    ] = None,
+    reason: Annotated[str | None, typer.Option("--reason", help="Motif d'une correction.")] = None,
+    replay: Annotated[
+        bool,
+        typer.Option(
+            "--replay",
+            help="Publier le rejeu d'un match déjà commencé (acceptation) ; ligne marquée replay.",
+        ),
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Sortie JSON complète.")] = False,
+) -> None:
+    """Calcule le pronostic d'un match (probabilités, score probable, explications)."""
+    if status not in ("provisional", "final"):
+        typer.echo("--status doit valoir provisional ou final.", err=True)
+        raise typer.Exit(2)
+    if supersede is not None and (not publish or not reason):
+        typer.echo("--supersede exige --publish et --reason.", err=True)
+        raise typer.Exit(2)
+    try:
+        when = parse_as_of(as_of)
+    except ValueError as exc:
+        typer.echo(f"--as-of invalide : {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+    async def job(sessions: Sessions) -> tuple[dict[str, Any], service.Published | None]:
+        async with sessions() as session, session.begin():
+            computed = await service.compute(session, fixture, when)
+            published = None
+            if publish:
+                published = await service.publish(
+                    session,
+                    computed,
+                    status=status,
+                    supersede_seq=supersede,
+                    reason=reason,
+                    replay=replay,
+                )
+            return computed.output, published
+
+    try:
+        output, published = _run(job)
+    except (FeatureError, EngineError, service.PublishConflict, ledger.LedgerError) as exc:
+        typer.echo(f"Pronostic impossible : {exc}", err=True)
+        raise typer.Exit(1) from exc
+    if as_json:
+        typer.echo(json.dumps(output, ensure_ascii=False, indent=2))
+    else:
+        typer.echo(render_text(output))
+    if published:
+        if published.already_published:
+            typer.echo(f"\nDéjà publié à l'identique (ligne {published.ledger_seq} du journal).")
+        else:
+            typer.echo(f"\nPublié : ligne {published.ledger_seq} du journal.")
+
+
+@ledger_app.command("verify")
+def ledger_verify() -> None:
+    """Recalcule toute la chaîne et signale la première rupture (code 1)."""
+
+    async def job(sessions: Sessions) -> ledger.VerifyReport:
+        async with sessions() as session:
+            return await ledger.verify(session)
+
+    report = _run(job)
+    if report.ok:
+        typer.echo(
+            f"Journal intact : {report.checked} ligne(s), "
+            f"{report.sealed_days_checked} jour(s) scellé(s)."
+        )
+        return
+    typer.echo(
+        f"RUPTURE à la ligne {report.first_break_seq} : {report.reason} "
+        f"({report.checked} ligne(s) valides avant).",
+        err=True,
+    )
+    raise typer.Exit(1)
+
+
+@ledger_app.command("cancel")
+def ledger_cancel(
+    seq: Annotated[int, typer.Option("--seq", help="Ligne à annuler.")],
+    reason: Annotated[str, typer.Option("--reason", help="Motif (obligatoire).")],
+) -> None:
+    """Annule une ligne en ajoutant une ligne `cancel` motivée (rien n'est supprimé)."""
+
+    async def job(sessions: Sessions) -> int:
+        async with sessions() as session, session.begin():
+            entry = await ledger.append_cancel(session, seq, reason)
+            return entry.seq
+
+    try:
+        new_seq = _run(job)
+    except ledger.LedgerError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Ligne {seq} annulée par la ligne {new_seq}.")
+
+
+@ledger_app.command("seal")
+def ledger_seal() -> None:
+    """Scelle le hash de la dernière ligne de chaque jour UTC écoulé."""
+
+    async def job(sessions: Sessions) -> int:
+        async with sessions() as session, session.begin():
+            return await ledger.seal_days(session)
+
+    typer.echo(f"{_run(job)} jour(s) scellé(s).")

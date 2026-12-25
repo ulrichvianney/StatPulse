@@ -66,6 +66,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   ingestion et contrôle qualité des données (`seed teams`, `seed team-aliases`,
   `provider status`, `unmatched list|adopt|map`) ; les tests qui touchent PostgreSQL exigent
   `TEST_DATABASE_URL`, sinon ils sont ignorés
+- `uv run statpulse predict --fixture <id> [--as-of 2025-01-12] [--publish]` ·
+  `uv run statpulse ledger verify` : pronostic d'un match (probabilités, score probable,
+  explications, `data_quality`), publication dans le journal immuable et vérification de la
+  chaîne de hashes (`ledger cancel|seal`, voir `docs/adr/0004-journal-immuable-et-moteur.md`)
 
 Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
 été modifié.
