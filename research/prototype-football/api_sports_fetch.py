@@ -20,6 +20,7 @@ Compter environ 400 requêtes au total, soit 4 à 5 jours sur le plan gratuit.
 À la fin de chaque session : api_sports_data.zip, à m'envoyer.
 """
 import getpass
+import http.client
 import json
 import os
 import ssl
@@ -67,6 +68,18 @@ Liste de certificats utilisée : {source}.
 """
 
 
+NET_HELP = """
+La connexion à API-Sports a été coupée 4 fois de suite. Ce n'est pas ta clé ni ton quota.
+Causes probables, à vérifier dans cet ordre :
+  1. Panne ou surcharge chez API-Sports : réessaie dans une heure
+     (l'état du service est indiqué sur ton tableau de bord API-Sports).
+  2. Réseau : VPN, Wi-Fi public ou réseau d'entreprise qui bloque la connexion ;
+     essaie avec le partage de connexion de ton téléphone.
+  3. Antivirus ou pare-feu : vérifie qu'il ne bloque pas Python.
+Rien n'est perdu : ce qui est déjà téléchargé reste dans api_cache.
+"""
+
+
 class Client:
     def __init__(self, key):
         self.key, self.remaining, self.calls = key, None, 0
@@ -76,6 +89,26 @@ class Client:
         if params:
             name += "__" + "_".join(f"{k}-{params[k]}" for k in sorted(params))
         return os.path.join(CACHE, name[:200] + ".json")
+
+    def _fetch(self, req):
+        """Un appel HTTP, retenté jusqu'à 4 fois si la connexion est coupée."""
+        waits = [10, 30, 60]
+        for attempt in range(len(waits) + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=60, context=CTX) as r:
+                    return json.loads(r.read().decode("utf-8")), r.headers.get("x-ratelimit-requests-remaining")
+            except (ConnectionError, TimeoutError, http.client.HTTPException) as e:
+                err = e
+            except urllib.error.URLError as e:
+                if isinstance(e.reason, ssl.SSLError) and not isinstance(e.reason, ssl.SSLEOFError):
+                    raise
+                if not isinstance(e.reason, (ConnectionError, TimeoutError, OSError)):
+                    raise
+                err = e
+            if attempt < len(waits):
+                print(f"  connexion coupée ({type(err).__name__}), nouvel essai dans {waits[attempt]} s...")
+                time.sleep(waits[attempt])
+        sys.exit(NET_HELP)
 
     def get(self, endpoint, params=None, use_cache=True, save=True):
         params = params or {}
@@ -95,9 +128,7 @@ class Client:
         if self.calls:
             time.sleep(PAUSE)
         try:
-            with urllib.request.urlopen(req, timeout=60, context=CTX) as r:
-                body = json.loads(r.read().decode("utf-8"))
-                rem = r.headers.get("x-ratelimit-requests-remaining")
+            body, rem = self._fetch(req)
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 raise QuotaReached()

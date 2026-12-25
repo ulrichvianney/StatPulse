@@ -48,6 +48,17 @@ Données attendues dans `raw/apisports/api_cache/` (contenu du zip produit par l
 Résultat 2024-25 : log loss 0,9786 → 0,9780 avec les absences, gain non significatif ;
 il faut l'importance des joueurs (minutes, notes) pour aller plus loin.
 
+## Absences pondérées par l'importance des joueurs
+
+| Fichier | Rôle |
+| --- | --- |
+| `player_weights.py` | Importance des joueurs en saison N-1 (temps de jeu, buts + passes, poste), absences pondérées par match |
+| `exp_weighted.py` | `python exp_weighted.py 2024-07-01 2025-07-01 test` |
+
+Données attendues dans `raw/apisports2/api_cache/` (zip des statistiques joueurs).
+Résultat 2024-25 : 0,9786 → 0,9782, gain non significatif. Combiné aux cotes
+d'ouverture, le modèle reçoit un poids de 0 % : il n'ajoute pas d'information au marché.
+
 ## Limites connues
 
 - Pas de compositions ni d'absences : la couche joueurs reste à brancher (API-Sports).

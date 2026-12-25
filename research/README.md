@@ -6,9 +6,10 @@ code utile est réécrit, testé et typé dans `packages/py/engine` (phase 2).
 ## prototype-football/
 
 Prototype de référence validé : chargement des données, référentiel des clubs, modèle
-Dixon-Coles + Elo, backtest walk-forward, évaluation, et expérience sur les absences
-(API-Sports). Le code est celui de l'archive `prototype-football.zip`, **non modifié**
-(son `README.md` d'origine est conservé tel quel).
+Dixon-Coles + Elo, backtest walk-forward, évaluation, et expériences sur les absences
+(API-Sports, simples puis pondérées par l'importance des joueurs). Le code est celui de
+l'archive `prototype-football.zip` (version du 25/12/2026), **non modifié** (son
+`README.md` d'origine est conservé tel quel).
 
 Relancer le prototype (hors du mono-repo, il a ses propres dépendances) :
 
