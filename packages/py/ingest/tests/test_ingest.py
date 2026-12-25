@@ -279,6 +279,7 @@ async def test_backfill_pauses_on_quota_and_resumes(
     async with sessions() as s:
         statuses = {r.job_name: r.status for r in (await s.execute(select(JobRun))).scalars().all()}
     assert statuses["backfill"] == "paused"
+    assert statuses["sync_player_stats"] == "paused"  # un quota atteint n'est pas une panne
 
     # Le lendemain (quota remis à zéro) : seule l'étape restante consomme des requêtes.
     async with teams.begin() as conn:

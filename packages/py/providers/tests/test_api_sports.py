@@ -305,6 +305,29 @@ async def test_detect_plan_uses_status_without_cache_or_count(
     assert await env.provider.detect_plan() is Plan.FREE
 
 
+async def test_status_is_never_blocked_by_the_reserve(make_env: Any, api: respx.MockRouter) -> None:
+    env: Env = await make_env()
+    await _set_quota(env, counted=0, remaining=3)  # reste réel : 3 sur 100, sous la réserve
+    fixtures = api.get("/fixtures").mock(
+        return_value=httpx.Response(200, json=load("fixtures_ok.json"))
+    )
+    status = api.get("/status").mock(
+        return_value=httpx.Response(
+            200, json=load("status_free.json"), headers={"x-ratelimit-requests-remaining": "97"}
+        )
+    )
+    with pytest.raises(QuotaExceeded):
+        await env.provider.fixtures(league=39, season=2024)
+    assert fixtures.call_count == 0
+    await env.provider.status()  # gratuit et source de vérité : toujours autorisé
+    assert status.call_count == 1
+    quota = await env.quota()
+    assert quota is not None
+    assert (quota.calls_counted, quota.last_remaining) == (0, 97)  # le compteur local est corrigé
+    api.get("/fixtures").mock(return_value=httpx.Response(200, json=load("fixtures_ok.json")))
+    await env.provider.fixtures(league=39, season=2024)  # et les appels reprennent
+
+
 async def test_dates_are_sent_as_iso(make_env: Any, api: respx.MockRouter) -> None:
     env: Env = await make_env()
     route = api.get("/fixtures").mock(

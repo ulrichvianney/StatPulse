@@ -126,6 +126,7 @@ class ApiSportsProvider(Provider):
         max_age: timedelta | None = None,
         use_cache: bool = True,
         counted: bool = True,
+        check_quota: bool = True,
     ) -> dict[str, Any]:
         norm = normalize_params(params)
         if use_cache:
@@ -134,7 +135,8 @@ class ApiSportsProvider(Provider):
                 log.info("api_sports %s %s : cache", endpoint, norm)
                 return cached
 
-        await self._quota.ensure_available()
+        if check_quota:
+            await self._quota.ensure_available()
         response = await self._request(endpoint, norm)
         await self._quota.record_call(
             remaining=_to_int(response.headers.get("x-ratelimit-requests-remaining")),
@@ -173,12 +175,16 @@ class ApiSportsProvider(Provider):
     # --- plan et statut -------------------------------------------------------------
 
     async def status(self) -> dict[str, Any]:
-        """État du compte (jamais mis en cache, ne consomme pas de requête)."""
-        return await self.fetch("/status", use_cache=False, counted=False)
+        """État du compte : jamais en cache, ne consomme rien, et n'est pas bloqué par la réserve.
 
-    async def detect_plan(self) -> Plan:
-        """Lit le plan réel via /status et l'adopte (gratuit ou Pro)."""
-        body = await self.status()
+        C'est la source de vérité du quota restant : on la lit même quand notre compteur dit
+        « épuisé », ce qui corrige un compteur local périmé.
+        """
+        return await self.fetch("/status", use_cache=False, counted=False, check_quota=False)
+
+    async def detect_plan(self, body: dict[str, Any] | None = None) -> Plan:
+        """Lit le plan réel via /status (ou la réponse déjà obtenue) et l'adopte."""
+        body = body if body is not None else await self.status()
         response = body.get("response") or {}
         plan_name = str((response.get("subscription") or {}).get("plan", "free")).lower()
         self.plan = Plan.FREE if "free" in plan_name else Plan.PRO
