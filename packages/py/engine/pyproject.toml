@@ -4,11 +4,15 @@ version = "0.0.0"
 description = "StatPulse : paquet engine"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "statpulse-core",
     "numpy>=1.26",
     "pandas>=2.1",
     "scikit-learn>=1.3,<1.14",
     "scipy>=1.11",
 ]
+
+[tool.uv.sources]
+statpulse-core = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
