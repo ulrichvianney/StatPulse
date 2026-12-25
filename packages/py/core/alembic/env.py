@@ -1,4 +1,7 @@
-"""Environnement Alembic (moteur asynchrone). L'URL vient de DATABASE_URL."""
+"""Environnement Alembic (moteur asynchrone). L'URL vient de DATABASE_URL.
+
+Une connexion synchrone peut être injectée via `config.attributes["connection"]` (tests).
+"""
 
 import asyncio
 
@@ -41,5 +44,8 @@ async def run_migrations_online() -> None:
 
 if context.is_offline_mode():
     run_migrations_offline()
+elif (shared := config.attributes.get("connection")) is not None:
+    # Connexion synchrone déjà ouverte (tests, schéma isolé) : pas de nouvelle boucle.
+    do_run_migrations(shared)
 else:
     asyncio.run(run_migrations_online())

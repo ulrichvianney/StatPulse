@@ -1,0 +1,144 @@
+"""Matchs : fixtures, résultats, absences, compositions et statistiques de joueurs."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from statpulse_core.models.base import Base, utcnow
+
+
+def _now() -> Any:
+    return mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class Fixture(Base):
+    """Match. `kickoff_at` est en UTC. Clé d'idempotence : `api_sports_id`."""
+
+    __tablename__ = "fixtures"
+    __table_args__ = (
+        Index("ix_fixtures_season_kickoff", "season_id", "kickoff_at"),
+        Index("ix_fixtures_kickoff", "kickoff_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    api_sports_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
+    competition_id: Mapped[int] = mapped_column(ForeignKey("competitions.id"), nullable=False)
+    season_id: Mapped[int] = mapped_column(ForeignKey("seasons.id"), nullable=False)
+    round: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    kickoff_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False)  # FT, AET, PEN, NS, PST...
+    home_team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    away_team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    is_neutral: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="false")
+    updated_at: Mapped[datetime] = _now()
+
+
+class FixtureResult(Base):
+    """Scores d'un match, stockés séparément : 90 min, prolongation, tirs au but."""
+
+    __tablename__ = "fixture_results"
+
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixtures.id"), primary_key=True)
+    ft_home: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # score.fulltime
+    ft_away: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    et_home: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # score.extratime
+    et_away: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    pen_home: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # score.penalty
+    pen_away: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    updated_at: Mapped[datetime] = _now()
+
+
+class Absence(Base):
+    """Joueur absent ou incertain pour un match. `fetched_at` : quand nous l'avons appris."""
+
+    __tablename__ = "absences"
+    __table_args__ = (
+        UniqueConstraint("fixture_id", "player_id", name="uq_absences_fixture_player"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixtures.id"), nullable=False, index=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), nullable=False)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)  # Missing Fixture | Questionable
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    fetched_at: Mapped[datetime] = _now()
+
+
+class Lineup(Base):
+    """Composition (plan Pro) : une ligne par joueur et par équipe pour un match."""
+
+    __tablename__ = "lineups"
+    __table_args__ = (
+        UniqueConstraint(
+            "fixture_id", "team_id", "player_id", name="uq_lineups_fixture_team_player"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixtures.id"), nullable=False, index=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), nullable=False)
+    is_starter: Mapped[bool] = mapped_column(nullable=False)
+    position: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    shirt_number: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    formation: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    fetched_at: Mapped[datetime] = _now()
+
+
+class PlayerMatchStat(Base):
+    """Statistiques d'un joueur sur un match (plan Pro)."""
+
+    __tablename__ = "player_match_stats"
+    __table_args__ = (
+        UniqueConstraint("fixture_id", "team_id", "player_id", name="uq_pms_fixture_team_player"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixtures.id"), nullable=False, index=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), nullable=False)
+    minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    rating: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), nullable=True)
+    goals: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    assists: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    fetched_at: Mapped[datetime] = _now()
+
+
+class PlayerSeasonStat(Base):
+    """Statistiques d'un joueur sur une saison, pour une équipe."""
+
+    __tablename__ = "player_season_stats"
+    __table_args__ = (
+        UniqueConstraint("player_id", "team_id", "season_id", name="uq_pss_player_team_season"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), nullable=False)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), nullable=False)
+    season_id: Mapped[int] = mapped_column(ForeignKey("seasons.id"), nullable=False, index=True)
+    appearances: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    minutes: Mapped[int | None] = mapped_column(nullable=True)
+    rating: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), nullable=True)
+    goals: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    assists: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    position: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stats: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    fetched_at: Mapped[datetime] = _now()
