@@ -30,6 +30,16 @@ from statpulse_providers.config import CompetitionConfig
 
 PROVIDER = "api_sports"
 FINISHED = {"FT", "AET", "PEN"}
+# Finales de Ligue des champions (2) et de Ligue Europa (3) : jouées sur terrain neutre.
+NEUTRAL_FINAL_COMPETITIONS = {2, 3}
+
+
+def is_neutral_venue(competition_api_id: int, round_name: str | None) -> bool:
+    """Vrai pour la finale d'une coupe d'Europe (tour « Final » exactement, pas « Semi-finals »)."""
+    return (
+        competition_api_id in NEUTRAL_FINAL_COMPETITIONS
+        and (round_name or "").strip().casefold() == "final"
+    )
 
 
 def parse_utc(value: str) -> datetime:
@@ -177,6 +187,7 @@ async def ingest_fixtures(
             "status": fx["status"]["short"],
             "home_team_id": home,
             "away_team_id": away,
+            "is_neutral": is_neutral_venue(int(league["id"]), league.get("round")),
         }
         stmt = insert(Fixture).values(**values)
         upsert = stmt.on_conflict_do_update(

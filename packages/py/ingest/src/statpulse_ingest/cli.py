@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
@@ -12,7 +13,7 @@ from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
 from statpulse_ingest import sync
 from statpulse_ingest.report import build_report, format_report
-from statpulse_ingest.seed import seed_teams
+from statpulse_ingest.seed import DEFAULT_ALIASES_CSV, seed_team_aliases, seed_teams
 from statpulse_ingest.unmatched import UnmatchedError, adopt_team, list_unmatched, map_team
 from statpulse_providers import (
     ApiSportsProvider,
@@ -155,6 +156,31 @@ def seed_teams_command() -> None:
 
     teams, aliases = _run(job)
     typer.echo(f"{teams} club(s) et {aliases} alias créés.")
+
+
+@seed_app.command("team-aliases")
+def seed_team_aliases_command(
+    file: Annotated[Path, typer.Option(help="CSV des alias API-Sports")] = DEFAULT_ALIASES_CSV,
+) -> None:
+    """Crée les équipes manquantes et leurs alias API-Sports depuis data/seeds (idempotent)."""
+    if not file.exists():
+        typer.echo(f"Fichier introuvable : {file} (lancer depuis la racine du dépôt).", err=True)
+        raise typer.Exit(2)
+
+    async def job(sessions: Sessions) -> Any:
+        async with sessions() as session, session.begin():
+            return await seed_team_aliases(session, file)
+
+    r = _run(job)
+    typer.echo(f"{r.teams_created} équipe(s) et {r.aliases_created} alias API-Sports créés.")
+    typer.echo(
+        f"Entités non rapprochées résolues : {r.unmatched_resolved} ; restantes : "
+        f"{r.unmatched_remaining}."
+    )
+    for conflict in r.conflicts:
+        typer.echo(f"CONFLIT (non modifié) : {conflict}", err=True)
+    if r.conflicts:
+        raise typer.Exit(1)
 
 
 @unmatched_app.command("list")

@@ -53,6 +53,7 @@ curl localhost:8000/health
 | `uv run pytest` | tests Python (ceux qui touchent PostgreSQL exigent `TEST_DATABASE_URL`, sinon ils sont ignorés) |
 | `pnpm gen:api` | régénère le client TypeScript depuis l'OpenAPI |
 | `uv run statpulse seed teams` | clubs et alias initiaux (idempotent) |
+| `uv run statpulse seed team-aliases` | ids API-Sports des 165 clubs (`data/seeds/`), résout les non-rapprochés |
 | `uv run statpulse provider status` | plan API-Sports détecté et quota du jour |
 | `uv run statpulse ingest backfill -c 39 -s 2024` | ingestion d'une compétition-saison (reprend si interrompu) |
 | `uv run statpulse data-report` | couverture par compétition-saison |
