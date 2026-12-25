@@ -50,16 +50,12 @@ async def _add_future_data(session: AsyncSession, synth: Synthetic, ref: Loaded)
     # 2. absences signalées après as_of : pour les matchs visés, pour le passé et pour le futur
     late = AS_OF + timedelta(hours=6)
     team_keys = {tid: key for key, tid in ref.team_ids.items()}
-    fixtures = (
-        (await session.execute(select(Fixture).order_by(Fixture.kickoff_at.desc()).limit(60)))
-        .scalars()
-        .all()
-    )
-    fixtures += (  # et du passé, pour toucher aussi l'historique
-        (await session.execute(select(Fixture).where(Fixture.kickoff_at < AS_OF).limit(60)))
-        .scalars()
-        .all()
-    )
+    recent = select(Fixture).order_by(Fixture.kickoff_at.desc()).limit(60)
+    past = select(Fixture).where(Fixture.kickoff_at < AS_OF).limit(60)  # touche l'historique
+    fixtures = [
+        *(await session.execute(recent)).scalars(),
+        *(await session.execute(past)).scalars(),
+    ]
     for i, fx in enumerate(fixtures):
         session.add(
             Absence(
