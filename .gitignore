@@ -5,6 +5,8 @@
 
 # --- Données brutes et caches fournisseurs
 api_cache/
+**/api_cache/
+docs/Pronostic/
 raw/
 *.pkl
 *.pickle

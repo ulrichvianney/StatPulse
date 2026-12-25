@@ -63,8 +63,8 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `uv run ruff check .` · `uv run mypy packages services` · `uv run pytest`
 - `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
 - `uv run statpulse ingest backfill -c 39 -s 2024` · `uv run statpulse data-report` :
-  ingestion et contrôle qualité des données (`seed teams`, `provider status`,
-  `unmatched list|adopt|map`) ; les tests qui touchent PostgreSQL exigent
+  ingestion et contrôle qualité des données (`seed teams`, `seed team-aliases`,
+  `provider status`, `unmatched list|adopt|map`) ; les tests qui touchent PostgreSQL exigent
   `TEST_DATABASE_URL`, sinon ils sont ignorés
 
 Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
@@ -105,6 +105,14 @@ Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce 
    l'utilisateur.
 9. **Langue** : interface en français et en anglais dès le départ (i18n), code et
    noms techniques en anglais, documentation projet en français.
+10. **Navigateur et écran** : ne jamais lancer de navigateur avec le profil de
+    l'utilisateur (Edge, Chrome) ni prendre de capture de son écran. Pour tester une app
+    web : Playwright en mode headless avec un profil temporaire isolé, et capture de la
+    seule page testée (pour le mobile : capture de l'émulateur via `adb`, pas du bureau).
+11. **Données fournisseur** : aucune réponse réelle d'API-Sports ou de football-data dans
+    le repo (ni `api_cache/`, ni `raw/`, ni CSV de matchs). Tests sur fixtures
+    synthétiques. Seule exception : `data/seeds/`, pour des tables de correspondance
+    d'identifiants.
 
 ## Chiffres de référence du prototype (backtest 2023-24 à 2025-26)
 
