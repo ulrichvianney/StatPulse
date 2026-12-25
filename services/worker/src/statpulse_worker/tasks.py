@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -92,7 +92,7 @@ def predict_upcoming(day: str) -> dict[str, Any]:
         engine = create_engine()
         try:
             return await predict_upcoming_job(
-                create_session_factory(engine), date.fromisoformat(day), datetime.now(UTC)
+                create_session_factory(engine), date.fromisoformat(day), None
             )
         finally:
             await engine.dispose()

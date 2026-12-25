@@ -274,3 +274,16 @@ async def test_ledger_never_writes_into_a_sealed_day(
         assert entry is not None
         assert entry.created_at.astimezone(UTC).date() == (AS_OF + timedelta(days=1)).date()
         assert (await ledger.verify(session)).ok
+
+
+async def test_republishing_a_cancelled_prediction_is_not_reported_as_published(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        computed = await service.compute(session, targets[0], AS_OF)
+        first = await service.publish(session, computed, now=AS_OF)
+        await ledger.append_cancel(session, first.ledger_seq, "erreur de données", now=AS_OF)
+        with pytest.raises(service.PublishConflict, match="annulé ou remplacé"):
+            await service.publish(session, computed, now=AS_OF)

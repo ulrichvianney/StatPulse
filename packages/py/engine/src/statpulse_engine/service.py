@@ -208,8 +208,8 @@ async def publish(
     futur. `replay=True` lève la garde du coup d'envoi pour rejouer un match passé
     (acceptation, tests) : la ligne porte alors `"replay": true` dans le journal.
     """
-    clock = now or datetime.now(UTC)
     await ledger.lock(session)  # sérialise les publications ; les contrôles suivants sont sûrs
+    clock = now or datetime.now(UTC)  # lue sous verrou, comme l'horodatage du journal
     if supersede_seq is not None:  # refuser avant d'écrire quoi que ce soit
         await ledger.require_target(session, supersede_seq, reason or "", computed.fixture_id)
     mv = await ensure_model_version(session, computed.config)
@@ -223,10 +223,6 @@ async def publish(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        if supersede_seq is not None:
-            raise PublishConflict(
-                "ce pronostic existe déjà à l'identique : rien à remplacer (--supersede ignoré)"
-            )
         if existing.output_hash != computed.output_hash:
             raise PublishConflict(
                 f"un pronostic différent existe déjà pour le match {computed.fixture_id} "
@@ -244,6 +240,24 @@ async def publish(
         )
         if entry is None:
             raise LedgerError(f"le pronostic {existing.id} n'a pas de ligne dans le journal")
+        if supersede_seq is not None:
+            raise PublishConflict(
+                "ce pronostic existe déjà à l'identique : rien à remplacer (--supersede ignoré)"
+            )
+        corrected = (
+            (
+                await session.execute(
+                    select(LedgerEntry.seq).where(LedgerEntry.references_seq == entry)
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if corrected is not None:
+            raise PublishConflict(
+                f"ce pronostic (ligne {entry}) a été annulé ou remplacé : "
+                "republier avec un autre as_of"
+            )
         return Published(existing.id, entry, existing.output_hash, mv.model_version, True)
 
     if computed.as_of > clock:
@@ -303,7 +317,7 @@ async def publish(
             ledger_row = await append_supersede(
                 session, supersede_seq, prediction, payload, reason or "", now
             )
-        await seal_days(session, (now or datetime.now(UTC)).date())
+        await seal_days(session, clock.date())
     return Published(prediction.id, ledger_row.seq, computed.output_hash, mv.model_version, False)
 
 
