@@ -1,0 +1,116 @@
+"""Commandes `statpulse predict` et `statpulse ledger` : options, affichage et codes de sortie.
+
+Le calcul lui-même est testé dans packages/py/engine/tests ; ici `_run` est remplacé pour ne
+vérifier que la ligne de commande.
+"""
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from statpulse_engine import ledger, service
+from statpulse_engine.features import FeatureError
+from statpulse_ingest import cli
+
+OUTPUT: dict[str, Any] = {
+    "fixture": {
+        "id": 7,
+        "kickoff": "2025-01-12T15:00:00+00:00",
+        "home": {"key": "ENG:Arsenal", "name": "Arsenal"},
+        "away": {"key": "ENG:Chelsea", "name": "Chelsea"},
+    },
+    "as_of": "2025-01-12T00:00:00+00:00",
+    "model_version": "C-1",
+    "prediction": {
+        "p_home": 0.5, "p_draw": 0.26, "p_away": 0.24, "p_home_or_draw": 0.76,
+        "p_draw_or_away": 0.5, "p_home_or_away": 0.74, "p_over_25": 0.55, "p_under_25": 0.45,
+        "p_btts": 0.52, "most_likely_score": [1, 1], "most_likely_score_p": 0.12,
+        "expected_goals_home": 1.6, "expected_goals_away": 1.2, "confidence": "medium",
+        "data_quality": {
+            "goal_model": "A", "sot_matches_home": 0, "sot_matches_away": 2,
+            "history_matches_home": 60, "history_matches_away": 58,
+            "absences_known_home": False, "absences_known_away": True,
+            "notes": ["sot_missing_fallback_to_A"],
+        },
+    },
+    "explanation": {
+        "absences_in_model": True,
+        "factors": [
+            {"factor": "home_advantage", "label_fr": "Avantage du terrain", "points": 4.2,
+             "detail": {}},
+            {"factor": "absences_away", "label_fr": "Absences de Chelsea", "points": 1.1,
+             "detail": {"players": [{"label_fr": "Absence de X (attaquant)", "points": 0.8}]}},
+        ],
+    },
+}  # fmt: skip
+runner = CliRunner()
+
+
+def fake_run(value: Any) -> Callable[[Any], Any]:
+    def run(job: Any) -> Any:
+        return value
+
+    return run
+
+
+def test_predict_prints_french_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "_run", fake_run((OUTPUT, None)))
+    result = runner.invoke(cli.app, ["predict", "--fixture", "7", "--as-of", "2025-01-12"])
+    assert result.exit_code == 0, result.output
+    for expected in ("Arsenal - Chelsea", "50,0 %", "1-1 (12,0 %)", "Confiance : moyenne",
+                     "+4,2  Avantage du terrain", "tirs cadrés insuffisants"):  # fmt: skip
+        assert expected in result.output
+    assert "Publié" not in result.output
+
+
+def test_predict_json_and_publish_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    published = service.Published(1, 3, "h", "C-1", already_published=False)
+    monkeypatch.setattr(cli, "_run", fake_run((OUTPUT, published)))
+    result = runner.invoke(cli.app, ["predict", "--fixture", "7", "--publish", "--json"])
+    assert result.exit_code == 0
+    assert json.loads(result.output.split("\n\nPublié")[0])["fixture"]["id"] == 7
+    assert "Publié : ligne 3 du journal." in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--status", "definitif"],
+        ["--supersede", "1", "--publish"],  # motif manquant
+        ["--supersede", "1", "--reason", "x"],  # --publish manquant
+    ],
+)
+def test_predict_rejects_invalid_options(monkeypatch: pytest.MonkeyPatch, args: list[str]) -> None:
+    monkeypatch.setattr(cli, "_run", fake_run((OUTPUT, None)))
+    result = runner.invoke(cli.app, ["predict", "--fixture", "7", *args])
+    assert result.exit_code == 2
+
+
+def test_predict_reports_errors_without_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    def failing(job: Any) -> Any:
+        raise FeatureError("match(s) déjà commencé(s)")
+
+    monkeypatch.setattr(cli, "_run", failing)
+    result = runner.invoke(cli.app, ["predict", "--fixture", "7"])
+    assert result.exit_code == 1 and "Pronostic impossible" in result.output
+
+
+def test_ledger_verify_ok_and_break(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "_run", fake_run(ledger.VerifyReport(True, 12, sealed_days_checked=3)))
+    ok = runner.invoke(cli.app, ["ledger", "verify"])
+    assert ok.exit_code == 0 and "Journal intact : 12 ligne(s), 3 jour(s) scellé(s)." in ok.output
+
+    broken = ledger.VerifyReport(False, 4, 5, "ligne altérée")
+    monkeypatch.setattr(cli, "_run", fake_run(broken))
+    bad = runner.invoke(cli.app, ["ledger", "verify"])
+    assert bad.exit_code == 1 and "RUPTURE à la ligne 5 : ligne altérée" in bad.output
+
+
+def test_ledger_cancel_requires_a_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "_run", fake_run(9))
+    assert runner.invoke(cli.app, ["ledger", "cancel", "--seq", "3"]).exit_code == 2
+    done = runner.invoke(cli.app, ["ledger", "cancel", "--seq", "3", "--reason", "match reporté"])
+    assert done.exit_code == 0 and "Ligne 3 annulée par la ligne 9." in done.output

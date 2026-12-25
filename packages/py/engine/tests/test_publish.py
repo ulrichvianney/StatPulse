@@ -1,0 +1,187 @@
+"""Publication d'un pronostic : modèle, variables figées, pronostic, journal, J-1."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from engine_db_support import Loaded, aware, load_fixtures, load_reference
+from engine_support import Synthetic
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from statpulse_core.models import (
+    FeatureSnapshot,
+    Fixture,
+    LedgerEntry,
+    ModelVersion,
+    Prediction,
+)
+from statpulse_engine import ledger, service
+from statpulse_engine.cli_support import parse_as_of, render_text
+from statpulse_engine.codehash import engine_code_hash
+from statpulse_engine.features import FeatureError
+from statpulse_engine.hashing import canonical_hash
+
+AS_OF = datetime(2024, 11, 4, tzinfo=UTC)
+WEEK_END = AS_OF + timedelta(days=7)
+
+
+async def _db(session: AsyncSession, synth: Synthetic, limit: int = 2) -> tuple[Loaded, list[int]]:
+    """Historique avant AS_OF + `limit` matchs de la semaine suivante, non joués."""
+    ref = await load_reference(session, synth)
+    await load_fixtures(session, synth, ref, before=AS_OF)
+    week = [
+        int(r["match_id"])
+        for r in synth.rows
+        if AS_OF <= aware(r["kickoff"]) < WEEK_END and r["competition"] == "SYN1"
+    ][:limit]
+    await load_fixtures(session, synth, ref, match_ids=set(week), unplayed=True)
+    return ref, [ref.fixture_ids[m] for m in week]
+
+
+async def test_publish_writes_model_snapshot_prediction_and_ledger(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth)
+        computed = await service.compute(session, targets[0], AS_OF)
+        published = await service.publish(session, computed, now=AS_OF)
+        assert not published.already_published and published.ledger_seq == 1
+
+        mv = (await session.execute(select(ModelVersion))).scalar_one()
+        assert mv.model_version == "C-1" and mv.code_hash == engine_code_hash()
+        assert mv.config_hash == computed.config.config_hash()
+        assert mv.backtest_metrics is not None and mv.backtest_metrics["matches"] == 5256
+
+        prediction = (await session.execute(select(Prediction))).scalar_one()
+        assert prediction.output_hash == canonical_hash(prediction.output) == computed.output_hash
+        assert prediction.status == "provisional"
+        assert prediction.p_home + prediction.p_draw + prediction.p_away == pytest.approx(1.0)
+        snapshot = await session.get(FeatureSnapshot, prediction.feature_snapshot_id)
+        assert snapshot is not None
+        assert canonical_hash(snapshot.features) == snapshot.features_hash
+        assert prediction.output["features_hash"] == snapshot.features_hash
+
+        entry = (await session.execute(select(LedgerEntry))).scalar_one()
+        assert entry.entry_type == "publish" and entry.prediction_id == prediction.id
+        assert entry.payload["output_hash"] == computed.output_hash
+        assert entry.payload["code_hash"] == mv.code_hash
+        assert entry.payload["probabilities"]["home"] == prediction.p_home
+        assert (await ledger.verify(session)).ok
+
+        # le contenu publié répond à l'étape : probabilités, score probable, explications, qualité
+        out = prediction.output
+        assert out["prediction"]["most_likely_score"] and out["prediction"]["data_quality"]
+        assert out["explanation"]["factors"] and out["fixture"]["home"]["name"]
+
+
+async def test_publishing_twice_is_a_noop_and_changes_conflict(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        computed = await service.compute(session, targets[0], AS_OF)
+        first = await service.publish(session, computed, now=AS_OF)
+        again = await service.publish(session, computed, now=AS_OF + timedelta(minutes=5))
+        assert again.already_published and again.ledger_seq == first.ledger_seq
+        assert await session.scalar(select(func.count()).select_from(LedgerEntry)) == 1
+
+        altered = service.Computed(
+            computed.fixture_id, computed.as_of, computed.config, computed.prediction,
+            computed.explanation, computed.snapshot, {**computed.output, "x": 1}, "0" * 64,
+        )  # fmt: skip
+        with pytest.raises(service.PublishConflict):
+            await service.publish(session, altered, now=AS_OF)
+
+
+async def test_supersede_keeps_both_rows_and_requires_a_reason(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        old = await service.compute(session, targets[0], AS_OF - timedelta(days=1))
+        first = await service.publish(session, old, now=AS_OF)
+        new = await service.compute(session, targets[0], AS_OF)
+        with pytest.raises(ledger.LedgerError, match="motif"):
+            await service.publish(session, new, supersede_seq=first.ledger_seq, reason=" ")
+    async with AsyncSession(engine) as session, session.begin():
+        new = await service.compute(session, targets[0], AS_OF)
+        second = await service.publish(
+            session, new, status="final", supersede_seq=1, reason="données d'absences complétées",
+            now=AS_OF + timedelta(hours=1),
+        )  # fmt: skip
+        rows = (
+            (await session.execute(select(LedgerEntry).order_by(LedgerEntry.seq))).scalars().all()
+        )
+        assert [r.entry_type for r in rows] == ["publish", "supersede"]
+        assert rows[1].references_seq == 1 and rows[1].reason and second.ledger_seq == 2
+        assert await session.scalar(select(func.count()).select_from(Prediction)) == 2
+        assert (await ledger.verify(session)).ok
+
+
+async def test_started_match_is_refused(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        with pytest.raises(FeatureError, match="déjà commencé"):
+            await service.compute(session, targets[0], WEEK_END)
+
+
+async def test_predict_day_publishes_once_and_skips_started_matches(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions() as session, session.begin():
+        _, targets = await _db(session, synth, limit=2)
+        started = await session.get(Fixture, targets[1])
+        assert started is not None
+        day = (await session.get(Fixture, targets[0])).kickoff_at.date()  # type: ignore[union-attr]
+        started.kickoff_at = datetime.combine(day, datetime.min.time(), tzinfo=UTC) + timedelta(
+            hours=1
+        )
+    now = datetime.combine(day, datetime.min.time(), tzinfo=UTC) - timedelta(hours=12)
+    # la veille : tout est à venir ; ensuite le match avancé à 01:00 est déjà commencé
+    late_now = datetime.combine(day, datetime.min.time(), tzinfo=UTC) + timedelta(hours=2)
+    first = await service.predict_day(sessions, day, now=now)
+    assert first["published"] == 2 and first["errors"] == [] and first["skipped_started"] == 0
+    second = await service.predict_day(sessions, day, now=late_now)
+    # le match de 15 h est déjà pronostiqué ; celui de 01 h a commencé : rien de nouveau
+    assert second["published"] == 0
+    assert (second["skipped_existing"], second["skipped_started"]) == (1, 1)
+    async with sessions() as session:
+        statuses = {p.status for p in (await session.execute(select(Prediction))).scalars()}
+        assert statuses == {"provisional"}
+        assert (await ledger.verify(session)).ok
+
+
+def test_as_of_parsing() -> None:
+    assert parse_as_of("2025-01-12") == datetime(2025, 1, 13, tzinfo=UTC)  # fin de la veille
+    assert parse_as_of("2025-01-12T18:30:00") == datetime(2025, 1, 12, 18, 30, tzinfo=UTC)
+    assert parse_as_of("2025-01-12T18:30:00Z") == datetime(2025, 1, 12, 18, 30, tzinfo=UTC)
+    assert parse_as_of("2025-01-12T20:30:00+02:00") == datetime(2025, 1, 12, 18, 30, tzinfo=UTC)
+    now = datetime(2026, 5, 1, 8, tzinfo=UTC)
+    assert parse_as_of(None, now) == now
+
+
+async def test_text_rendering_is_french_and_analytical(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        text = render_text((await service.compute(session, targets[0], AS_OF)).output)
+    for expected in ("1N2", "Double chance", "Score le plus probable", "Confiance",
+                     "Qualité des données", "Pourquoi"):  # fmt: skip
+        assert expected in text
+    assert "%" in text and "pari" not in text.lower() and "cote" not in text.lower()
+
+
+def test_engine_code_hash_is_stable() -> None:
+    assert engine_code_hash() == engine_code_hash() and len(engine_code_hash()) == 64
