@@ -12,10 +12,12 @@ from typer.testing import CliRunner
 from statpulse_core.models import Team, TeamAlias, UnmatchedEntity
 from statpulse_core.settings import Settings
 from statpulse_ingest import cli
+from statpulse_ingest import sync as ingest_sync
 from statpulse_ingest.normalize import ingest_fixtures, upsert_competition
 from statpulse_ingest.report import ReportRow, build_report, format_report
 from statpulse_ingest.resolver import TeamResolver
 from statpulse_ingest.unmatched import UnmatchedError, adopt_team, list_unmatched, map_team
+from statpulse_providers import QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -166,3 +168,26 @@ def test_cli_backfill_without_key_never_prints_secrets(monkeypatch: pytest.Monke
     result = CliRunner().invoke(cli.app, ["ingest", "backfill", "-c", "39", "-s", "2024"])
     assert result.exit_code == 2
     assert "API_SPORTS_KEY" in result.output
+
+
+def test_cli_turns_quota_errors_into_a_readable_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeProvider:
+        async def aclose(self) -> None:
+            return None
+
+    settings = Settings(_env_file=None, database_url="postgresql://u:p@localhost/x")  # type: ignore[call-arg]
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "build_api_sports", lambda *_: FakeProvider())
+    monkeypatch.setattr(
+        cli, "create_engine", lambda: create_async_engine("postgresql+asyncpg://u:p@localhost/x")
+    )
+
+    async def quota_job(*_: Any) -> None:
+        raise QuotaExceeded("api_sports : 3 requête(s) restante(s) sur 100")
+
+    monkeypatch.setattr(ingest_sync, "backfill", quota_job)
+    result = CliRunner().invoke(cli.app, ["ingest", "backfill", "-c", "39", "-s", "2024"])
+    assert result.exit_code == 1
+    assert "Quota atteint" in result.output
+    assert "minuit UTC" in result.output
+    assert "Traceback" not in result.output

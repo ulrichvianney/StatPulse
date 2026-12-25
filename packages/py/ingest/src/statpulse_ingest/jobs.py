@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core.models import JobRun, utcnow
+from statpulse_providers import QuotaExceeded
 
 
 @asynccontextmanager
@@ -17,7 +18,8 @@ async def track_job(
     """Écrit une ligne `running`, la clôt en `success`, `paused` ou `failed`.
 
     Le corps remplit le dictionnaire yielded (compteurs) ; `details["status"] = "paused"`
-    marque un arrêt propre (quota atteint). Une exception clôt en `failed` puis remonte.
+    marque un arrêt propre. Un `QuotaExceeded` clôt aussi en `paused` (puis remonte) ; toute
+    autre exception clôt en `failed` puis remonte.
     """
     async with sessions() as session, session.begin():
         run = JobRun(job_name=name, status="running", details=dict(details or {}))
@@ -27,6 +29,10 @@ async def track_job(
     info: dict[str, Any] = dict(details or {})
     try:
         yield info
+    except QuotaExceeded as exc:
+        # Quota atteint : arrêt attendu, pas une panne. La tâche pourra reprendre plus tard.
+        await _close(sessions, run_id, "paused", info, error=f"QuotaExceeded: {exc}")
+        raise
     except BaseException as exc:
         await _close(sessions, run_id, "failed", info, error=f"{type(exc).__name__}: {exc}")
         raise

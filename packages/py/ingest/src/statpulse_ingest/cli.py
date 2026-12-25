@@ -14,7 +14,13 @@ from statpulse_ingest import sync
 from statpulse_ingest.report import build_report, format_report
 from statpulse_ingest.seed import seed_teams
 from statpulse_ingest.unmatched import UnmatchedError, adopt_team, list_unmatched, map_team
-from statpulse_providers import ApiSportsProvider, Plan, build_api_sports
+from statpulse_providers import (
+    ApiSportsProvider,
+    Plan,
+    ProviderError,
+    QuotaExceeded,
+    build_api_sports,
+)
 
 app = typer.Typer(help="StatPulse : outils de développement (ingestion, qualité des données).")
 provider_app = typer.Typer(help="Fournisseur de données.")
@@ -54,6 +60,16 @@ def _provider_job[T](
             raise typer.Exit(2) from exc
         try:
             return await job(sessions, provider)
+        except QuotaExceeded as exc:
+            typer.echo(f"Quota atteint : {exc}", err=True)
+            typer.echo(
+                "Le quota est remis à zéro à minuit UTC. Rien de ce qui est en cache n'est perdu.",
+                err=True,
+            )
+            raise typer.Exit(1) from exc
+        except ProviderError as exc:
+            typer.echo(f"Erreur fournisseur : {exc}", err=True)
+            raise typer.Exit(1) from exc
         finally:
             await provider.aclose()
 
@@ -72,8 +88,8 @@ def provider_status() -> None:
     """Plan détecté, requêtes restantes aujourd'hui, réserve."""
 
     async def job(sessions: Sessions, provider: ApiSportsProvider) -> None:
-        plan = await provider.detect_plan()
-        body = await provider.status()
+        body = await provider.status()  # un seul appel : il ne consomme rien
+        plan = await provider.detect_plan(body)
         requests = (body.get("response") or {}).get("requests") or {}
         remaining, limit = await provider._quota.remaining()  # noqa: SLF001
         typer.echo(f"Plan détecté            : {plan.value}")
