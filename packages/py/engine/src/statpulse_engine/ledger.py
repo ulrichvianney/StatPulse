@@ -13,7 +13,7 @@ l'ancienne et donne un motif. `verify` recalcule toute la chaîne.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select, text
@@ -70,6 +70,11 @@ def _row_hash(row: LedgerEntry) -> str:
     )
 
 
+async def lock(session: AsyncSession) -> None:
+    """Verrou consultatif de la chaîne, tenu jusqu'à la fin de la transaction (réentrant)."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(:k)").bindparams(k=LEDGER_LOCK_KEY))
+
+
 async def append(
     session: AsyncSession,
     *,
@@ -80,8 +85,13 @@ async def append(
     reason: str | None = None,
     now: datetime | None = None,
 ) -> LedgerEntry:
-    """Ajoute une ligne à la fin de la chaîne (verrou consultatif pour la sérialiser)."""
-    await session.execute(text("SELECT pg_advisory_xact_lock(:k)").bindparams(k=LEDGER_LOCK_KEY))
+    """Ajoute une ligne à la fin de la chaîne (verrou consultatif pour la sérialiser).
+
+    Sans `now`, l'horloge est lue ici, après la prise du verrou : une ligne n'est jamais
+    horodatée avant son écriture réelle. L'horodatage ne remonte ni avant la dernière ligne ni
+    dans un jour déjà scellé (`ledger_daily_hashes` est immuable).
+    """
+    await lock(session)
     last = (
         await session.execute(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(1))
     ).scalar_one_or_none()
@@ -90,6 +100,14 @@ async def append(
     created_at = (now or datetime.now(UTC)).astimezone(UTC)
     if last is not None and created_at < last.created_at:
         created_at = last.created_at  # l'horloge ne remonte jamais dans la chaîne
+    last_sealed = (
+        (await session.execute(select(LedgerDailyHash.day).order_by(LedgerDailyHash.day.desc())))
+        .scalars()
+        .first()
+    )
+    if last_sealed is not None:
+        floor = datetime.combine(last_sealed + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+        created_at = max(created_at, floor)  # jamais dans un jour déjà scellé
     row = LedgerEntry(
         seq=seq,
         entry_type=entry_type,
@@ -130,6 +148,7 @@ async def append_cancel(
     session: AsyncSession, seq: int, reason: str, now: datetime | None = None
 ) -> LedgerEntry:
     """Annule une ligne : nouvelle ligne `cancel` qui la référence, avec un motif."""
+    await lock(session)
     await require_target(session, seq, reason)
     return await append(
         session,
@@ -150,7 +169,8 @@ async def append_supersede(
     now: datetime | None = None,
 ) -> LedgerEntry:
     """Remplace une ligne par un nouveau pronostic, avec un motif."""
-    await require_target(session, seq, reason)
+    await lock(session)
+    await require_target(session, seq, reason, fixture_id=prediction.fixture_id)
     return await append(
         session,
         entry_type="supersede",
@@ -166,11 +186,30 @@ class LedgerError(Exception):
     pass
 
 
-async def require_target(session: AsyncSession, seq: int, reason: str) -> None:
+async def require_target(
+    session: AsyncSession, seq: int, reason: str, fixture_id: int | None = None
+) -> None:
+    """Vérifie qu'une ligne peut être corrigée (à appeler sous `lock`).
+
+    La cible doit exister, être un pronostic publié (`publish` ou `supersede`), ne pas avoir
+    déjà été annulée ou remplacée, et porter sur le même match que le remplaçant s'il y en a un.
+    """
     if not reason.strip():
         raise LedgerError("un motif est obligatoire pour corriger le journal")
-    if await session.get(LedgerEntry, seq) is None:
+    target = await session.get(LedgerEntry, seq)
+    if target is None:
         raise LedgerError(f"ligne {seq} introuvable dans le journal")
+    if target.entry_type not in ("publish", "supersede"):
+        raise LedgerError(f"la ligne {seq} n'est pas un pronostic publié ({target.entry_type})")
+    done = (
+        (await session.execute(select(LedgerEntry.seq).where(LedgerEntry.references_seq == seq)))
+        .scalars()
+        .first()
+    )
+    if done is not None:
+        raise LedgerError(f"la ligne {seq} est déjà annulée ou remplacée (ligne {done})")
+    if fixture_id is not None and target.payload.get("fixture_id") != fixture_id:
+        raise LedgerError(f"la ligne {seq} ne concerne pas le match {fixture_id}")
 
 
 @dataclass(frozen=True)
@@ -258,6 +297,7 @@ async def seal_days(session: AsyncSession, today: date | None = None) -> int:
 
     Un jour n'est scellé qu'une fois terminé : le dernier hash du jour ne bouge plus.
     """
+    await lock(session)
     limit = datetime.combine(today or datetime.now(UTC).date(), datetime.min.time(), tzinfo=UTC)
     rows = (
         await session.execute(

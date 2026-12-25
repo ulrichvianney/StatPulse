@@ -30,10 +30,19 @@ pronostic, avec quel code, quelle configuration et quelles variables il a été 
    jour UTC écoulé (`statpulse ledger seal`, et à chaque publication). Publier ce hash
    chaque jour hors de notre infrastructure (réseau social, dépôt public) permet à un tiers
    de vérifier que l'historique n'a pas été réécrit.
-6. **Vérification** : `statpulse ledger verify` recalcule toute la chaîne, contrôle les
+6. **Horloge et scellement** : `created_at` est lu après la prise du verrou (jamais l'heure de
+   démarrage d'un job) et ne remonte ni avant la dernière ligne ni dans un jour déjà scellé.
+   `seal_days` prend le même verrou.
+7. **Une ligne vivante par match** : publier un second pronostic pour un match déjà publié
+   (même configuration) est refusé ; il faut `supersede` (motif) ou annuler d'abord. Une
+   correction ne peut viser qu'un `publish`/`supersede` non encore corrigé, du même match
+   (index unique partiel sur `references_seq`). Un pronostic n'est publié que pour un match
+   programmé, avant son coup d'envoi, avec un `as_of` qui n'est pas dans le futur ; le rejeu d'un
+   match passé (acceptation) exige `--replay` et porte `"replay": true` dans la ligne.
+8. **Vérification** : `statpulse ledger verify` recalcule toute la chaîne, contrôle les
    références, les pronostics référencés (contenu et empreinte) et les hashes quotidiens,
    et signale la première rupture (code de sortie 1).
-7. **Registre des modèles** (`model_versions`) : configuration complète, empreinte de la
+9. **Registre des modèles** (`model_versions`) : configuration complète, empreinte de la
    configuration, **empreinte du code** (`engine_code_hash`, modules qui déterminent un
    pronostic, fins de ligne normalisées), période d'entraînement et métriques de backtest.
    Un changement de configuration ou de code crée une nouvelle ligne ; l'ancienne reste.

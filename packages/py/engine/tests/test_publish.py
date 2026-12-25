@@ -185,3 +185,92 @@ async def test_text_rendering_is_french_and_analytical(
 
 def test_engine_code_hash_is_stable() -> None:
     assert engine_code_hash() == engine_code_hash() and len(engine_code_hash()) == 64
+
+
+async def test_one_live_prediction_per_fixture_without_supersede(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    """Pas de « meilleur de N » : un second pronostic exige un supersede motivé."""
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        first = await service.compute(session, targets[0], AS_OF - timedelta(days=1))
+        await service.publish(session, first, now=AS_OF)
+        later = await service.compute(session, targets[0], AS_OF)
+        with pytest.raises(service.PublishConflict, match="déjà un pronostic publié"):
+            await service.publish(session, later, now=AS_OF + timedelta(hours=1))
+        # une fois annulé, le match peut être pronostiqué de nouveau
+        await ledger.append_cancel(session, 1, "erreur de données", now=AS_OF)
+        await service.publish(session, later, now=AS_OF + timedelta(hours=2))
+        assert await session.scalar(select(func.count()).select_from(LedgerEntry)) == 3
+        assert (await ledger.verify(session)).ok
+
+
+async def test_supersede_of_identical_prediction_is_an_error(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        computed = await service.compute(session, targets[0], AS_OF)
+        first = await service.publish(session, computed, now=AS_OF)
+        with pytest.raises(service.PublishConflict, match="rien à remplacer"):
+            await service.publish(
+                session, computed, supersede_seq=first.ledger_seq, reason="test", now=AS_OF
+            )
+
+
+async def test_publish_refuses_started_match_future_as_of_and_replay_is_flagged(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        kickoff = (await session.get(Fixture, targets[0])).kickoff_at  # type: ignore[union-attr]
+        computed = await service.compute(session, targets[0], AS_OF)
+        # as_of dans le futur par rapport à l'horloge
+        with pytest.raises(service.PublishConflict, match="futur"):
+            await service.publish(session, computed, now=AS_OF - timedelta(hours=1))
+        # match commencé à l'horloge réelle : refusé, sauf rejeu explicite
+        with pytest.raises(service.PublishConflict, match="a commencé"):
+            await service.publish(session, computed, now=kickoff + timedelta(hours=1))
+        replayed = await service.publish(
+            session, computed, now=kickoff + timedelta(hours=1), replay=True
+        )
+        entry = await session.get(LedgerEntry, replayed.ledger_seq)
+        assert entry is not None and entry.payload["replay"] is True
+        assert (await ledger.verify(session)).ok
+
+
+async def test_postponed_match_is_not_predicted_by_predict_day(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions() as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        fixture = await session.get(Fixture, targets[0])
+        assert fixture is not None
+        fixture.status = "PST"
+        day = fixture.kickoff_at.astimezone(UTC).date()
+    counts = await service.predict_day(sessions, day, now=AS_OF)
+    assert counts["published"] == 0 and counts["errors"] == []
+
+
+async def test_ledger_never_writes_into_a_sealed_day(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    """Une ligne écrite après le scellement d'un jour ne peut pas être horodatée dans ce jour."""
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=2)
+        a = await service.compute(session, targets[0], AS_OF)
+        await service.publish(session, a, now=AS_OF)
+        assert await ledger.seal_days(session, (AS_OF + timedelta(days=1)).date()) == 1
+        b = await service.compute(session, targets[1], AS_OF)
+        stale = AS_OF + timedelta(hours=2)  # horloge périmée : dans le jour déjà scellé
+        published = await service.publish(session, b, now=stale)
+        entry = await session.get(LedgerEntry, published.ledger_seq)
+        assert entry is not None
+        assert entry.created_at.astimezone(UTC).date() == (AS_OF + timedelta(days=1)).date()
+        assert (await ledger.verify(session)).ok

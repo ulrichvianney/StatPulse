@@ -86,6 +86,14 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("references_seq IS NULL OR references_seq < seq", name="ck_ledger_ref"),
     )
+    op.create_index("ix_ledger_prediction", "prediction_ledger", ["prediction_id"])
+    op.create_index(
+        "uq_ledger_reference",
+        "prediction_ledger",
+        ["references_seq"],
+        unique=True,
+        postgresql_where=sa.text("references_seq IS NOT NULL"),
+    )
     op.create_table(
         "ledger_daily_hashes",
         sa.Column("day", sa.Date(), primary_key=True),
@@ -123,6 +131,8 @@ def downgrade() -> None:
         op.execute(f"DROP TRIGGER {table}_no_update_delete ON {table}")
     op.execute("DROP FUNCTION refuse_modification()")
     op.drop_table("ledger_daily_hashes")
+    op.drop_index("uq_ledger_reference", table_name="prediction_ledger")
+    op.drop_index("ix_ledger_prediction", table_name="prediction_ledger")
     op.drop_table("prediction_ledger")
     op.drop_index("ix_predictions_fixture", table_name="predictions")
     op.drop_table("predictions")

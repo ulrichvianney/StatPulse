@@ -72,7 +72,10 @@ async def _predictions(session: AsyncSession, synth: Synthetic, n: int) -> list[
 async def _publish(session: AsyncSession, preds: list[Prediction], times: list[datetime]) -> None:
     for prediction, when in zip(preds, times, strict=True):
         await ledger.append_publish(
-            session, prediction, {"output_hash": prediction.output_hash}, now=when
+            session,
+            prediction,
+            {"output_hash": prediction.output_hash, "fixture_id": prediction.fixture_id},
+            now=when,
         )
 
 
@@ -243,17 +246,51 @@ async def test_cancel_and_supersede_need_a_reason_and_a_target(
         with pytest.raises(ledger.LedgerError, match="introuvable"):
             await ledger.append_cancel(session, 42, "erreur de données")
         cancel = await ledger.append_cancel(session, 1, "match reporté", now=T0.replace(hour=11))
-        sup = await ledger.append_supersede(
-            session, 1, preds[1], {"output_hash": preds[1].output_hash}, "version corrigée",
-            now=T0.replace(hour=12),
-        )  # fmt: skip
         assert (cancel.entry_type, cancel.references_seq, cancel.reason) == (
             "cancel", 1, "match reporté",
         )  # fmt: skip
+        # une ligne déjà annulée ne peut ni l'être deux fois ni être remplacée
+        with pytest.raises(ledger.LedgerError, match="déjà annulée"):
+            await ledger.append_cancel(session, 1, "encore")
+        with pytest.raises(ledger.LedgerError, match="déjà annulée"):
+            await ledger.append_supersede(
+                session, 1, preds[0], {"fixture_id": preds[0].fixture_id}, "x"
+            )
+        # une annulation n'est pas un pronostic : on ne la corrige pas
+        with pytest.raises(ledger.LedgerError, match="pas un pronostic"):
+            await ledger.append_cancel(session, 2, "annuler l'annulation")
+        # un remplaçant doit porter sur le même match que la ligne remplacée
+        await _publish(session, preds[1:], [T0.replace(hour=12)])  # ligne 3
+        with pytest.raises(ledger.LedgerError, match="ne concerne pas le match"):
+            await ledger.append_supersede(
+                session, 3, preds[0], {"fixture_id": preds[0].fixture_id}, "mauvais match"
+            )
+        newer = Prediction(
+            fixture_id=preds[1].fixture_id,
+            model_version_id=preds[1].model_version_id,
+            feature_snapshot_id=preds[1].feature_snapshot_id,
+            as_of=T0.replace(hour=13),
+            status="provisional",
+            p_home=0.4,
+            p_draw=0.3,
+            p_away=0.3,
+            output={"n": 99},
+            output_hash=canonical_hash({"n": 99}),
+        )
+        session.add(newer)
+        await session.flush()
+        sup = await ledger.append_supersede(
+            session,
+            3,
+            newer,
+            {"output_hash": newer.output_hash, "fixture_id": newer.fixture_id},
+            "version corrigée",
+            now=T0.replace(hour=14),
+        )
         assert (sup.entry_type, sup.references_seq, sup.prediction_id) == (
-            "supersede", 1, preds[1].id,
+            "supersede", 3, newer.id,
         )  # fmt: skip
-        assert sup.payload["supersedes"] == 1
+        assert sup.payload["supersedes"] == 3
         assert (await ledger.verify(session)).ok
     # la forme des lignes est aussi garantie par la base : une annulation sans motif est refusée
     with pytest.raises(IntegrityError):

@@ -12,8 +12,10 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from statpulse_core.models import (
     Fixture,
@@ -30,17 +32,23 @@ from statpulse_engine.config import CONFIG_C, ModelConfig
 from statpulse_engine.contracts import MatchPrediction
 from statpulse_engine.explain import AbsentPlayer, Explainer, Explanation
 from statpulse_engine.features import (
-    FINISHED,
     FeatureError,
     as_utc,
     build_features,
     save_snapshot,
 )
 from statpulse_engine.hashing import canonical_hash, canonical_json
-from statpulse_engine.ledger import append_publish, append_supersede, format_ts, seal_days
+from statpulse_engine.ledger import (
+    LedgerError,
+    append_publish,
+    append_supersede,
+    format_ts,
+    seal_days,
+)
 from statpulse_engine.predictor import EngineError, Predictor
 
 OUTPUT_SCHEMA_VERSION = 1
+SCHEDULED = ("NS", "TBD")  # statuts d'un match à venir (ni reporté, ni annulé, ni commencé)
 # Chiffres du prototype (CLAUDE.md), rattachés à la version C : log loss 1N2, 2023-24 à 2025-26.
 PROTOTYPE_METRICS = {
     "source": "research/prototype-football",
@@ -191,10 +199,19 @@ async def publish(
     supersede_seq: int | None = None,
     reason: str | None = None,
     now: datetime | None = None,
+    replay: bool = False,
 ) -> Published:
-    now = now or datetime.now(UTC)
+    """Publie un pronostic dans le journal (idempotent ; une seule ligne vivante par match).
+
+    Sans `now`, l'horloge réelle est lue à chaque appel. Un pronostic ne peut être publié que
+    pour un match programmé, avant son coup d'envoi, avec un `as_of` qui n'est pas dans le
+    futur. `replay=True` lève la garde du coup d'envoi pour rejouer un match passé
+    (acceptation, tests) : la ligne porte alors `"replay": true` dans le journal.
+    """
+    clock = now or datetime.now(UTC)
+    await ledger.lock(session)  # sérialise les publications ; les contrôles suivants sont sûrs
     if supersede_seq is not None:  # refuser avant d'écrire quoi que ce soit
-        await ledger.require_target(session, supersede_seq, reason or "")
+        await ledger.require_target(session, supersede_seq, reason or "", computed.fixture_id)
     mv = await ensure_model_version(session, computed.config)
     existing = (
         await session.execute(
@@ -206,6 +223,10 @@ async def publish(
         )
     ).scalar_one_or_none()
     if existing is not None:
+        if supersede_seq is not None:
+            raise PublishConflict(
+                "ce pronostic existe déjà à l'identique : rien à remplacer (--supersede ignoré)"
+            )
         if existing.output_hash != computed.output_hash:
             raise PublishConflict(
                 f"un pronostic différent existe déjà pour le match {computed.fixture_id} "
@@ -221,8 +242,27 @@ async def publish(
             .scalars()
             .first()
         )
-        assert entry is not None
+        if entry is None:
+            raise LedgerError(f"le pronostic {existing.id} n'a pas de ligne dans le journal")
         return Published(existing.id, entry, existing.output_hash, mv.model_version, True)
+
+    if computed.as_of > clock:
+        raise PublishConflict("as_of est dans le futur : un pronostic ne peut pas être antidaté")
+    fixture = await session.get(Fixture, computed.fixture_id)
+    if fixture is None:
+        raise PublishConflict(f"match {computed.fixture_id} introuvable")
+    if not replay and (fixture.kickoff_at <= clock or fixture.status not in SCHEDULED):
+        raise PublishConflict(
+            f"le match {computed.fixture_id} a commencé ou n'est pas programmé : "
+            "on ne publie que des pronostics d'avant-match (--replay pour un rejeu explicite)"
+        )
+    if supersede_seq is None:
+        alive = await _alive_entry(session, computed.fixture_id, mv.config_hash)
+        if alive is not None:
+            raise PublishConflict(
+                f"le match {computed.fixture_id} a déjà un pronostic publié (ligne {alive}) : "
+                "utiliser --supersede avec un motif, ou annuler la ligne"
+            )
 
     async with session.begin_nested():  # tout ou rien, même si l'appelant rattrape l'erreur
         stored = await save_snapshot(
@@ -255,13 +295,15 @@ async def publish(
             "output_hash": computed.output_hash,
             "probabilities": {"home": p.p_home, "draw": p.p_draw, "away": p.p_away},
         }
+        if replay:
+            payload["replay"] = True
         if supersede_seq is None:
             ledger_row = await append_publish(session, prediction, payload, now)
         else:
             ledger_row = await append_supersede(
                 session, supersede_seq, prediction, payload, reason or "", now
             )
-        await seal_days(session, now.date())
+        await seal_days(session, (now or datetime.now(UTC)).date())
     return Published(prediction.id, ledger_row.seq, computed.output_hash, mv.model_version, False)
 
 
@@ -277,6 +319,7 @@ async def predict_day(
     Les matchs déjà pronostiqués pour ce modèle sont ignorés (un pronostic J-1 est publié
     une seule fois). Une erreur sur un match n'empêche pas les autres.
     """
+    explicit_now = now  # sans horloge imposée, publish lit l'heure réelle à chaque match
     now = now or datetime.now(UTC)
     start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
     counts: dict[str, Any] = {"published": 0, "skipped_existing": 0, "skipped_started": 0}
@@ -288,7 +331,7 @@ async def predict_day(
                 .where(
                     Fixture.kickoff_at >= start,
                     Fixture.kickoff_at < start + timedelta(days=1),
-                    Fixture.status.not_in(FINISHED),
+                    Fixture.status.in_(SCHEDULED),
                 )
                 .order_by(Fixture.kickoff_at, Fixture.id)
             )
@@ -304,12 +347,30 @@ async def predict_day(
                     counts["skipped_existing"] += 1
                     continue
                 computed = await compute(session, fixture_id, now, config)
-                await publish(session, computed, status="provisional", now=now)
+                await publish(session, computed, status="provisional", now=explicit_now)
                 counts["published"] += 1
-        except (FeatureError, EngineError) as exc:
+        except (FeatureError, EngineError, PublishConflict, LedgerError, IntegrityError) as exc:
             errors.append(f"{fixture_id}: {exc}")
     counts["errors"] = errors
     return counts
+
+
+async def _alive_entry(session: AsyncSession, fixture_id: int, config_hash: str) -> int | None:
+    """Ligne `publish`/`supersede` d'un match pour cette configuration, ni annulée ni remplacée."""
+    later = aliased(LedgerEntry)
+    stmt = (
+        select(LedgerEntry.seq)
+        .join(Prediction, Prediction.id == LedgerEntry.prediction_id)
+        .join(ModelVersion, ModelVersion.id == Prediction.model_version_id)
+        .where(
+            Prediction.fixture_id == fixture_id,
+            ModelVersion.config_hash == config_hash,
+            LedgerEntry.entry_type.in_(("publish", "supersede")),
+            ~exists().where(later.references_seq == LedgerEntry.seq),
+        )
+        .limit(1)
+    )
+    return (await session.execute(stmt)).scalars().first()
 
 
 async def _already_predicted(session: AsyncSession, fixture_id: int, config: ModelConfig) -> bool:

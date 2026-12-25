@@ -20,6 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -94,6 +95,13 @@ class LedgerEntry(Base):
             name="ck_ledger_shape",
         ),
         CheckConstraint("references_seq IS NULL OR references_seq < seq", name="ck_ledger_ref"),
+        Index("ix_ledger_prediction", "prediction_id"),
+        Index(
+            "uq_ledger_reference",
+            "references_seq",
+            unique=True,
+            postgresql_where=text("references_seq IS NOT NULL"),
+        ),
     )
 
     seq: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)

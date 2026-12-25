@@ -258,6 +258,13 @@ def predict(
         int | None, typer.Option("--supersede", help="Numéro de la ligne du journal remplacée.")
     ] = None,
     reason: Annotated[str | None, typer.Option("--reason", help="Motif d'une correction.")] = None,
+    replay: Annotated[
+        bool,
+        typer.Option(
+            "--replay",
+            help="Publier le rejeu d'un match déjà commencé (acceptation) ; ligne marquée replay.",
+        ),
+    ] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Sortie JSON complète.")] = False,
 ) -> None:
     """Calcule le pronostic d'un match (probabilités, score probable, explications)."""
@@ -267,7 +274,11 @@ def predict(
     if supersede is not None and (not publish or not reason):
         typer.echo("--supersede exige --publish et --reason.", err=True)
         raise typer.Exit(2)
-    when = parse_as_of(as_of)
+    try:
+        when = parse_as_of(as_of)
+    except ValueError as exc:
+        typer.echo(f"--as-of invalide : {exc}", err=True)
+        raise typer.Exit(2) from exc
 
     async def job(sessions: Sessions) -> tuple[dict[str, Any], service.Published | None]:
         async with sessions() as session, session.begin():
@@ -275,7 +286,12 @@ def predict(
             published = None
             if publish:
                 published = await service.publish(
-                    session, computed, status=status, supersede_seq=supersede, reason=reason
+                    session,
+                    computed,
+                    status=status,
+                    supersede_seq=supersede,
+                    reason=reason,
+                    replay=replay,
                 )
             return computed.output, published
 
