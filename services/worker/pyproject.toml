@@ -7,6 +7,8 @@ dependencies = [
     "celery>=5.7.0",
     "redis>=8.2.1",
     "statpulse-core",
+    "statpulse-ingest",
+    "statpulse-providers",
 ]
 
 [build-system]
@@ -18,3 +20,5 @@ packages = ["src/statpulse_worker"]
 
 [tool.uv.sources]
 statpulse-core = { workspace = true, editable = true }
+statpulse-ingest = { workspace = true }
+statpulse-providers = { workspace = true }

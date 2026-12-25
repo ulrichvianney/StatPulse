@@ -7,6 +7,7 @@ dependencies = [
     "statpulse-api",
     "statpulse-core",
     "statpulse-engine",
+    "statpulse-ingest",
     "statpulse-providers",
     "statpulse-worker",
 ]
@@ -27,6 +28,7 @@ package = false
 statpulse-api = { workspace = true }
 statpulse-core = { workspace = true }
 statpulse-engine = { workspace = true }
+statpulse-ingest = { workspace = true }
 statpulse-providers = { workspace = true }
 statpulse-worker = { workspace = true }
 
@@ -46,7 +48,7 @@ python_version = "3.12"
 strict = true
 exclude = ["research/", "/alembic/versions/"]
 explicit_package_bases = true
-mypy_path = "packages/py/core/src:packages/py/engine/src:packages/py/providers/src:services/api/src:services/worker/src"
+mypy_path = "packages/py/core/src:packages/py/engine/src:packages/py/ingest/src:packages/py/providers/src:services/api/src:services/worker/src"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -55,7 +57,7 @@ addopts = "--import-mode=importlib"
 testpaths = ["packages", "services"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["statpulse_api", "statpulse_core", "statpulse_engine", "statpulse_providers", "statpulse_worker"]
+known-first-party = ["statpulse_api", "statpulse_core", "statpulse_engine", "statpulse_ingest", "statpulse_providers", "statpulse_worker"]
 
 [[tool.mypy.overrides]]
 module = ["celery", "celery.*"]

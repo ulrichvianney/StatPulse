@@ -1,0 +1,5 @@
+{"get": "teams", "parameters": {"league": "39", "season": "2024"}, "errors": [], "results": 3, "paging": {"current": 1, "total": 1},
+ "response": [
+  {"team": {"id": 9001, "name": "Alpha FC", "country": "England"}, "venue": {"id": 1, "name": "Alpha Park"}},
+  {"team": {"id": 9002, "name": "Beta United", "country": "England"}, "venue": {"id": 2, "name": "Beta Ground"}},
+  {"team": {"id": 9004, "name": "Delta City", "country": "England"}, "venue": {"id": 4, "name": "Delta Arena"}}]}

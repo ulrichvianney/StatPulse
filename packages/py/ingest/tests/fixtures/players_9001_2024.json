@@ -1,0 +1,124 @@
+{
+ "get": "players",
+ "parameters": {
+  "team": "9001",
+  "season": "2024",
+  "page": "1"
+ },
+ "errors": [],
+ "results": 2,
+ "paging": {
+  "current": 1,
+  "total": 1
+ },
+ "response": [
+  {
+   "player": {
+    "id": 70001,
+    "name": "Joueur 70001",
+    "firstname": "J",
+    "lastname": "70001",
+    "birth": {
+     "date": "1999-04-02"
+    },
+    "nationality": "England"
+   },
+   "statistics": [
+    {
+     "team": {
+      "id": 9001,
+      "name": "Alpha FC"
+     },
+     "league": {
+      "id": 39,
+      "season": 2024
+     },
+     "games": {
+      "appearences": 30,
+      "minutes": 2500,
+      "position": "Midfielder",
+      "rating": "6.912"
+     },
+     "goals": {
+      "total": 4,
+      "assists": 6
+     }
+    },
+    {
+     "team": {
+      "id": 9001,
+      "name": "Alpha FC"
+     },
+     "league": {
+      "id": 999,
+      "season": 2024
+     },
+     "games": {
+      "appearences": 2,
+      "minutes": 100,
+      "position": "Midfielder",
+      "rating": null
+     },
+     "goals": {
+      "total": 0,
+      "assists": 0
+     }
+    }
+   ]
+  },
+  {
+   "player": {
+    "id": 70010,
+    "name": "Joueur 70010",
+    "firstname": "J",
+    "lastname": "70010",
+    "birth": {
+     "date": "1999-04-02"
+    },
+    "nationality": "England"
+   },
+   "statistics": [
+    {
+     "team": {
+      "id": 9001,
+      "name": "Alpha FC"
+     },
+     "league": {
+      "id": 39,
+      "season": 2024
+     },
+     "games": {
+      "appearences": 30,
+      "minutes": 2500,
+      "position": "Midfielder",
+      "rating": "6.912"
+     },
+     "goals": {
+      "total": 4,
+      "assists": 6
+     }
+    },
+    {
+     "team": {
+      "id": 9001,
+      "name": "Alpha FC"
+     },
+     "league": {
+      "id": 999,
+      "season": 2024
+     },
+     "games": {
+      "appearences": 2,
+      "minutes": 100,
+      "position": "Midfielder",
+      "rating": null
+     },
+     "goals": {
+      "total": 0,
+      "assists": 0
+     }
+    }
+   ]
+  }
+ ]
+}

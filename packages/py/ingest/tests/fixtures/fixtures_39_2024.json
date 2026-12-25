@@ -1,0 +1,250 @@
+{
+ "get": "fixtures",
+ "parameters": {
+  "league": "39",
+  "season": "2024"
+ },
+ "errors": [],
+ "results": 5,
+ "paging": {
+  "current": 1,
+  "total": 1
+ },
+ "response": [
+  {
+   "fixture": {
+    "id": 900001,
+    "date": "2024-08-17T15:00:00+02:00",
+    "status": {
+     "long": "FT",
+     "short": "FT"
+    }
+   },
+   "league": {
+    "id": 39,
+    "season": 2024,
+    "round": "Regular Season - 1"
+   },
+   "teams": {
+    "home": {
+     "id": 9001,
+     "name": "Alpha FC"
+    },
+    "away": {
+     "id": 9002,
+     "name": "Beta United"
+    }
+   },
+   "goals": {
+    "home": 2,
+    "away": 1
+   },
+   "score": {
+    "halftime": {
+     "home": null,
+     "away": null
+    },
+    "fulltime": {
+     "home": 2,
+     "away": 1
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "fixture": {
+    "id": 900002,
+    "date": "2024-08-18T20:00:00-05:00",
+    "status": {
+     "long": "AET",
+     "short": "AET"
+    }
+   },
+   "league": {
+    "id": 39,
+    "season": 2024,
+    "round": "Regular Season - 1"
+   },
+   "teams": {
+    "home": {
+     "id": 9002,
+     "name": "Beta United"
+    },
+    "away": {
+     "id": 9001,
+     "name": "Alpha FC"
+    }
+   },
+   "goals": {
+    "home": 3,
+    "away": 2
+   },
+   "score": {
+    "halftime": {
+     "home": null,
+     "away": null
+    },
+    "fulltime": {
+     "home": 1,
+     "away": 1
+    },
+    "extratime": {
+     "home": 2,
+     "away": 1
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "fixture": {
+    "id": 900003,
+    "date": "2024-08-24T16:00:00+00:00",
+    "status": {
+     "long": "PEN",
+     "short": "PEN"
+    }
+   },
+   "league": {
+    "id": 39,
+    "season": 2024,
+    "round": "Regular Season - 1"
+   },
+   "teams": {
+    "home": {
+     "id": 9001,
+     "name": "Alpha FC"
+    },
+    "away": {
+     "id": 9002,
+     "name": "Beta United"
+    }
+   },
+   "goals": {
+    "home": 0,
+    "away": 0
+   },
+   "score": {
+    "halftime": {
+     "home": null,
+     "away": null
+    },
+    "fulltime": {
+     "home": 0,
+     "away": 0
+    },
+    "extratime": {
+     "home": 0,
+     "away": 0
+    },
+    "penalty": {
+     "home": 4,
+     "away": 3
+    }
+   }
+  },
+  {
+   "fixture": {
+    "id": 900004,
+    "date": "2024-09-01T14:30:00+01:00",
+    "status": {
+     "long": "NS",
+     "short": "NS"
+    }
+   },
+   "league": {
+    "id": 39,
+    "season": 2024,
+    "round": "Regular Season - 4"
+   },
+   "teams": {
+    "home": {
+     "id": 9002,
+     "name": "Beta United"
+    },
+    "away": {
+     "id": 9001,
+     "name": "Alpha FC"
+    }
+   },
+   "goals": {
+    "home": null,
+    "away": null
+   },
+   "score": {
+    "halftime": {
+     "home": null,
+     "away": null
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   }
+  },
+  {
+   "fixture": {
+    "id": 900005,
+    "date": "2024-09-07T14:30:00+01:00",
+    "status": {
+     "long": "FT",
+     "short": "FT"
+    }
+   },
+   "league": {
+    "id": 39,
+    "season": 2024,
+    "round": "Regular Season - 5"
+   },
+   "teams": {
+    "home": {
+     "id": 9001,
+     "name": "Alpha FC"
+    },
+    "away": {
+     "id": 9004,
+     "name": "Delta City"
+    }
+   },
+   "goals": {
+    "home": 1,
+    "away": 0
+   },
+   "score": {
+    "halftime": {
+     "home": null,
+     "away": null
+    },
+    "fulltime": {
+     "home": 1,
+     "away": 0
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   }
+  }
+ ]
+}
