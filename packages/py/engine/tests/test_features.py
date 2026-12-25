@@ -62,18 +62,18 @@ async def test_absence_variables_are_weighted_by_previous_season(
         fs = await build_features(session, targets, AS_OF)
     fx = next(f for f in fs.fixtures if f.competition == "9001")
     team = fx.home
-    gk, defender, attacker = ref.player_ids[team]  # type: ignore[attr-defined]
+    gk, defender, attacker, _ = ref.player_ids[team]  # type: ignore[attr-defined]
     a = fx.home_absences
     assert a is not None
     # un défenseur absent + un attaquant incertain (+ le gardien si 2 absents ou plus)
-    # parts de minutes en 2023 : GK 2500, DEF 2600, ATT 2700 ; maximum de l'équipe : 2700
-    assert a.weighted_def == pytest.approx(2600 / 2700)
-    assert a.weighted_att == pytest.approx(0.5 * 2700 / 2700)
+    # parts de minutes en 2023 : GK 2500, DEF 2600, ATT 2700 ; maximum de l'équipe : 2800 (milieu)
+    assert a.weighted_def == pytest.approx(2600 / 2800)
+    assert a.weighted_att == pytest.approx(0.5 * 2700 / 2800)
     assert a.missing >= 1 and a.questionable == 1
     snap = fs.snapshots[fx.match_id]
     players = {p["player_id"]: p for p in snap["absences"]["home"]["players"]}
     assert players[defender]["position_group"] == "def"
-    assert players[defender]["min_share"] == pytest.approx(2600 / 2700)
+    assert players[defender]["min_share"] == pytest.approx(2600 / 2800)
     assert snap["history"]["matches"] == len(fs.history)
 
 

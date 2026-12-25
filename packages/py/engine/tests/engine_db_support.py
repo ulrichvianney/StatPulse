@@ -29,7 +29,7 @@ class Loaded:
     team_ids: dict[str, int]
     season_ids: dict[tuple[str, int], int]
     competition_ids: dict[str, int]
-    player_ids: dict[str, list[int]]  # équipe -> joueurs (GK, DEF, ATT)
+    player_ids: dict[str, list[int]]  # équipe -> joueurs (GK, DEF, ATT, MID)
 
 
 def aware(value: str) -> datetime:
@@ -60,7 +60,7 @@ async def load_reference(session: AsyncSession, synth: Synthetic) -> Loaded:
     players: dict[str, list[int]] = {}
     for name, tid in teams.items():
         ids = []
-        for i, pos in enumerate(("Goalkeeper", "Defender", "Attacker")):
+        for i, pos in enumerate(("Goalkeeper", "Defender", "Attacker", "Midfielder")):
             p = Player(name=f"{name}-{i}", position=pos)
             session.add(p)
             await session.flush()
@@ -129,7 +129,7 @@ async def load_fixtures(
                 )
             if r[f"{side}_missing"] != "":
                 # absences connues 6 jours avant le match : un joueur absent, un incertain
-                gk, df_, att = ref.player_ids[team_key]
+                gk, df_, att, _ = ref.player_ids[team_key]
                 missing = int(float(r[f"{side}_missing"]))
                 known_at = kick - timedelta(days=6)
                 for pid, kind in ((df_, "Missing Fixture"), (att, "Questionable")):

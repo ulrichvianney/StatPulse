@@ -49,14 +49,23 @@ async def _add_future_data(session: AsyncSession, synth: Synthetic, ref: Loaded)
     await load_fixtures(session, synth, ref, after=WEEK_END)
     # 2. absences signalées après as_of : pour les matchs visés, pour le passé et pour le futur
     late = AS_OF + timedelta(hours=6)
-    some_players = [pids[0] for pids in list(ref.player_ids.values())[:6]]
-    fixtures = (await session.execute(select(Fixture).limit(60))).scalars().all()
+    team_keys = {tid: key for key, tid in ref.team_ids.items()}
+    fixtures = (
+        (await session.execute(select(Fixture).order_by(Fixture.kickoff_at.desc()).limit(60)))
+        .scalars()
+        .all()
+    )
+    fixtures += (  # et du passé, pour toucher aussi l'historique
+        (await session.execute(select(Fixture).where(Fixture.kickoff_at < AS_OF).limit(60)))
+        .scalars()
+        .all()
+    )
     for i, fx in enumerate(fixtures):
         session.add(
             Absence(
                 fixture_id=fx.id,
                 team_id=fx.home_team_id,
-                player_id=some_players[i % len(some_players)],
+                player_id=ref.player_ids[team_keys[fx.home_team_id]][3],
                 type="Missing Fixture",
                 fetched_at=late + timedelta(minutes=i),
             )
