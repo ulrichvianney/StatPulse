@@ -13,10 +13,19 @@ probabilités 1N2, Over/Under 2,5, BTTS, score le plus probable, facteurs explic
 abonnement VIP. Périmètre initial : Premier League, Liga, Serie A, Bundesliga,
 Ligue 1, Ligue des champions, Ligue Europa.
 
-C'est une app d'ANALYSE, pas de paris. Ne jamais ajouter : lien, logo, code promo
-ou publicité de bookmaker ; bouton « Parier » ; promesse de gains. Le module
-« value bets » existe dans le code mais reste désactivé par feature flag
-(`value_bets_enabled = false` par défaut, par pays et par plateforme).
+C'est une app d'ANALYSE et d'EXPLICATION, pas de paris. Décision du 25/12/2026,
+fondée sur les backtests : sur ces 7 compétitions, le modèle ne bat pas les cotes des
+bookmakers (combiné aux cotes d'ouverture, il reçoit un poids de 0 %). La valeur du
+produit est donc d'expliquer chaque match de façon claire, vérifiable et honnête :
+probabilités bien calibrées, facteurs (forme, absences pondérées, calendrier), track
+record public. Ne jamais écrire dans l'app, les fiches stores ou le marketing que
+l'app « bat les bookmakers », « trouve des paris gagnants » ou garantit des gains.
+
+Ne jamais ajouter : lien, logo, code promo ou publicité de bookmaker ; bouton
+« Parier » ; promesse de gains. Le module « value bets » peut exister dans le code
+mais reste désactivé par feature flag (`value_bets_enabled = false`, par pays et par
+plateforme) ; il ne sera activé que pour une compétition où un backtest aura montré
+un CLV positif sur au moins 500 sélections.
 
 ## Structure
 
@@ -100,3 +109,9 @@ cadrés combiné à Elo, recalibré) 0,9815 ; Elo 0,9862 ; fréquences 1,0756 ;
 marché à la clôture 0,9637. Calibration : 0,5 point d'écart. CLV des value bets :
 −4,2 % (d'où le module désactivé). Paramètres : demi-vie 200 jours, alpha 1e-3,
 poids des tirs cadrés 0,5 ; combinaison poids B 0,576, température 0,920.
+
+Couche absences (API-Sports, 2024-25, 2 071 matchs) : absences comptées ou pondérées
+par l'importance des joueurs en saison N-1 (temps de jeu, buts + passes, poste) :
+0,9786 → 0,9782, gain non significatif. On la garde pour les EXPLICATIONS (l'effet
+va dans le bon sens), pas comme source de précision. Code : `research/prototype-football/`
+(`player_weights.py`, `exp_weighted.py`).
