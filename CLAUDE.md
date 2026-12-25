@@ -62,6 +62,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `pnpm lint` · `pnpm typecheck` · `pnpm test`
 - `uv run ruff check .` · `uv run mypy packages services` · `uv run pytest`
 - `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
+- `uv run statpulse ingest backfill -c 39 -s 2024` · `uv run statpulse data-report` :
+  ingestion et contrôle qualité des données (`seed teams`, `provider status`,
+  `unmatched list|adopt|map`) ; les tests qui touchent PostgreSQL exigent
+  `TEST_DATABASE_URL`, sinon ils sont ignorés
 
 Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
 été modifié.

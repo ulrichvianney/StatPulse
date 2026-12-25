@@ -6,11 +6,15 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "statpulse-core",
     "statpulse-providers",
+    "typer>=0.29.5",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[project.scripts]
+statpulse = "statpulse_ingest.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/statpulse_ingest"]
