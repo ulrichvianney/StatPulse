@@ -74,6 +74,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   chaîne de hashes (`ledger cancel|seal`, voir `docs/adr/0004-journal-immuable-et-moteur.md`)
 - `uv run statpulse ledger publish [--dry-run]` : publie les jours scellés de production dans le
   dépôt public (`LEDGER_PUBLISH_*`, jamais réécrit, voir `docs/adr/0010-publication-externe-des-hashes.md`)
+- `uv run statpulse admin create --email <adresse> --role admin` : crée un compte du back-office
+  (mot de passe demandé, enrôlement TOTP obligatoire ; `admin list|disable|enable|role|unlock|reset-totp|password`,
+  `ADMIN_SECRET_KEY` requis, voir `docs/adr/0013-back-office.md`) ; le back-office est servi par
+  `apps/web` sous `/admin` et ne passe que par `/v1/admin/*`
 - `uv run statpulse ingest backfill --all` : backfill quotidien des 7 compétitions (plan gratuit)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
   J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage) actives seulement si

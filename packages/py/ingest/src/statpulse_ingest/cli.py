@@ -11,7 +11,7 @@ from typing import Annotated, Any
 import typer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from statpulse_core import demo
+from statpulse_core import admin_accounts, demo
 from statpulse_core.clock import Mode, SystemClock, set_clock
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
@@ -44,6 +44,8 @@ ledger_app = typer.Typer(help="Journal immuable des pronostics.")
 app.add_typer(ledger_app, name="ledger")
 demo_app = typer.Typer(help="Mode démonstration : matchs passés rejoués sur une chaîne séparée.")
 app.add_typer(demo_app, name="demo")
+admin_app = typer.Typer(help="Comptes du back-office (créés ici uniquement, TOTP obligatoire).")
+app.add_typer(admin_app, name="admin")
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -571,3 +573,136 @@ def demo_reset(
         return await demo_ops.reset(sessions)
 
     typer.echo(f"Chaîne démo vidée (schéma {_run(job, 'demo', clock=False)}).")
+
+
+# --------------------------------------------------------------------------- back-office
+
+
+def _admin_key() -> str:
+    settings = get_settings()
+    key = settings.admin_secret_key.get_secret_value() if settings.admin_secret_key else ""
+    if len(key) < 32:
+        typer.echo("ADMIN_SECRET_KEY (32 caractères minimum) doit être défini dans .env.", err=True)
+        raise typer.Exit(2)
+    return key
+
+
+def _admin_job[T](job: Callable[[AsyncSession], Awaitable[T]]) -> T:
+    async def inner(sessions: Sessions) -> T:
+        async with sessions() as session, session.begin():
+            return await job(session)
+
+    try:
+        return _run(inner, clock=False)
+    except admin_accounts.AdminAccountError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+
+def _ask_password() -> str:
+    password: str = typer.prompt("Mot de passe", hide_input=True, confirmation_prompt=True)
+    try:
+        admin_accounts.check_password(password)
+    except admin_accounts.AdminAccountError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    return password
+
+
+def _enroll(email: str) -> tuple[admin_accounts.Enrollment, int]:
+    """Montre le secret TOTP une seule fois, puis exige un code de l'application."""
+    enrollment = admin_accounts.new_enrollment(email)
+    typer.echo("Ajouter ce compte dans l'application d'authentification (Google Authenticator,")
+    typer.echo("1Password, Aegis…) : scanner l'adresse ci-dessous en QR code ou saisir la clé.")
+    typer.echo(f"  Clé : {enrollment.secret}")
+    typer.echo(f"  Adresse : {enrollment.uri}")
+    typer.echo("Cette clé n'est plus affichée ensuite.")
+    code: str = typer.prompt("Code à 6 chiffres affiché par l'application")
+    try:
+        step = admin_accounts.confirm_code(enrollment, code)
+    except admin_accounts.AdminAccountError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    return enrollment, step
+
+
+@admin_app.command("create")
+def admin_create(
+    email: Annotated[str, typer.Option("--email", help="E-mail du compte (identifiant).")],
+    role: Annotated[str, typer.Option("--role", help="viewer | operator | admin")] = "admin",
+) -> None:
+    """Crée un compte du back-office (le premier compte se crée ainsi, sur le serveur)."""
+    key = _admin_key()
+    if role not in ("viewer", "operator", "admin"):
+        typer.echo("--role doit valoir viewer, operator ou admin.", err=True)
+        raise typer.Exit(2)
+    password = _ask_password()
+    enrollment, step = _enroll(email)
+    admin = _admin_job(
+        lambda s: admin_accounts.create(
+            s,
+            email=email,
+            password=password,
+            role=role,
+            enrollment=enrollment,
+            key=key,
+            confirmed_step=step,
+        )
+    )
+    typer.echo(f"Compte {admin.email} ({admin.role}) créé. Connexion : /admin du site.")
+
+
+@admin_app.command("list")
+def admin_list() -> None:
+    """Comptes du back-office (sans secret)."""
+    for a in _admin_job(admin_accounts.list_all):
+        state = "désactivé" if a.disabled else "verrouillé" if a.locked_until else "actif"
+        last = a.last_login_at.isoformat(timespec="minutes") if a.last_login_at else "jamais"
+        typer.echo(f"{a.email:40} {a.role:9} {state:11} dernière connexion : {last}")
+
+
+@admin_app.command("disable")
+def admin_disable(email: Annotated[str, typer.Option("--email")]) -> None:
+    """Désactive un compte et ferme ses sessions."""
+    _admin_job(lambda s: admin_accounts.set_disabled(s, email, True))
+    typer.echo(f"Compte {email} désactivé.")
+
+
+@admin_app.command("enable")
+def admin_enable(email: Annotated[str, typer.Option("--email")]) -> None:
+    _admin_job(lambda s: admin_accounts.set_disabled(s, email, False))
+    typer.echo(f"Compte {email} réactivé.")
+
+
+@admin_app.command("role")
+def admin_role(
+    email: Annotated[str, typer.Option("--email")],
+    role: Annotated[str, typer.Option("--role", help="viewer | operator | admin")],
+) -> None:
+    """Change le rôle d'un compte (ses sessions sont fermées)."""
+    _admin_job(lambda s: admin_accounts.set_role(s, email, role))
+    typer.echo(f"Compte {email} : rôle {role}.")
+
+
+@admin_app.command("unlock")
+def admin_unlock(email: Annotated[str, typer.Option("--email")]) -> None:
+    """Lève le verrouillage après trop d'échecs de connexion."""
+    _admin_job(lambda s: admin_accounts.unlock(s, email))
+    typer.echo(f"Compte {email} déverrouillé.")
+
+
+@admin_app.command("reset-totp")
+def admin_reset_totp(email: Annotated[str, typer.Option("--email")]) -> None:
+    """Nouveau secret TOTP (téléphone perdu) ; les sessions ouvertes sont fermées."""
+    key = _admin_key()
+    enrollment, step = _enroll(email)
+    _admin_job(lambda s: admin_accounts.reset_totp(s, email, enrollment, key, step))
+    typer.echo(f"Compte {email} : nouveau TOTP enregistré.")
+
+
+@admin_app.command("password")
+def admin_password(email: Annotated[str, typer.Option("--email")]) -> None:
+    """Nouveau mot de passe ; les sessions ouvertes sont fermées."""
+    password = _ask_password()
+    _admin_job(lambda s: admin_accounts.set_password(s, email, password))
+    typer.echo(f"Compte {email} : mot de passe changé.")

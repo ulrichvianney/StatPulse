@@ -59,6 +59,23 @@ class Settings(BaseSettings):
     apple_client_ids: str = ""
     google_client_ids: str = ""
     revenuecat_vip_entitlement: str = "vip"
+    # Back-office (docs/adr/0013) : clé de chiffrement des secrets TOTP (32 caractères
+    # minimum ; sans elle, /v1/admin répond 503), sessions courtes (inactivité, durée
+    # maximale), essais de connexion par minute et IP, verrouillage du compte après N échecs,
+    # liste facultative d'adresses ou de réseaux autorisés (CIDR, séparés par des virgules),
+    # cookie `Secure` (à désactiver seulement en local, en http).
+    admin_secret_key: SecretStr | None = None
+    admin_session_idle_minutes: int = 30
+    admin_session_max_hours: int = 8
+    admin_login_rate_limit_per_minute: int = 5
+    admin_max_failed_logins: int = 5
+    admin_lock_minutes: int = 15
+    admin_ip_allowlist: str = ""
+    admin_cookie_secure: bool = True
+    # Secret partagé avec le serveur du site (relais /admin/api) : il signe l'adresse du
+    # visiteur transmise à l'API (`X-Admin-Client-IP`). Sans lui, l'API voit l'adresse du
+    # serveur du site pour tous les administrateurs (liste d'IP et limites par IP inopérantes).
+    admin_relay_secret: SecretStr | None = None
 
 
 @lru_cache

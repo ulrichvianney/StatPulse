@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import (
 from statpulse_api import auth
 from statpulse_api.main import create_app
 from statpulse_api.runtime import MemoryStore, RedisStore
-from statpulse_core import clock, demo
+from statpulse_core import admin_accounts, admin_security, clock, demo
 from statpulse_core.db import normalize_async_url
 from statpulse_core.models import Entitlement, Fixture, LedgerEntry, Prediction, User
 from statpulse_core.settings import Settings
@@ -495,3 +495,42 @@ async def test_demo_chain_is_verifiable_by_the_public_script(
     assert (
         await client.get(f"/v1/ledger/days/{sealed[0]}/entries", params={"limit": 0})
     ).status_code == 422
+
+
+async def test_admin_cancel_in_demo_is_dated_with_the_simulated_clock(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    """Une annulation faite depuis le back-office en démo prolonge la chaîne démo à l'heure
+    simulée, pas à l'heure réelle (l'horloge globale du processus API reste l'heure réelle)."""
+    _, demo_engine = played
+    key, password, email = "k" * 40, "un mot de passe assez long", "demo-ops@example.org"
+    enrollment = admin_accounts.new_enrollment(email)
+    async with AsyncSession(demo_engine) as session, session.begin():
+        await admin_accounts.create(
+            session, email=email, password=password, role="operator", enrollment=enrollment, key=key
+        )
+    client = await client_for(
+        engine=demo_engine,
+        mode="demo",
+        settings=_settings(admin_secret_key=key, admin_cookie_secure=False),
+        store=MemoryStore(),
+    )
+    code = admin_security.totp_at(enrollment.secret, admin_security.current_step())
+    login = await client.post(
+        "/v1/admin/auth/login", json={"email": email, "password": password, "code": code}
+    )
+    assert login.status_code == 200, login.text
+    csrf = {"X-CSRF-Token": login.json()["csrf_token"]}
+    rows = (await client.get("/v1/admin/ledger/entries")).json()
+    target = next(e for e in rows if e["entry_type"] == "publish" and e["corrected_by"] is None)
+
+    r = await client.post(
+        f"/v1/admin/ledger/{target['seq']}/cancel",
+        json={"reason": "Essai en démo, heure simulée"},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    async with AsyncSession(demo_engine) as session:
+        entry = await session.get(LedgerEntry, r.json()["seq"])
+    assert entry is not None
+    assert entry.created_at == START + timedelta(days=2)
