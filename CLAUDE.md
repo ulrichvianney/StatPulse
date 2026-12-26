@@ -72,6 +72,8 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   `uv run statpulse ledger verify` : pronostic d'un match (probabilités, score probable,
   explications, `data_quality`), publication dans le journal immuable et vérification de la
   chaîne de hashes (`ledger cancel|seal`, voir `docs/adr/0004-journal-immuable-et-moteur.md`)
+- `uv run statpulse ledger publish [--dry-run]` : publie les jours scellés de production dans le
+  dépôt public (`LEDGER_PUBLISH_*`, jamais réécrit, voir `docs/adr/0010-publication-externe-des-hashes.md`)
 - `uv run statpulse ingest backfill --all` : backfill quotidien des 7 compétitions (plan gratuit)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
   J-1, H-45, règlement, scellement) actives seulement si `STATPULSE_BEAT_ENABLED=true`

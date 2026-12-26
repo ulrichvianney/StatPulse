@@ -259,12 +259,21 @@ class Backtest(BaseModel):
     note_en: str
 
 
+class ExternalPublication(BaseModel):
+    """Copie publique du hash du jour, hors de notre base (dépôt `statpulse-ledger`)."""
+
+    url: str
+    commit_sha: str | None
+    published_at: datetime
+
+
 class LedgerDay(BaseModel):
     day: date
     sealed: bool
     last_seq: int | None
     last_hash: str | None
     entries: int
+    published: ExternalPublication | None = None
 
 
 class Envelope[T](BaseModel):

@@ -29,10 +29,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from statpulse_core import clock
 from statpulse_core.models import Fixture, JobRun, Prediction
 from statpulse_engine import schedule, settlement
-from statpulse_ingest import sync
+from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, ProviderError, QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
+from statpulse_providers.github_ledger import GitHubLedgerPublisher, LedgerPublishConflict
 
 Sessions = async_sessionmaker[AsyncSession]
 log = logging.getLogger("statpulse.worker")
@@ -231,6 +232,26 @@ async def seal(sessions: Sessions, *, now: datetime | None = None) -> dict[str, 
         info.update(await schedule.seal(sessions, now=now))
 
     return await locked(sessions, "seal", body)
+
+
+async def publish_hashes(
+    sessions: Sessions, publisher: GitHubLedgerPublisher | None
+) -> dict[str, Any]:
+    """00:20 UTC : copie publique des jours scellés (dépôt `statpulse-ledger`, ADR 0010)."""
+    if publisher is None:
+        return {"status": "disabled"}
+
+    async def body(info: dict[str, Any]) -> None:
+        try:
+            info.update(await ledger_publication.publish_pending(sessions, publisher))
+        except LedgerPublishConflict as exc:
+            info["status"] = "failed"  # alerte : le dépôt public contredit la base
+            info["error"] = str(exc)
+        except ProviderError as exc:
+            info["status"] = "paused"  # GitHub indisponible : reprise à la prochaine exécution
+            info["error"] = str(exc)
+
+    return await locked(sessions, "publish_hashes", body)
 
 
 # --------------------------------------------------------------------------- réentraînement

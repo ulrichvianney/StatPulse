@@ -30,6 +30,7 @@ from statpulse_core.models import (
     FixtureResult,
     LedgerDailyHash,
     LedgerEntry,
+    LedgerPublication,
     ModelVersion,
     Player,
     Prediction,
@@ -419,7 +420,9 @@ async def prediction(
 # --------------------------------------------------------------------------- journal du jour
 
 
-async def ledger_day(session: AsyncSession, day: date, now: datetime) -> schemas.LedgerDay:
+async def ledger_day(
+    session: AsyncSession, day: date, now: datetime, mode: Mode = "normal"
+) -> schemas.LedgerDay:
     """État d'un jour vu à `now` : lignes écrites avant `now`, scellé seulement s'il est fini."""
     start, end = day_bounds(day, ZoneInfo("UTC"))
     sealed = await session.get(LedgerDailyHash, day) if end <= now else None
@@ -434,10 +437,20 @@ async def ledger_day(session: AsyncSession, day: date, now: datetime) -> schemas
             )
         )
     ).scalar_one()
+    published = None
+    if sealed is not None and mode == "normal":  # la chaîne démo n'est jamais publiée
+        pub = await session.get(LedgerPublication, day)
+        if pub is not None and pub.published_at <= now:
+            published = schemas.ExternalPublication(
+                url=pub.url,
+                commit_sha=pub.commit_sha,
+                published_at=pub.published_at,
+            )
     return schemas.LedgerDay(
         day=day,
         sealed=sealed is not None,
         last_seq=sealed.last_seq if sealed else None,
         last_hash=sealed.last_hash if sealed else None,
         entries=int(entries),
+        published=published,
     )

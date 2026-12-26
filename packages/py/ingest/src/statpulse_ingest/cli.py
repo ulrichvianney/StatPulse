@@ -410,6 +410,47 @@ def ledger_cancel(
     typer.echo(f"Ligne {seq} annulée par la ligne {new_seq}.")
 
 
+@ledger_app.command("publish")
+def ledger_publish(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Lister les jours à publier sans rien envoyer.")
+    ] = False,
+) -> None:
+    """Publie les jours scellés de la production dans le dépôt public (LEDGER_PUBLISH_*)."""
+    from statpulse_ingest import ledger_publication
+    from statpulse_providers.github_ledger import LedgerPublishConflict
+
+    async def job(sessions: Sessions) -> dict[str, Any]:
+        if dry_run:
+            async with sessions() as session:
+                days = await ledger_publication.pending(session)
+            return {"pending": [d.day.isoformat() for d in days], "published": 0}
+        publisher = ledger_publication.build_publisher(get_settings())
+        try:
+            async with ledger_publication.publication_lock(sessions) as got:
+                if not got:
+                    return {"skipped": "publication déjà en cours (worker)"}
+                return await ledger_publication.publish_pending(sessions, publisher)
+        finally:
+            await publisher.aclose()
+
+    try:
+        done = _run(job, "normal")
+    except ledger_publication.PublicationDisabled as exc:
+        typer.echo(f"{exc} (voir .env.example).", err=True)
+        raise typer.Exit(2) from exc
+    except LedgerPublishConflict as exc:
+        typer.echo(f"ALERTE : {exc}. Ne rien réécrire : comparer avec ledger verify.", err=True)
+        raise typer.Exit(1) from exc
+    except ProviderError as exc:
+        typer.echo(f"Publication impossible : {exc}", err=True)
+        raise typer.Exit(1) from exc
+    if dry_run:
+        typer.echo(f"Jours à publier : {', '.join(done['pending']) or 'aucun'}")
+        return
+    typer.echo(f"Jours publiés : {done['published']} · déjà présents : {done['already_present']}")
+
+
 @ledger_app.command("seal")
 def ledger_seal() -> None:
     """Scelle le hash de la dernière ligne de chaque jour UTC écoulé."""

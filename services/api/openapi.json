@@ -1012,6 +1012,38 @@
         ],
         "title": "Envelope[list[Competition]]"
       },
+      "ExternalPublication": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "commit_sha",
+          "published_at"
+        ],
+        "title": "ExternalPublication",
+        "description": "Copie publique du hash du jour, hors de notre base (dépôt `statpulse-ledger`)."
+      },
       "Factor": {
         "properties": {
           "factor": {
@@ -1356,6 +1388,16 @@
           "entries": {
             "type": "integer",
             "title": "Entries"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalPublication"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

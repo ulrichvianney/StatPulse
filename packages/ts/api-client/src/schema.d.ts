@@ -439,6 +439,21 @@ export interface components {
             /** Data */
             data: components["schemas"]["Competition"][];
         };
+        /**
+         * ExternalPublication
+         * @description Copie publique du hash du jour, hors de notre base (dépôt `statpulse-ledger`).
+         */
+        ExternalPublication: {
+            /** Url */
+            url: string;
+            /** Commit Sha */
+            commit_sha: string | null;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+        };
         /** Factor */
         Factor: {
             /** Factor */
@@ -575,6 +590,7 @@ export interface components {
             last_hash: string | null;
             /** Entries */
             entries: number;
+            published?: components["schemas"]["ExternalPublication"] | null;
         };
         /** LoginRequest */
         LoginRequest: {

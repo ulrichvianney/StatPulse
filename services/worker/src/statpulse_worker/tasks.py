@@ -13,7 +13,7 @@ from statpulse_core.clock import SystemClock, set_clock
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
 from statpulse_engine import demo_ops, service
-from statpulse_ingest import sync
+from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, build_api_sports
 from statpulse_worker import scheduled
@@ -179,3 +179,20 @@ def seal() -> dict[str, Any]:
 def weekly_retrain() -> dict[str, Any]:
     enabled = get_settings().statpulse_retrain_enabled
     return run_scheduled(lambda s: scheduled.weekly_retrain(s, enabled=enabled))
+
+
+@app.task(name="statpulse.publish_hashes", soft_time_limit=600, time_limit=660)
+def publish_hashes() -> dict[str, Any]:
+    """Copie publique des jours scellés ; désactivée tant que dépôt et jeton manquent."""
+
+    async def job(sessions: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
+        try:
+            publisher = ledger_publication.build_publisher(get_settings())
+        except ledger_publication.PublicationDisabled:
+            return await scheduled.publish_hashes(sessions, None)
+        try:
+            return await scheduled.publish_hashes(sessions, publisher)
+        finally:
+            await publisher.aclose()
+
+    return run_scheduled(job)

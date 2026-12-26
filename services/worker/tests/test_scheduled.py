@@ -6,19 +6,30 @@ s'exécuter « à leur heure » sans dépendre de l'horloge du poste.
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import httpx
 import pytest
 from engine_db_support import finish_fixtures, load_fixtures, load_reference
 from engine_support import Synthetic
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from statpulse_core.models import JobRun, LedgerDailyHash, LedgerEntry, PredictionSettlement
+from statpulse_api.main import create_app
+from statpulse_api.runtime import MemoryStore
+from statpulse_core.models import (
+    JobRun,
+    LedgerDailyHash,
+    LedgerEntry,
+    PredictionSettlement,
+)
 from statpulse_core.settings import Settings
-from statpulse_ingest import sync
+from statpulse_ingest import ledger_publication, sync
 from statpulse_providers import PlanLimitError, QuotaExceeded
+from statpulse_providers.github_ledger import GitHubLedgerPublisher
 from statpulse_worker import scheduled
 from statpulse_worker.app import DEMO_SCHEDULE, PRODUCTION_SCHEDULE, beat_schedule
 
@@ -38,6 +49,7 @@ def test_beat_is_enabled_only_by_configuration() -> None:
         "statpulse.near_kickoff",
         "statpulse.settle",
         "statpulse.seal",
+        "statpulse.publish_hashes",
         "statpulse.weekly_retrain",
     }
     demo = _settings(statpulse_beat_enabled=True, statpulse_mode="demo", statpulse_demo_speed=24)
@@ -47,10 +59,17 @@ def test_beat_is_enabled_only_by_configuration() -> None:
 
 
 def test_tasks_are_registered() -> None:
+    import statpulse_worker.tasks  # noqa: F401  (enregistre les tâches)
     from statpulse_worker.app import app
 
     for entry in PRODUCTION_SCHEDULE.values():
         assert entry["task"] in app.tasks
+
+
+def test_cli_and_task_share_the_publication_lock() -> None:
+    from statpulse_ingest import ledger_publication
+
+    assert scheduled.lock_key("publish_hashes") == ledger_publication.LOCK_KEY
 
 
 def test_season_and_deploy_rule() -> None:
@@ -136,8 +155,62 @@ async def test_scheduled_jobs_are_idempotent(
     assert (await scheduled.seal(sessions, now=sealed_at))["sealed"] == 0
     days = await _count(engine, LedgerDailyHash)
 
+    # copie publique des jours scellés : une fois, puis rien à refaire
+    files: dict[str, bytes] = {}
+
+    def github(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.split("/contents/", 1)[1]
+        if request.method == "GET":
+            if path not in files:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"content": base64.b64encode(files[path]).decode()})
+        files[path] = base64.b64decode(json.loads(request.content)["content"])
+        return httpx.Response(201, json={"commit": {"sha": "abc"}})
+
+    publisher = GitHubLedgerPublisher(
+        "org/statpulse-ledger", "t", transport=httpx.MockTransport(github)
+    )
+    assert (await scheduled.publish_hashes(sessions, None)) == {"status": "disabled"}
+    # un contenu différent déjà publié : alerte, jamais d'écriture
+    async with AsyncSession(engine) as session:
+        oldest = (await ledger_publication.pending(session))[0].day
+    first_path = ledger_publication.day_path(oldest)
+    files[first_path] = b"{}"
+    conflict = await scheduled.publish_hashes(sessions, publisher)
+    assert files[first_path] == b"{}" and conflict.get("error")
+    del files[first_path]
+    done = await scheduled.publish_hashes(sessions, publisher)
+    assert done["published"] == days == len(files)
+    assert (await scheduled.publish_hashes(sessions, publisher))["days"] == 0
+    doc = json.loads(next(iter(files.values())))
+    async with AsyncSession(engine) as session:
+        sealed = await session.get(LedgerDailyHash, date.fromisoformat(doc["day"]))
+    assert sealed is not None and doc["last_hash"] == sealed.last_hash
+    # l'API montre la copie publique du jour, identique au hash en base
+    app = create_app(engine=engine, mode="normal", settings=_settings(), store=MemoryStore())
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client,
+    ):
+        body = (await client.get(f"/v1/ledger/days/{doc['day']}")).json()["data"]
+    assert body["published"]["commit_sha"] == "abc"
+    await publisher.aclose()
+
     async with AsyncSession(engine) as session:
         runs = (await session.execute(select(JobRun.job_name, JobRun.status))).all()
+    runs = [r for r in runs if r[0] != "publish_hashes" or r[1] != "failed"]
+    assert any(name == "publish_hashes" for name, _ in runs)
+    async with AsyncSession(engine) as session:
+        failed = (
+            (
+                await session.execute(
+                    select(JobRun.status).where(JobRun.job_name == "publish_hashes")
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert "failed" in failed
     assert {name for name, _ in runs} >= {"day_before", "near_kickoff", "settle", "seal"}
     assert all(status == "success" for _, status in runs)  # quota de resync : settle réussi
     assert days >= 1

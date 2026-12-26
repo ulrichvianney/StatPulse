@@ -143,6 +143,23 @@ class LedgerDailyHash(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class LedgerPublication(Base):
+    """Publication externe du hash d'un jour scellé (dépôt public `statpulse-ledger`).
+
+    Chaîne de production seulement (schéma `public`) : la démo ne publie jamais. Une ligne
+    par jour, écrite une fois la publication confirmée par le dépôt distant.
+    """
+
+    __tablename__ = "ledger_publications"
+
+    day: Mapped[date] = mapped_column(ForeignKey("ledger_daily_hashes.day"), primary_key=True)
+    last_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    path: Mapped[str] = mapped_column(String(200), nullable=False)
+    url: Mapped[str] = mapped_column(String(500), nullable=False)
+    commit_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    published_at: Mapped[datetime] = _created()
+
+
 class PredictionSettlement(Base):
     """Règlement d'un pronostic publié : résultat à 90 min et scores de probabilité. Ajout seul.
 
