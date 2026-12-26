@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Mode = Literal["normal", "demo"]
 Confidence = Literal["low", "medium", "high"]
@@ -298,47 +298,125 @@ class TrackRecord(BaseModel):
     replays_excluded: int
 
 
-class BacktestCalibrationBin(BaseModel):
-    range: tuple[float, float]
-    mean_predicted: float
-    observed_rate: float
+class AppConfig(BaseModel):
+    """Réglages d'affichage pilotés par le serveur (drapeaux), pour un pays et une plateforme."""
+
+    official_lineups: bool = Field(
+        description=(
+            "Vrai seulement en mode normal quand le plan fournisseur donne les compositions "
+            "officielles : l'app peut alors l'annoncer dans son en-tête."
+        )
+    )
 
 
-class BacktestCompetition(BaseModel):
-    api_sports_id: int
-    name_fr: str
-    name_en: str
-    favourite_win_rate: float
+class _Reference(BaseModel):
+    """Miroir strict de `data/reference/backtest_reference.json` (champ inconnu = erreur)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-class BacktestHighConfidence(BaseModel):
-    threshold: float = Field(description="Probabilité du favori à partir de laquelle on compte.")
+class BacktestPeriod(_Reference):
+    start: date = Field(alias="from")
+    end: date = Field(alias="to")
+    seasons: list[str]
+
+
+class BacktestModel(_Reference):
+    id: str
+    description: str
+    params: dict[str, float]
+
+
+class BacktestConfidence(_Reference):
     matches: int
-    favourite_win_rate: float
+    hit_rate: float
 
 
-class BacktestMarket(BaseModel):
-    """Mêmes matchs (cote de clôture connue) : le marché reste plus précis que le modèle."""
+class BacktestCalibrationBin(_Reference):
+    bin: str = Field(description="Tranche de probabilité annoncée, ex. « 20-30 % ».")
+    n: int
+    predicted: float
+    observed: float
 
-    market_favourite_win_rate: float
-    model_favourite_win_rate: float
+
+class BacktestAllMatches(_Reference):
+    """7 compétitions, coupes d'Europe comprises : pas de comparaison au marché."""
+
+    matches: int
+    competitions: int
+    favourite_hit_rate: float
+    log_loss: float
+    confidence_60_plus: BacktestConfidence
+    calibration_mean_abs_error_points: float
+    calibration_bins: list[BacktestCalibrationBin]
 
 
-class Backtest(BaseModel):
-    kind: Literal["backtest"] = "backtest"
-    source: str
-    period: str
-    matches: int = Field(description="Matchs de championnat de la log loss.")
-    log_loss_1x2: dict[str, float]
-    calibration_gap_points: float
-    all_matches: int = Field(description="Matchs des 7 compétitions, coupes comprises.")
-    favourite_win_rate: float
-    high_confidence: BacktestHighConfidence
-    calibration: list[BacktestCalibrationBin]
+class BacktestFavouriteVsMarket(_Reference):
+    model_C: float  # noqa: N815 (clé du fichier de référence)
+    market_close: float
+
+
+# libellés lus par l'app et le site pour la comparaison au marché : exigés, sinon erreur
+MODEL_LOSS_KEY = "Combiné B + Elo recalibré"
+MARKET_LOSS_KEY = "Marché (clôture)"
+
+
+class BacktestLeagueWithOdds(_Reference):
+    """Matchs de championnat avec cote : comparaison au marché (le marché reste plus précis)."""
+
+    matches: int
+    log_loss: dict[str, float] = Field(
+        description=(
+            "Log loss 1N2 par modèle, libellés en français ; contient toujours "
+            f"« {MODEL_LOSS_KEY} » et « {MARKET_LOSS_KEY} »."
+        )
+    )
+    favourite_hit_rate: BacktestFavouriteVsMarket
+
+    @field_validator("log_loss")
+    @classmethod
+    def _compared_keys(cls, value: dict[str, float]) -> dict[str, float]:
+        missing = {MODEL_LOSS_KEY, MARKET_LOSS_KEY} - set(value)
+        if missing:
+            raise ValueError(f"log loss sans {sorted(missing)}")
+        return value
+
+
+class BacktestCompetition(_Reference):
+    competition: str = Field(description="Nom français de la compétition.")
+    matches: int
+    favourite_hit_rate: float
+    log_loss: float
+    market_close_log_loss: float | None = Field(
+        default=None, description="Absent pour les coupes d'Europe (pas de cotes dans la source)."
+    )
+
+
+class BacktestClv(_Reference):
+    edge_threshold: float
+    selections: int
+    mean_clv: float
+    simulated_roi: float
+
+
+class BacktestValueBets(_Reference):
+    result: str
+    clv_by_threshold: list[BacktestClv]
+
+
+class Backtest(_Reference):
+    """Backtest du prototype, servi tel quel depuis le fichier de référence."""
+
+    label: str
+    generated_at: date
+    period: BacktestPeriod
+    method: str
+    model: BacktestModel
+    all_matches: BacktestAllMatches
+    league_matches_with_odds: BacktestLeagueWithOdds
     by_competition: list[BacktestCompetition]
-    market: BacktestMarket
-    note_fr: str
-    note_en: str
+    value_bets_test: BacktestValueBets
+    notes: list[str]
 
 
 class ExternalPublication(BaseModel):

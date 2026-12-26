@@ -29,7 +29,8 @@ const fr = {
   matches: {
     title: "Matchs du jour",
     all: "Tous",
-    recalcInfo: "Les probabilités sont recalculées 45 min avant chaque match.",
+    recalcInfo: "Probabilités mises à jour jusqu'à 45 min avant le coup d'envoi.",
+    recalcInfoLineups: "Probabilités mises à jour jusqu'à 45 min avant le coup d'envoi, avec les compositions officielles.",
     empty: "Pas de match pour ce jour.",
     emptyCompetition: "Pas de match dans cette compétition ce jour-là.",
     freeAnalysis: "Analyse gratuite",
@@ -131,7 +132,7 @@ const fr = {
     },
     backtest: {
       badge: "Backtest",
-      subtitle: "Backtest {period} · {n} matchs",
+      subtitle: "Backtest {period} · {n} matchs, coupes d'Europe comprises",
       note: "Calculé sur des saisons passées, pas sur des pronostics publiés à l'avance.",
     },
     favourite: "Favori du modèle gagnant",
@@ -148,9 +149,11 @@ const fr = {
     calibrationCount: "{n} issues",
     calibrationLowVolume: "Tranches pâles : moins de {min} issues, trop peu pour conclure.",
     byCompetition: "Par compétition",
+    byCompetitionRow: "{name} · {n} matchs",
     market: {
       title: "Face au marché",
-      body: "Les prix du marché à la clôture restent plus précis que notre modèle (sur les mêmes matchs, le favori du marché l’emporte dans {market} des cas, le nôtre dans {model}). Nous le publions parce qu'un track record honnête va dans les deux sens.",
+      body: "Sur les {n} matchs de championnat dont le prix de marché est connu, les prix du marché à la clôture restent plus précis que notre modèle : log loss {marketLoss} contre {modelLoss} (plus bas = meilleur), favori gagnant dans {market} des cas contre {model} pour le nôtre. Nous le publions parce qu'un track record honnête va dans les deux sens.",
+      cups: "Les coupes d'Europe n'ont pas de prix de marché dans la source : pas de comparaison pour elles.",
     },
     sealed: {
       title: "Journal scellé",
@@ -333,7 +336,8 @@ const en: DeepShape<Messages> = {
   matches: {
     title: "Today's matches",
     all: "All",
-    recalcInfo: "Probabilities are recalculated 45 min before each match.",
+    recalcInfo: "Probabilities updated up to 45 min before kick-off.",
+    recalcInfoLineups: "Probabilities updated up to 45 min before kick-off, with the official line-ups.",
     empty: "No match on this day.",
     emptyCompetition: "No match in this competition on that day.",
     freeAnalysis: "Free analysis",
@@ -435,7 +439,7 @@ const en: DeepShape<Messages> = {
     },
     backtest: {
       badge: "Backtest",
-      subtitle: "Backtest {period} · {n} matches",
+      subtitle: "Backtest {period} · {n} matches, European cups included",
       note: "Computed on past seasons, not on predictions published in advance.",
     },
     favourite: "Model favourite wins",
@@ -452,9 +456,11 @@ const en: DeepShape<Messages> = {
     calibrationCount: "{n} outcomes",
     calibrationLowVolume: "Faded buckets: fewer than {min} outcomes, too few to conclude.",
     byCompetition: "By competition",
+    byCompetitionRow: "{name} · {n} matches",
     market: {
       title: "Against the market",
-      body: "Closing market prices remain more accurate than our model (on the same matches, the market favourite won {market} of the time, ours {model}). We publish it because an honest track record cuts both ways.",
+      body: "On the {n} league matches with a known market price, closing market prices remain more accurate than our model: log loss {marketLoss} vs {modelLoss} (lower is better), and its favourite came out on top {market} of the time vs {model} for ours. We publish it because an honest track record cuts both ways.",
+      cups: "European cups have no market prices in the source: no comparison for them.",
     },
     sealed: {
       title: "Sealed ledger",

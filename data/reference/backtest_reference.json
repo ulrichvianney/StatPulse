@@ -1,0 +1,189 @@
+{
+  "label": "Backtest du prototype (modèle C) — résultats figés, ne pas confondre avec le track record réel",
+  "generated_at": "2026-12-26",
+  "period": {
+    "from": "2023-07-01",
+    "to": "2026-06-30",
+    "seasons": [
+      "2023-24",
+      "2024-25",
+      "2025-26"
+    ]
+  },
+  "method": "Walk-forward, réentraînement chaque lundi, aucune donnée postérieure au réentraînement ; réglages choisis sur 2022-23 uniquement",
+  "model": {
+    "id": "C",
+    "description": "Dixon-Coles buts + tirs cadrés combiné à Elo, recalibré",
+    "params": {
+      "w": 0.5759997192027313,
+      "temp": 0.920375800524894,
+      "dbias": -0.003058666632864716
+    }
+  },
+  "all_matches": {
+    "matches": 6089,
+    "competitions": 7,
+    "favourite_hit_rate": 0.531,
+    "log_loss": 0.9772,
+    "confidence_60_plus": {
+      "matches": 1689,
+      "hit_rate": 0.6998
+    },
+    "calibration_mean_abs_error_points": 0.5,
+    "calibration_bins": [
+      {
+        "bin": "0-10 %",
+        "n": 582,
+        "predicted": 0.0709,
+        "observed": 0.0601
+      },
+      {
+        "bin": "10-20 %",
+        "n": 2567,
+        "predicted": 0.1589,
+        "observed": 0.1519
+      },
+      {
+        "bin": "20-30 %",
+        "n": 7440,
+        "predicted": 0.2499,
+        "observed": 0.2547
+      },
+      {
+        "bin": "30-40 %",
+        "n": 2357,
+        "predicted": 0.3489,
+        "observed": 0.3424
+      },
+      {
+        "bin": "40-50 %",
+        "n": 2055,
+        "predicted": 0.4487,
+        "observed": 0.4482
+      },
+      {
+        "bin": "50-60 %",
+        "n": 1577,
+        "predicted": 0.5477,
+        "observed": 0.5447
+      },
+      {
+        "bin": "60-70 %",
+        "n": 1030,
+        "predicted": 0.6473,
+        "observed": 0.6476
+      },
+      {
+        "bin": "70-80 %",
+        "n": 502,
+        "predicted": 0.7447,
+        "observed": 0.7629
+      },
+      {
+        "bin": "80-90 %",
+        "n": 146,
+        "predicted": 0.8367,
+        "observed": 0.8356
+      }
+    ]
+  },
+  "league_matches_with_odds": {
+    "matches": 5256,
+    "log_loss": {
+      "Modèle buts seuls": 0.9876,
+      "Modèle buts + tirs cadrés": 0.9849,
+      "Combiné B + Elo recalibré": 0.9815,
+      "Elo": 0.9862,
+      "Fréquences historiques": 1.0756,
+      "Marché (ouverture)": 0.9657,
+      "Marché (clôture)": 0.9637
+    },
+    "favourite_hit_rate": {
+      "model_C": 0.5249,
+      "market_close": 0.5468
+    }
+  },
+  "by_competition": [
+    {
+      "competition": "Ligue des champions",
+      "matches": 503,
+      "favourite_hit_rate": 0.5845,
+      "log_loss": 0.9237
+    },
+    {
+      "competition": "Liga",
+      "matches": 1140,
+      "favourite_hit_rate": 0.5298,
+      "log_loss": 0.9693,
+      "market_close_log_loss": 0.9541
+    },
+    {
+      "competition": "Premier League",
+      "matches": 1140,
+      "favourite_hit_rate": 0.5228,
+      "log_loss": 0.9765,
+      "market_close_log_loss": 0.9599
+    },
+    {
+      "competition": "Bundesliga",
+      "matches": 918,
+      "favourite_hit_rate": 0.5229,
+      "log_loss": 0.9831,
+      "market_close_log_loss": 0.9609
+    },
+    {
+      "competition": "Serie A",
+      "matches": 1140,
+      "favourite_hit_rate": 0.5298,
+      "log_loss": 0.9842,
+      "market_close_log_loss": 0.9643
+    },
+    {
+      "competition": "Ligue Europa",
+      "matches": 330,
+      "favourite_hit_rate": 0.5455,
+      "log_loss": 0.9904
+    },
+    {
+      "competition": "Ligue 1",
+      "matches": 918,
+      "favourite_hit_rate": 0.5174,
+      "log_loss": 0.9977,
+      "market_close_log_loss": 0.9822
+    }
+  ],
+  "value_bets_test": {
+    "result": "négatif : CLV moyen -4,2 % ; module désactivé",
+    "clv_by_threshold": [
+      {
+        "edge_threshold": 0.0,
+        "selections": 5365,
+        "mean_clv": -0.0417,
+        "simulated_roi": -0.1254
+      },
+      {
+        "edge_threshold": 0.02,
+        "selections": 4586,
+        "mean_clv": -0.0427,
+        "simulated_roi": -0.1311
+      },
+      {
+        "edge_threshold": 0.04,
+        "selections": 3870,
+        "mean_clv": -0.0428,
+        "simulated_roi": -0.1315
+      },
+      {
+        "edge_threshold": 0.06,
+        "selections": 3289,
+        "mean_clv": -0.0436,
+        "simulated_roi": -0.1418
+      }
+    ]
+  },
+  "notes": [
+    "Les coupes d'Europe n'ont pas de cotes dans la source : pas de comparaison au marché pour elles.",
+    "Pinnacle absent de la source à partir de janvier 2026 : moyenne du marché utilisée (16 % des matchs).",
+    "Absences : gain non significatif (0,9786 -> 0,9782 sur 2024-25) ; combiné aux cotes d'ouverture, le modèle reçoit un poids de 0 %."
+  ]
+}

@@ -10,14 +10,14 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from statpulse_api import backtest, gating, queries, schemas
+from statpulse_api import gating, queries, schemas
 from statpulse_api.auth import Viewer, viewer_dep
 from statpulse_api.runtime import (
     app_time,
@@ -29,8 +29,8 @@ from statpulse_api.runtime import (
     runtime,
     session_dep,
 )
+from statpulse_core import reference
 from statpulse_engine import settlement
-from statpulse_engine.service import PROTOTYPE_METRICS
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(rate_limit)])
 Session = Annotated[AsyncSession, Depends(session_dep)]
@@ -254,6 +254,41 @@ async def get_track_record(request: Request, response: Response, session: Sessio
     return await serve(request, response, session, produce, ttl=300)
 
 
+LINEUPS_FLAG = "official_lineups_available"
+
+
+@router.get(
+    "/config",
+    response_model=schemas.Envelope[schemas.AppConfig],
+    operation_id="getAppConfig",
+    tags=["configuration"],
+)
+async def get_app_config(
+    request: Request,
+    response: Response,
+    session: Session,
+    platform: Annotated[Literal["ios", "android", "web"] | None, Query()] = None,
+    country: Annotated[str | None, Query(pattern="^[A-Z]{2}$")] = None,
+) -> Response:
+    """Drapeaux d'affichage. Les compositions officielles ne sont jamais annoncées en démo."""
+    mode = runtime(request).mode
+
+    async def produce(now: datetime) -> dict[str, Any]:
+        lineups = mode == "normal" and await queries.flag_enabled(
+            session, LINEUPS_FLAG, country=country, platform=platform
+        )
+        return {"data": schemas.AppConfig(official_lineups=lineups)}
+
+    return await serve(
+        request,
+        response,
+        session,
+        produce,
+        params={"platform": platform, "country": country},
+        ttl=300,
+    )
+
+
 @router.get(
     "/track-record/backtest",
     response_model=schemas.Envelope[schemas.Backtest],
@@ -261,26 +296,22 @@ async def get_track_record(request: Request, response: Response, session: Sessio
     tags=["track record"],
 )
 async def get_backtest(request: Request, response: Response, session: Session) -> Response:
-    """Chiffres du backtest du prototype, distincts du track record réel."""
+    """Backtest du prototype (`data/reference/backtest_reference.json`), distinct du track
+    record réel : résultats sur des saisons passées, pas des pronostics publiés à l'avance."""
 
     async def produce(now: datetime) -> dict[str, Any]:
-        metrics: dict[str, Any] = PROTOTYPE_METRICS
-        return {
-            "data": schemas.Backtest(
-                **metrics,
-                **backtest.figures(),
-                note_fr=(
-                    "Backtest sur des saisons passées, pas des pronostics publiés à l'avance. "
-                    "Le marché à la clôture reste plus précis que le modèle."
-                ),
-                note_en=(
-                    "Backtest on past seasons, not predictions published in advance. "
-                    "Closing market odds remain more accurate than the model."
-                ),
-            ),
-        }
+        # tel quel : validé contre le schéma, puis renvoyé avec les clés exactes du fichier
+        checked = schemas.Backtest.model_validate(reference.backtest_reference())
+        return {"data": checked.model_dump(mode="json", by_alias=True, exclude_unset=True)}
 
-    return await serve(request, response, session, produce, ttl=LONG_TTL)
+    return await serve(
+        request,
+        response,
+        session,
+        produce,
+        params={"ref": reference.reference_version()},
+        ttl=LONG_TTL,
+    )
 
 
 @router.get(

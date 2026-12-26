@@ -76,12 +76,13 @@ def test_cli_and_task_share_the_publication_lock() -> None:
 def test_season_and_deploy_rule() -> None:
     assert scheduled.api_sports_season(date(2025, 1, 15)) == 2024
     assert scheduled.api_sports_season(date(2025, 8, 1)) == 2025
-    ref = scheduled.BacktestMetrics(log_loss=0.9815, calibration_gap_points=0.5, matches=5256)
-    better = scheduled.BacktestMetrics(0.9800, 0.4, 5300)
+    # valeurs fictives : seule la règle est testée (les vrais chiffres sont dans data/reference)
+    ref = scheduled.BacktestMetrics(log_loss=1.0, calibration_gap_points=1.0, matches=1000)
+    better = scheduled.BacktestMetrics(0.99, 0.9, 1100)
     assert scheduled.may_deploy(ref, better)
-    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.9790, 0.6, 5300))
-    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.9830, 0.4, 5300))
-    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.9700, 0.3, 100))
+    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.98, 1.1, 1100))
+    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(1.01, 0.9, 1100))
+    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.90, 0.5, 100))
 
 
 async def _count(engine: AsyncEngine, model: Any) -> int:

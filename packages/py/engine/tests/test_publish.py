@@ -10,6 +10,7 @@ from engine_support import Synthetic
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from statpulse_core import reference
 from statpulse_core.models import (
     FeatureSnapshot,
     Fixture,
@@ -53,7 +54,7 @@ async def test_publish_writes_model_snapshot_prediction_and_ledger(
         mv = (await session.execute(select(ModelVersion))).scalar_one()
         assert mv.model_version == "C-1" and mv.code_hash == engine_code_hash()
         assert mv.config_hash == computed.config.config_hash()
-        assert mv.backtest_metrics is not None and mv.backtest_metrics["matches"] == 5256
+        assert mv.backtest_metrics is not None and mv.backtest_metrics == reference.model_metrics()
 
         prediction = (await session.execute(select(Prediction))).scalar_one()
         assert prediction.output_hash == canonical_hash(prediction.output) == computed.output_hash

@@ -6,11 +6,13 @@ démarrage le 08/11/2024 à 08:00, avance de 2 jours (pronostics J-1, H-45, règ
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -35,6 +37,8 @@ from statpulse_core.db import normalize_async_url
 from statpulse_core.models import Entitlement, Fixture, LedgerEntry, Prediction, User
 from statpulse_core.settings import Settings
 from statpulse_engine import demo_ops
+
+REFERENCE_FILE = Path(__file__).parents[3] / "data" / "reference" / "backtest_reference.json"
 
 START = datetime(2024, 11, 8, 8, 0, tzinfo=UTC)
 
@@ -229,17 +233,9 @@ async def test_demo_api_shows_only_what_was_known(
     assert all(d["sealed"] and date.fromisoformat(d["day"]) < now.date() for d in listed["days"])
     assert next(d for d in listed["days"] if d["day"] == "2024-11-08") == day
     assert (await client.get("/v1/ledger/days", params={"limit": 0})).status_code == 422
+    # le backtest est le fichier de référence, tel quel (relu ici sans passer par le code)
     backtest = (await client.get("/v1/track-record/backtest")).json()["data"]
-    assert backtest["kind"] == "backtest" and backtest["matches"] == 5256
-    assert backtest["all_matches"] == 6089 and backtest["favourite_win_rate"] == 0.531
-    assert backtest["high_confidence"] == {
-        "threshold": 0.6,
-        "matches": 1689,
-        "favourite_win_rate": 0.7,
-    }
-    assert len(backtest["calibration"]) == 9 and len(backtest["by_competition"]) == 7
-    market = backtest["market"]
-    assert market["market_favourite_win_rate"] > market["model_favourite_win_rate"]
+    assert backtest == json.loads(REFERENCE_FILE.read_text(encoding="utf-8"))
 
 
 async def _vip_headers(engine: AsyncEngine, vip: bool = True) -> dict[str, str]:
@@ -401,3 +397,31 @@ async def test_normal_mode_never_reads_the_demo_chain(
     assert health["mode"] == "normal" and health["database"] == "ok"
     tz = await client.get("/v1/fixtures", params={"date": "2024-11-09", "tz": "Mars/Olympus"})
     assert tz.status_code == 422
+
+
+async def test_app_config_announces_lineups_only_when_flagged_and_live(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    from statpulse_core.models import FeatureFlag
+
+    engine, demo_engine = played
+    live = await client_for(engine=engine, mode="normal", settings=_settings(), store=MemoryStore())
+    demo_client = await client_for(
+        engine=demo_engine, mode="demo", settings=_settings(), store=MemoryStore()
+    )
+    key = "official_lineups_available"
+    assert (await live.get("/v1/config")).json()["data"] == {"official_lineups": False}
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(FeatureFlag).where(FeatureFlag.key == key).values(enabled=True)
+        )
+        # la ligne la plus précise l'emporte : coupé pour la Belgique sur iOS
+        session.add(FeatureFlag(key=key, country="BE", platform="ios", enabled=False))
+    assert (await live.get("/v1/config", params={"platform": "android"})).json()["data"][
+        "official_lineups"
+    ]
+    be_ios = await live.get("/v1/config", params={"platform": "ios", "country": "BE"})
+    assert be_ios.json()["data"] == {"official_lineups": False}
+    # en démo, jamais annoncé (données rejouées, compositions non récupérées à temps)
+    assert (await demo_client.get("/v1/config")).json()["data"] == {"official_lineups": False}
+    assert (await live.get("/v1/config", params={"country": "fr"})).status_code == 422

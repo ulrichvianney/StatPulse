@@ -26,6 +26,7 @@ from statpulse_core.clock import Mode
 from statpulse_core.models import (
     Absence,
     Competition,
+    FeatureFlag,
     Fixture,
     FixtureResult,
     LedgerDailyHash,
@@ -36,6 +37,7 @@ from statpulse_core.models import (
     Prediction,
     Team,
 )
+from statpulse_core.models.base import ANY
 from statpulse_engine.settlement import FINISHED, SETTLE_DELAY
 
 DISCOVERY_PER_DAY = 2
@@ -470,3 +472,25 @@ async def ledger_days(
         )
     ).scalars()
     return [await ledger_day(session, day, now, mode) for day in list(days)]
+
+
+async def flag_enabled(
+    session: AsyncSession, key: str, *, country: str | None, platform: str | None
+) -> bool:
+    """Valeur d'un drapeau pour un pays et une plateforme : la ligne la plus précise l'emporte
+    (pays et plateforme, puis pays, puis plateforme, puis `*`) ; absent = désactivé."""
+    rows = (
+        await session.execute(
+            select(FeatureFlag).where(
+                FeatureFlag.key == key,
+                FeatureFlag.country.in_({ANY, country or ANY}),
+                FeatureFlag.platform.in_({ANY, platform or ANY}),
+            )
+        )
+    ).scalars()
+    best = max(
+        rows,
+        key=lambda f: (f.country != ANY) * 2 + (f.platform != ANY),
+        default=None,
+    )
+    return bool(best and best.enabled)

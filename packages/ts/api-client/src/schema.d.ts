@@ -124,6 +124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get App Config
+         * @description Drapeaux d'affichage. Les compositions officielles ne sont jamais annoncées en démo.
+         */
+        get: operations["getAppConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/track-record/backtest": {
         parameters: {
             query?: never;
@@ -133,7 +153,8 @@ export interface paths {
         };
         /**
          * Get Backtest
-         * @description Chiffres du backtest du prototype, distincts du track record réel.
+         * @description Backtest du prototype (`data/reference/backtest_reference.json`), distinct du track
+         *     record réel : résultats sur des saisons passées, pas des pronostics publiés à l'avance.
          */
         get: operations["getBacktest"];
         put?: never;
@@ -463,91 +484,166 @@ export interface components {
              */
             availability: "observed" | "estimated";
         };
-        /** Backtest */
+        /**
+         * AppConfig
+         * @description Réglages d'affichage pilotés par le serveur (drapeaux), pour un pays et une plateforme.
+         */
+        AppConfig: {
+            /**
+             * Official Lineups
+             * @description Vrai seulement en mode normal quand le plan fournisseur donne les compositions officielles : l'app peut alors l'annoncer dans son en-tête.
+             */
+            official_lineups: boolean;
+        };
+        /**
+         * Backtest
+         * @description Backtest du prototype, servi tel quel depuis le fichier de référence.
+         */
         Backtest: {
+            /** Label */
+            label: string;
             /**
-             * Kind
-             * @default backtest
-             * @constant
+             * Generated At
+             * Format: date
              */
-            kind: "backtest";
-            /** Source */
-            source: string;
-            /** Period */
-            period: string;
-            /**
-             * Matches
-             * @description Matchs de championnat de la log loss.
-             */
-            matches: number;
-            /** Log Loss 1X2 */
-            log_loss_1x2: {
-                [key: string]: number;
-            };
-            /** Calibration Gap Points */
-            calibration_gap_points: number;
-            /**
-             * All Matches
-             * @description Matchs des 7 compétitions, coupes comprises.
-             */
-            all_matches: number;
-            /** Favourite Win Rate */
-            favourite_win_rate: number;
-            high_confidence: components["schemas"]["BacktestHighConfidence"];
-            /** Calibration */
-            calibration: components["schemas"]["BacktestCalibrationBin"][];
+            generated_at: string;
+            period: components["schemas"]["BacktestPeriod"];
+            /** Method */
+            method: string;
+            model: components["schemas"]["BacktestModel"];
+            all_matches: components["schemas"]["BacktestAllMatches"];
+            league_matches_with_odds: components["schemas"]["BacktestLeagueWithOdds"];
             /** By Competition */
             by_competition: components["schemas"]["BacktestCompetition"][];
-            market: components["schemas"]["BacktestMarket"];
-            /** Note Fr */
-            note_fr: string;
-            /** Note En */
-            note_en: string;
+            value_bets_test: components["schemas"]["BacktestValueBets"];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * BacktestAllMatches
+         * @description 7 compétitions, coupes d'Europe comprises : pas de comparaison au marché.
+         */
+        BacktestAllMatches: {
+            /** Matches */
+            matches: number;
+            /** Competitions */
+            competitions: number;
+            /** Favourite Hit Rate */
+            favourite_hit_rate: number;
+            /** Log Loss */
+            log_loss: number;
+            confidence_60_plus: components["schemas"]["BacktestConfidence"];
+            /** Calibration Mean Abs Error Points */
+            calibration_mean_abs_error_points: number;
+            /** Calibration Bins */
+            calibration_bins: components["schemas"]["BacktestCalibrationBin"][];
         };
         /** BacktestCalibrationBin */
         BacktestCalibrationBin: {
-            /** Range */
-            range: [
-                number,
-                number
-            ];
-            /** Mean Predicted */
-            mean_predicted: number;
-            /** Observed Rate */
-            observed_rate: number;
+            /**
+             * Bin
+             * @description Tranche de probabilité annoncée, ex. « 20-30 % ».
+             */
+            bin: string;
+            /** N */
+            n: number;
+            /** Predicted */
+            predicted: number;
+            /** Observed */
+            observed: number;
+        };
+        /** BacktestClv */
+        BacktestClv: {
+            /** Edge Threshold */
+            edge_threshold: number;
+            /** Selections */
+            selections: number;
+            /** Mean Clv */
+            mean_clv: number;
+            /** Simulated Roi */
+            simulated_roi: number;
         };
         /** BacktestCompetition */
         BacktestCompetition: {
-            /** Api Sports Id */
-            api_sports_id: number;
-            /** Name Fr */
-            name_fr: string;
-            /** Name En */
-            name_en: string;
-            /** Favourite Win Rate */
-            favourite_win_rate: number;
-        };
-        /** BacktestHighConfidence */
-        BacktestHighConfidence: {
             /**
-             * Threshold
-             * @description Probabilité du favori à partir de laquelle on compte.
+             * Competition
+             * @description Nom français de la compétition.
              */
-            threshold: number;
+            competition: string;
             /** Matches */
             matches: number;
-            /** Favourite Win Rate */
-            favourite_win_rate: number;
+            /** Favourite Hit Rate */
+            favourite_hit_rate: number;
+            /** Log Loss */
+            log_loss: number;
+            /**
+             * Market Close Log Loss
+             * @description Absent pour les coupes d'Europe (pas de cotes dans la source).
+             */
+            market_close_log_loss?: number | null;
+        };
+        /** BacktestConfidence */
+        BacktestConfidence: {
+            /** Matches */
+            matches: number;
+            /** Hit Rate */
+            hit_rate: number;
+        };
+        /** BacktestFavouriteVsMarket */
+        BacktestFavouriteVsMarket: {
+            /** Model C */
+            model_C: number;
+            /** Market Close */
+            market_close: number;
         };
         /**
-         * BacktestMarket
-         * @description Mêmes matchs (cote de clôture connue) : le marché reste plus précis que le modèle.
+         * BacktestLeagueWithOdds
+         * @description Matchs de championnat avec cote : comparaison au marché (le marché reste plus précis).
          */
-        BacktestMarket: {
-            /** Market Favourite Win Rate */
-            market_favourite_win_rate: number;
-            /** Model Favourite Win Rate */
-            model_favourite_win_rate: number;
+        BacktestLeagueWithOdds: {
+            /** Matches */
+            matches: number;
+            /**
+             * Log Loss
+             * @description Log loss 1N2 par modèle, libellés en français ; contient toujours « Combiné B + Elo recalibré » et « Marché (clôture) ».
+             */
+            log_loss: {
+                [key: string]: number;
+            };
+            favourite_hit_rate: components["schemas"]["BacktestFavouriteVsMarket"];
+        };
+        /** BacktestModel */
+        BacktestModel: {
+            /** Id */
+            id: string;
+            /** Description */
+            description: string;
+            /** Params */
+            params: {
+                [key: string]: number;
+            };
+        };
+        /** BacktestPeriod */
+        BacktestPeriod: {
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+            /** Seasons */
+            seasons: string[];
+        };
+        /** BacktestValueBets */
+        BacktestValueBets: {
+            /** Result */
+            result: string;
+            /** Clv By Threshold */
+            clv_by_threshold: components["schemas"]["BacktestClv"][];
         };
         /** CalibrationBucket */
         CalibrationBucket: {
@@ -650,6 +746,11 @@ export interface components {
             expires_at: string | null;
             /** Active */
             active: boolean;
+        };
+        /** Envelope[AppConfig] */
+        Envelope_AppConfig_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["AppConfig"];
         };
         /** Envelope[Backtest] */
         Envelope_Backtest_: {
@@ -1388,6 +1489,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_TrackRecord_"];
+                };
+            };
+        };
+    };
+    getAppConfig: {
+        parameters: {
+            query?: {
+                platform?: ("ios" | "android" | "web") | null;
+                country?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AppConfig_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

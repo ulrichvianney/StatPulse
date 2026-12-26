@@ -272,13 +272,85 @@
         }
       }
     },
+    "/v1/config": {
+      "get": {
+        "tags": [
+          "configuration"
+        ],
+        "summary": "Get App Config",
+        "description": "Drapeaux d'affichage. Les compositions officielles ne sont jamais annoncées en démo.",
+        "operationId": "getAppConfig",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ios",
+                    "android",
+                    "web"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Country"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AppConfig_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/track-record/backtest": {
       "get": {
         "tags": [
           "track record"
         ],
         "summary": "Get Backtest",
-        "description": "Chiffres du backtest du prototype, distincts du track record réel.",
+        "description": "Backtest du prototype (`data/reference/backtest_reference.json`), distinct du track\nrecord réel : résultats sur des saisons passées, pas des pronostics publiés à l'avance.",
         "operationId": "getBacktest",
         "responses": {
           "200": {
@@ -1020,56 +1092,47 @@
         ],
         "title": "AbsenceItem"
       },
+      "AppConfig": {
+        "properties": {
+          "official_lineups": {
+            "type": "boolean",
+            "title": "Official Lineups",
+            "description": "Vrai seulement en mode normal quand le plan fournisseur donne les compositions officielles : l'app peut alors l'annoncer dans son en-tête."
+          }
+        },
+        "type": "object",
+        "required": [
+          "official_lineups"
+        ],
+        "title": "AppConfig",
+        "description": "Réglages d'affichage pilotés par le serveur (drapeaux), pour un pays et une plateforme."
+      },
       "Backtest": {
         "properties": {
-          "kind": {
+          "label": {
             "type": "string",
-            "const": "backtest",
-            "title": "Kind",
-            "default": "backtest"
+            "title": "Label"
           },
-          "source": {
+          "generated_at": {
             "type": "string",
-            "title": "Source"
+            "format": "date",
+            "title": "Generated At"
           },
           "period": {
+            "$ref": "#/components/schemas/BacktestPeriod"
+          },
+          "method": {
             "type": "string",
-            "title": "Period"
+            "title": "Method"
           },
-          "matches": {
-            "type": "integer",
-            "title": "Matches",
-            "description": "Matchs de championnat de la log loss."
-          },
-          "log_loss_1x2": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object",
-            "title": "Log Loss 1X2"
-          },
-          "calibration_gap_points": {
-            "type": "number",
-            "title": "Calibration Gap Points"
+          "model": {
+            "$ref": "#/components/schemas/BacktestModel"
           },
           "all_matches": {
-            "type": "integer",
-            "title": "All Matches",
-            "description": "Matchs des 7 compétitions, coupes comprises."
+            "$ref": "#/components/schemas/BacktestAllMatches"
           },
-          "favourite_win_rate": {
-            "type": "number",
-            "title": "Favourite Win Rate"
-          },
-          "high_confidence": {
-            "$ref": "#/components/schemas/BacktestHighConfidence"
-          },
-          "calibration": {
-            "items": {
-              "$ref": "#/components/schemas/BacktestCalibrationBin"
-            },
-            "type": "array",
-            "title": "Calibration"
+          "league_matches_with_odds": {
+            "$ref": "#/components/schemas/BacktestLeagueWithOdds"
           },
           "by_competition": {
             "items": {
@@ -1078,139 +1141,325 @@
             "type": "array",
             "title": "By Competition"
           },
-          "market": {
-            "$ref": "#/components/schemas/BacktestMarket"
+          "value_bets_test": {
+            "$ref": "#/components/schemas/BacktestValueBets"
           },
-          "note_fr": {
-            "type": "string",
-            "title": "Note Fr"
-          },
-          "note_en": {
-            "type": "string",
-            "title": "Note En"
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "source",
+          "label",
+          "generated_at",
           "period",
-          "matches",
-          "log_loss_1x2",
-          "calibration_gap_points",
+          "method",
+          "model",
           "all_matches",
-          "favourite_win_rate",
-          "high_confidence",
-          "calibration",
+          "league_matches_with_odds",
           "by_competition",
-          "market",
-          "note_fr",
-          "note_en"
+          "value_bets_test",
+          "notes"
         ],
-        "title": "Backtest"
+        "title": "Backtest",
+        "description": "Backtest du prototype, servi tel quel depuis le fichier de référence."
+      },
+      "BacktestAllMatches": {
+        "properties": {
+          "matches": {
+            "type": "integer",
+            "title": "Matches"
+          },
+          "competitions": {
+            "type": "integer",
+            "title": "Competitions"
+          },
+          "favourite_hit_rate": {
+            "type": "number",
+            "title": "Favourite Hit Rate"
+          },
+          "log_loss": {
+            "type": "number",
+            "title": "Log Loss"
+          },
+          "confidence_60_plus": {
+            "$ref": "#/components/schemas/BacktestConfidence"
+          },
+          "calibration_mean_abs_error_points": {
+            "type": "number",
+            "title": "Calibration Mean Abs Error Points"
+          },
+          "calibration_bins": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestCalibrationBin"
+            },
+            "type": "array",
+            "title": "Calibration Bins"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "matches",
+          "competitions",
+          "favourite_hit_rate",
+          "log_loss",
+          "confidence_60_plus",
+          "calibration_mean_abs_error_points",
+          "calibration_bins"
+        ],
+        "title": "BacktestAllMatches",
+        "description": "7 compétitions, coupes d'Europe comprises : pas de comparaison au marché."
       },
       "BacktestCalibrationBin": {
         "properties": {
-          "range": {
-            "prefixItems": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "type": "array",
-            "maxItems": 2,
-            "minItems": 2,
-            "title": "Range"
+          "bin": {
+            "type": "string",
+            "title": "Bin",
+            "description": "Tranche de probabilité annoncée, ex. « 20-30 % »."
           },
-          "mean_predicted": {
-            "type": "number",
-            "title": "Mean Predicted"
+          "n": {
+            "type": "integer",
+            "title": "N"
           },
-          "observed_rate": {
+          "predicted": {
             "type": "number",
-            "title": "Observed Rate"
+            "title": "Predicted"
+          },
+          "observed": {
+            "type": "number",
+            "title": "Observed"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "range",
-          "mean_predicted",
-          "observed_rate"
+          "bin",
+          "n",
+          "predicted",
+          "observed"
         ],
         "title": "BacktestCalibrationBin"
       },
-      "BacktestCompetition": {
+      "BacktestClv": {
         "properties": {
-          "api_sports_id": {
-            "type": "integer",
-            "title": "Api Sports Id"
-          },
-          "name_fr": {
-            "type": "string",
-            "title": "Name Fr"
-          },
-          "name_en": {
-            "type": "string",
-            "title": "Name En"
-          },
-          "favourite_win_rate": {
+          "edge_threshold": {
             "type": "number",
-            "title": "Favourite Win Rate"
+            "title": "Edge Threshold"
+          },
+          "selections": {
+            "type": "integer",
+            "title": "Selections"
+          },
+          "mean_clv": {
+            "type": "number",
+            "title": "Mean Clv"
+          },
+          "simulated_roi": {
+            "type": "number",
+            "title": "Simulated Roi"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "api_sports_id",
-          "name_fr",
-          "name_en",
-          "favourite_win_rate"
+          "edge_threshold",
+          "selections",
+          "mean_clv",
+          "simulated_roi"
         ],
-        "title": "BacktestCompetition"
+        "title": "BacktestClv"
       },
-      "BacktestHighConfidence": {
+      "BacktestCompetition": {
         "properties": {
-          "threshold": {
-            "type": "number",
-            "title": "Threshold",
-            "description": "Probabilité du favori à partir de laquelle on compte."
+          "competition": {
+            "type": "string",
+            "title": "Competition",
+            "description": "Nom français de la compétition."
           },
           "matches": {
             "type": "integer",
             "title": "Matches"
           },
-          "favourite_win_rate": {
+          "favourite_hit_rate": {
             "type": "number",
-            "title": "Favourite Win Rate"
-          }
-        },
-        "type": "object",
-        "required": [
-          "threshold",
-          "matches",
-          "favourite_win_rate"
-        ],
-        "title": "BacktestHighConfidence"
-      },
-      "BacktestMarket": {
-        "properties": {
-          "market_favourite_win_rate": {
-            "type": "number",
-            "title": "Market Favourite Win Rate"
+            "title": "Favourite Hit Rate"
           },
-          "model_favourite_win_rate": {
+          "log_loss": {
             "type": "number",
-            "title": "Model Favourite Win Rate"
+            "title": "Log Loss"
+          },
+          "market_close_log_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Close Log Loss",
+            "description": "Absent pour les coupes d'Europe (pas de cotes dans la source)."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "market_favourite_win_rate",
-          "model_favourite_win_rate"
+          "competition",
+          "matches",
+          "favourite_hit_rate",
+          "log_loss"
         ],
-        "title": "BacktestMarket",
-        "description": "Mêmes matchs (cote de clôture connue) : le marché reste plus précis que le modèle."
+        "title": "BacktestCompetition"
+      },
+      "BacktestConfidence": {
+        "properties": {
+          "matches": {
+            "type": "integer",
+            "title": "Matches"
+          },
+          "hit_rate": {
+            "type": "number",
+            "title": "Hit Rate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "matches",
+          "hit_rate"
+        ],
+        "title": "BacktestConfidence"
+      },
+      "BacktestFavouriteVsMarket": {
+        "properties": {
+          "model_C": {
+            "type": "number",
+            "title": "Model C"
+          },
+          "market_close": {
+            "type": "number",
+            "title": "Market Close"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_C",
+          "market_close"
+        ],
+        "title": "BacktestFavouriteVsMarket"
+      },
+      "BacktestLeagueWithOdds": {
+        "properties": {
+          "matches": {
+            "type": "integer",
+            "title": "Matches"
+          },
+          "log_loss": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Log Loss",
+            "description": "Log loss 1N2 par modèle, libellés en français ; contient toujours « Combiné B + Elo recalibré » et « Marché (clôture) »."
+          },
+          "favourite_hit_rate": {
+            "$ref": "#/components/schemas/BacktestFavouriteVsMarket"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "matches",
+          "log_loss",
+          "favourite_hit_rate"
+        ],
+        "title": "BacktestLeagueWithOdds",
+        "description": "Matchs de championnat avec cote : comparaison au marché (le marché reste plus précis)."
+      },
+      "BacktestModel": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "params"
+        ],
+        "title": "BacktestModel"
+      },
+      "BacktestPeriod": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To"
+          },
+          "seasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seasons"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "seasons"
+        ],
+        "title": "BacktestPeriod"
+      },
+      "BacktestValueBets": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "clv_by_threshold": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestClv"
+            },
+            "type": "array",
+            "title": "Clv By Threshold"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "result",
+          "clv_by_threshold"
+        ],
+        "title": "BacktestValueBets"
       },
       "CalibrationBucket": {
         "properties": {
@@ -1484,6 +1733,22 @@
           "active"
         ],
         "title": "EntitlementOut"
+      },
+      "Envelope_AppConfig_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AppConfig"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[AppConfig]"
       },
       "Envelope_Backtest_": {
         "properties": {
