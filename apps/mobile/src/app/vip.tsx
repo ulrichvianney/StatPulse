@@ -3,7 +3,7 @@
 // Sans clé RevenueCat (développement), l'écran l'indique et ne propose aucun achat.
 import { Link, router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { CheckIcon, CloseIcon, StarIcon } from "@/components/icons";
 import { Screen } from "@/components/screen";
@@ -164,8 +164,9 @@ export default function VipScreen() {
             disabled={busy || !plan}
             accessibilityRole="button"
             accessibilityState={{ busy }}
-            className={`min-h-13 items-center justify-center rounded-pill bg-primary ${busy ? "opacity-60" : "active:opacity-80"}`}
+            className={`min-h-13 flex-row items-center justify-center gap-2 rounded-pill bg-primary ${busy ? "opacity-80" : "active:opacity-80"}`}
           >
+            {busy ? <ActivityIndicator size="small" color={colors.onPrimary} /> : null}
             <Text className="font-body-bold text-base text-on-primary">
               {fill(t.vip.continue, { plan: t.vip.plans[selected].name })}
             </Text>
@@ -180,7 +181,14 @@ export default function VipScreen() {
       ) : null}
       <View className="flex-row flex-wrap justify-center gap-x-6">
         {configured && status === "signed" && !me?.vip && load.state === "ready" ? (
-          <Pressable onPress={restoreAll} disabled={busy} accessibilityRole="button" className="min-h-11 justify-center">
+          <Pressable
+            onPress={restoreAll}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityState={{ busy }}
+            className="min-h-11 flex-row items-center justify-center gap-2"
+          >
+            {busy ? <ActivityIndicator size="small" color={colors.soft} /> : null}
             <Text className="font-body-semibold text-md text-soft">{t.vip.restore}</Text>
           </Pressable>
         ) : null}
