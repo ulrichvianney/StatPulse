@@ -13,10 +13,11 @@ name: Sans compte
     timeout: 30000
 - assertVisible:
     id: matches-day
-# premier match du jour : découverte (premiers coups d'envoi), fiche complète
+# match découverte (badge « Analyse gratuite ») : fiche complète
 - tapOn:
     id: "match-.*"
-    index: 0
+    containsDescendants:
+      - id: access-discovery
 - extendedWaitUntil:
     visible:
       id: most-likely-score
@@ -26,15 +27,15 @@ name: Sans compte
 - assertNotVisible:
     id: locked-card
 - back
-# troisième match : réservé aux abonnés, contenu verrouillé
+# match réservé aux abonnés (badge VIP) : contenu verrouillé
 - scrollUntilVisible:
     element:
-      id: "match-.*"
-      index: 2
+      id: access-vip
     direction: DOWN
 - tapOn:
     id: "match-.*"
-    index: 2
+    containsDescendants:
+      - id: access-vip
 - extendedWaitUntil:
     visible:
       id: locked-card
@@ -54,6 +55,11 @@ name: Sans compte
     id: track-backtest
 - tapOn:
     id: tab-matches
+# l'en-tête défile avec la liste : on remonte jusqu'au bouton VIP
+- scrollUntilVisible:
+    element:
+      id: vip-cta
+    direction: UP
 - tapOn:
     id: vip-cta
 - assertVisible:

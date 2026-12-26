@@ -1,4 +1,4 @@
-# Inscription par e-mail (18+ et pays), déconnexion, reconnexion, puis suppression du compte en
+# Inscription par e-mail (date de naissance d'un majeur, pays choisi : Belgique), déconnexion, reconnexion, puis suppression du compte en
 # deux temps, contre l'API locale. Chaque exécution crée un compte jetable.
 appId: ${APP_ID}
 name: Inscription, connexion, suppression
@@ -22,6 +22,7 @@ name: Inscription, connexion, suppression
     id: birth-date
 - inputText: "15/06/1990"
 - hideKeyboard
+- tapOn: "BE"
 - scrollUntilVisible:
     element:
       id: auth-submit
