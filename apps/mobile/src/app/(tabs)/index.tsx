@@ -21,8 +21,10 @@ export default function MatchesScreen() {
   const t = useMessages();
   const locale = useLocale();
   const appNow = useMetaStore((s) => s.now);
+  const mode = useMetaStore((s) => s.mode);
   const metaReady = useMetaStore((s) => s.hydrated);
-  const today = localIsoDay(appNow ? new Date(appNow) : new Date());
+  // en démo, le jour simulé ; sinon l'horloge de l'appareil (la `meta` gardée peut dater de la veille)
+  const today = localIsoDay(mode === "demo" && appNow ? new Date(appNow) : new Date());
   const [offset, setOffset] = useState(0);
   const day = shiftDay(today, offset);
   const [competition, setCompetition] = useState<number>(ALL);
@@ -30,7 +32,9 @@ export default function MatchesScreen() {
   const query = useFixtures(day, metaReady);
   const fixtures = useMemo(() => query.data?.data ?? [], [query.data]);
   const competitions = useMemo(() => competitionsOf(fixtures), [fixtures]);
-  const shown = competition === ALL ? fixtures : fixtures.filter((f) => f.competition.id === competition);
+  // la compétition choisie peut disparaître (changement de jour, rafraîchissement) : retour à « Tous »
+  const effective = competitions.some((c) => c.id === competition) ? competition : ALL;
+  const shown = effective === ALL ? fixtures : fixtures.filter((f) => f.competition.id === effective);
   const relative = dayOffset(day, today);
   const relativeLabel =
     relative === 0 ? t.matches.today : relative === -1 ? t.matches.yesterday : relative === 1 ? t.matches.tomorrow : null;
@@ -78,7 +82,7 @@ export default function MatchesScreen() {
             { value: ALL, label: t.matches.all },
             ...competitions.map((c) => ({ value: c.id, label: competitionName(c.name, locale) })),
           ]}
-          selected={competition}
+          selected={effective}
           onSelect={setCompetition}
         />
       ) : null}
@@ -91,7 +95,7 @@ export default function MatchesScreen() {
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => query.refetch()} />
       ) : shown.length === 0 ? (
-        <EmptyState message={competition === ALL ? t.matches.empty : t.matches.emptyCompetition} />
+        <EmptyState message={effective === ALL ? t.matches.empty : t.matches.emptyCompetition} />
       ) : (
         shown.map((f) => <MatchCard key={f.id} fixture={f} />)
       )}

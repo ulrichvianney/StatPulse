@@ -86,7 +86,7 @@ export default function MatchScreen() {
 function Header({ fixture, prediction }: { fixture: FixtureDetail; prediction?: Prediction }) {
   const t = useMessages();
   const locale = useLocale();
-  const score = prediction?.most_likely_score;
+  const score = prediction && !prediction.locked ? prediction.most_likely_score : undefined;
   const finished = FINISHED.has(fixture.status) && fixture.score;
   return (
     <View className="gap-4">
@@ -226,7 +226,7 @@ function Probabilities({ fixture, prediction }: { fixture: FixtureDetail; predic
   const markets = [
     { label: t.match.over25, value: prediction.over_25 },
     { label: t.match.btts, value: prediction.btts },
-    { label: t.match.doubleChance, value: prediction.double_chance?.home_or_draw },
+    { label: fill(t.match.doubleChance, { home: fixture.home.name }), value: prediction.double_chance?.home_or_draw },
   ].filter((m): m is { label: string; value: number } => typeof m.value === "number");
   const xg = prediction.expected_goals;
   return (
@@ -270,7 +270,7 @@ function Tile({ label, value }: { label: string; value: string }) {
 
 function PointsPill({ points }: { points: number }) {
   const locale = useLocale();
-  const positive = points >= 0;
+  const positive = Math.round(points * 10) / 10 >= 0;
   return (
     <Text
       className={`min-w-12 rounded-sm px-2 py-1 text-center font-display-semibold text-md ${
@@ -341,7 +341,7 @@ function Absences({ fixture, prediction }: { fixture: FixtureDetail; prediction:
                   </Text>
                 </View>
                 {impact !== undefined ? (
-                  <Text className={`font-display-semibold text-md ${impact >= 0 ? "text-positive" : "text-negative"}`}>
+                  <Text className="font-display-semibold text-md text-soft">
                     {fill(t.match.points, { v: signedPoints(impact, locale) })}
                   </Text>
                 ) : null}
@@ -350,7 +350,9 @@ function Absences({ fixture, prediction }: { fixture: FixtureDetail; prediction:
           })}
         </Card>
       ))}
-      {prediction ? <Text className="font-body text-xs text-faint">{t.match.absencesFootnote}</Text> : null}
+      {prediction ? (
+        <Text className="font-body text-xs text-faint">{fill(t.match.absencesFootnote, { home: fixture.home.name })}</Text>
+      ) : null}
     </View>
   );
 }
