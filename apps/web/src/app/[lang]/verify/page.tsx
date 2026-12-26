@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { Card, Loading, Notice, PageTitle, Unavailable } from "@/components/ui";
 import { getLedgerDays } from "@/lib/api";
 import { integer } from "@/lib/format";
-import { hasLocale, messages, type Locale } from "@/lib/messages";
+import { fill, hasLocale, messages, type Locale } from "@/lib/messages";
 import { alternates, publicApiBase } from "@/lib/site";
 
 const SCRIPT = "/downloads/verify_ledger.py";
@@ -61,13 +61,14 @@ export default async function VerifyPage({ params }: PageProps<"/[lang]/verify">
 async function Commands({ locale }: { locale: Locale }) {
   await connection();
   const api = publicApiBase();
-  const [day, file] = locale === "en" ? ["YYYY-MM-DD", "<public repository file>"] : ["AAAA-MM-JJ", "<fichier du dépôt public>"];
+  const [day, file] = locale === "en" ? ["YYYY-MM-DD", "<'Published file' link>"] : ["AAAA-MM-JJ", "<lien « Fichier publié »>"];
   return (
     <pre className="overflow-x-auto rounded-sm border border-border bg-background p-3 font-mono text-sm text-soft">
       {[
         `python verify_ledger.py --api ${api}`,
         `python verify_ledger.py --api ${api} --days 30`,
         `python verify_ledger.py --api ${api} --day ${day} --published ${file}`,
+        `python verify_ledger.py --file ${locale === "en" ? "saved-day.json" : "jour-enregistre.json"}`,
       ].join("\n")}
     </pre>
   );
@@ -109,7 +110,7 @@ async function SealedDays({ locale }: { locale: Locale }) {
                   </th>
                   <td className="border-b border-border py-2 pr-3">
                     {integer(d.entries, locale)}{" "}
-                    <a href={`${publicApiBase()}/ledger/days/${d.day}/entries`} className="text-sm text-primary underline-offset-4 hover:underline">
+                    <a href={`${publicApiBase()}/ledger/days/${d.day}/entries`} aria-label={fill(t.entriesLabel, { day: d.day })} className="text-sm text-primary underline-offset-4 hover:underline">
                       {t.entries}
                     </a>
                   </td>

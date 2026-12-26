@@ -485,6 +485,13 @@ async def test_demo_chain_is_verifiable_by_the_public_script(
     today = (START + timedelta(days=2)).date().isoformat()
     assert (await client.get(f"/v1/ledger/days/{today}/entries")).status_code == 404
     assert (await client.get("/v1/ledger/days/2024-11-20/entries")).status_code == 404
+    # page hors du jour : 404 (jamais mise en cache), pas une page vide acceptée
+    beyond = {"after_seq": days[0]["last_seq"]}
+    assert (
+        await client.get(f"/v1/ledger/days/{sealed[0]}/entries", params=beyond)
+    ).status_code == 404
+    # chaque ligne suit son jour : la chaîne démo a son propre genesis, pas celui de la production
+    assert days[0]["genesis_hash"] == script.GENESIS["demo"] != script.GENESIS["production"]
     assert (
         await client.get(f"/v1/ledger/days/{sealed[0]}/entries", params={"limit": 0})
     ).status_code == 422

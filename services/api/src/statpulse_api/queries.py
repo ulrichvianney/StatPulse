@@ -487,7 +487,9 @@ async def ledger_day_entries(
         )
     ).scalar()
     first = (previous or 0) + 1
-    start = max(first - 1, after_seq or 0)
+    if after_seq is not None and not first - 1 <= after_seq < sealed.last_seq:
+        return None  # page hors du jour : 404, jamais mise en cache (clés bornées)
+    start = first - 1 if after_seq is None else after_seq
     rows = list(
         (
             await session.execute(

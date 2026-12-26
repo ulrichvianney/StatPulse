@@ -388,7 +388,7 @@ async def get_ledger_day_entries(
             session, day, now, runtime(request).mode, after_seq=after_seq, limit=limit
         )
         if found is None:
-            raise HTTPException(404, "jour non scellé")
+            raise HTTPException(404, "jour non scellé ou page hors du jour")
         return {"data": found, "_ttl": LONG_TTL}  # un jour scellé ne change plus
 
     return await serve(
