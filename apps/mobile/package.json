@@ -58,7 +58,7 @@
     "ios": "expo start --ios",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest --ci"
   },
   "private": true
 }
