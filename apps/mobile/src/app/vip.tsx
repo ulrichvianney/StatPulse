@@ -13,6 +13,7 @@ import { ensureConfigured, loadPlans, type Plan, type PlanType, purchase, restor
 import { useSessionStore } from "@/lib/session";
 import { useMessages } from "@/stores/locale";
 
+// pas d'« alertes » tant que les notifications push réelles ne sont pas vérifiées (phase 5, étape 0)
 const PERKS = ["all", "absences", "why"] as const;
 
 type Load = { state: "loading" } | { state: "ready"; plans: Plan[] } | { state: "error" };

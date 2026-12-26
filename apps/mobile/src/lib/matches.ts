@@ -12,6 +12,10 @@ const COMPETITION_NAMES: Record<string, { fr: string; en: string }> = {
   "UEFA Champions League": { fr: "Ligue des champions", en: "Champions League" },
   "UEFA Europa League": { fr: "Ligue Europa", en: "Europa League" },
   "La Liga": { fr: "Liga", en: "LaLiga" },
+  // noms français du fichier de référence du backtest
+  "Ligue des champions": { fr: "Ligue des champions", en: "Champions League" },
+  "Ligue Europa": { fr: "Ligue Europa", en: "Europa League" },
+  Liga: { fr: "Liga", en: "LaLiga" },
 };
 
 export function competitionName(name: string, locale: Locale): string {

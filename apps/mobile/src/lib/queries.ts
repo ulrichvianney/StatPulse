@@ -1,5 +1,6 @@
 // Lectures de l'API via TanStack Query. La clé contient le lecteur (`viewer`) : une réponse
 // filtrée pour un compte gratuit n'est jamais resservie à un compte VIP, et inversement.
+import { Platform } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
 import { useViewer } from "@/stores/viewer";
@@ -44,6 +45,16 @@ export function useTrackRecord() {
   return useQuery({
     queryKey: ["track-record"],
     queryFn: async () => unwrap(await api.GET("/v1/track-record")),
+  });
+}
+
+/** Drapeaux d'affichage décidés par le serveur (compositions officielles, etc.). */
+export function useAppConfig() {
+  return useQuery({
+    queryKey: ["app-config", Platform.OS],
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/config", { params: { query: { platform: Platform.OS === "ios" ? "ios" : "android" } } })),
+    staleTime: 10 * 60_000,
   });
 }
 

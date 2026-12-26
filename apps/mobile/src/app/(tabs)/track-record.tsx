@@ -93,7 +93,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 const LEFTS = Array.from({ length: 101 }, (_, i) => `left-[${i}%]`);
 const leftClass = (p: number) => LEFTS[Math.max(0, Math.min(99, Math.round(p * 100)))];
 
-type Bin = { range: number[]; mean_predicted: number; observed_rate: number; count?: number };
+type Bin = { range?: number[]; label?: string; mean_predicted: number; observed_rate: number; count?: number };
 
 // sous ce nombre d'issues, une tranche de la calibration réelle est peu significative
 export const MIN_BIN_COUNT = 30;
@@ -108,7 +108,7 @@ export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
         {gap !== undefined ? ` ${fill(t.trackRecord.calibrationGap, { gap: decimal(gap, locale, 1) })}` : ""}
       </Text>
       {bins.map((b) => {
-        const bin = `${Math.round(b.range[0] * 100)}-${percent(b.range[1], locale)}`;
+        const bin = b.label ?? (b.range ? `${Math.round(b.range[0] * 100)}-${percent(b.range[1], locale)}` : "");
         const count = b.count !== undefined ? fill(t.trackRecord.calibrationCount, { n: b.count }) : null;
         const low = b.count !== undefined && b.count < MIN_BIN_COUNT;
         return (
@@ -188,9 +188,27 @@ function Live({ record }: { record: LiveRecord }) {
   );
 }
 
+// clés de la log loss dans le fichier de référence (libellés, pas des chiffres)
+const MODEL_LOSS = "Combiné B + Elo recalibré";
+const MARKET_LOSS = "Marché (clôture)";
+
 function Backtest({ data }: { data: BacktestData }) {
   const t = useMessages();
   const locale = useLocale();
+  const tag = locale === "fr" ? "fr-FR" : "en-GB";
+  const all = data.all_matches;
+  const league = data.league_matches_with_odds;
+  const seasons = data.period.seasons;
+  const period = `${seasons[0]} ${locale === "fr" ? "à" : "to"} ${seasons[seasons.length - 1]}`;
+  // libellés du fichier en français (« 20-30 % ») : l'anglais colle le symbole
+  const bins = all.calibration_bins.map((b) => ({
+    label: locale === "fr" ? b.bin : b.bin.replace(" %", "%"),
+    mean_predicted: b.predicted,
+    observed_rate: b.observed,
+    count: b.n,
+  }));
+  const modelLoss = league.log_loss[MODEL_LOSS];
+  const marketLoss = league.log_loss[MARKET_LOSS];
   return (
     <View className="gap-4" testID="track-backtest">
       <View className="flex-row items-center gap-2">
@@ -198,36 +216,45 @@ function Backtest({ data }: { data: BacktestData }) {
           {t.trackRecord.backtest.badge}
         </Text>
         <Text className="flex-1 font-body text-md text-muted">
-          {fill(t.trackRecord.backtest.subtitle, { period: locale === "fr" ? data.period : data.period.replace(" à ", " to "), n: data.all_matches.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })}
+          {fill(t.trackRecord.backtest.subtitle, { period, n: all.matches.toLocaleString(tag) })}
         </Text>
       </View>
       <View className="flex-row gap-3">
-        <Stat testID="bt-favourite" label={t.trackRecord.favourite} value={percent(data.favourite_win_rate, locale)} note={t.trackRecord.favouriteNote} />
+        <Stat testID="bt-favourite" label={t.trackRecord.favourite} value={percent(all.favourite_hit_rate, locale)} note={t.trackRecord.favouriteNote} />
         <Stat
-          label={fill(t.trackRecord.highConfidence, { p: percent(data.high_confidence.threshold, locale) })}
-          value={percent(data.high_confidence.favourite_win_rate, locale)}
-          note={fill(t.trackRecord.highConfidenceNote, { n: data.high_confidence.matches.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })}
+          label={fill(t.trackRecord.highConfidence, { p: percent(0.6, locale) })}
+          value={percent(all.confidence_60_plus.hit_rate, locale)}
+          note={fill(t.trackRecord.highConfidenceNote, { n: all.confidence_60_plus.matches.toLocaleString(tag) })}
         />
       </View>
-      <Calibration bins={data.calibration} gap={data.calibration_gap_points} />
+      <Stat testID="bt-log-loss" label={t.trackRecord.logLoss} value={decimal(all.log_loss, locale, 4)} note={t.trackRecord.logLossNote} />
+      <Calibration bins={bins} gap={all.calibration_mean_abs_error_points} />
       <Card title={t.trackRecord.byCompetition}>
         {data.by_competition.map((c) => (
-          <View key={c.api_sports_id} className="flex-row justify-between border-t border-border pt-2">
-            <Text className="font-body text-md text-soft">{locale === "fr" ? c.name_fr : c.name_en}</Text>
-            <Text className="font-body-bold text-md text-foreground">{percent(c.favourite_win_rate, locale)}</Text>
+          <View key={c.competition} className="flex-row justify-between border-t border-border pt-2">
+            <Text className="font-body text-md text-soft">
+              {fill(t.trackRecord.byCompetitionRow, { name: competitionName(c.competition, locale), n: c.matches.toLocaleString(tag) })}
+            </Text>
+            <Text className="font-body-bold text-md text-foreground">{percent(c.favourite_hit_rate, locale)}</Text>
           </View>
         ))}
       </Card>
-      <View className="gap-2 rounded-card border border-border p-4" testID="market">
-        <Text className="font-body-semibold text-base text-foreground">{t.trackRecord.market.title}</Text>
-        <Text className="font-body text-sm text-muted">
-          {fill(t.trackRecord.market.body, {
-            market: percent(data.market.market_favourite_win_rate, locale),
-            model: percent(data.market.model_favourite_win_rate, locale),
-          })}
-        </Text>
-      </View>
-      <Text className="font-body text-xs text-faint">{locale === "fr" ? data.note_fr : data.note_en}</Text>
+      {modelLoss !== undefined && marketLoss !== undefined ? (
+        <View className="gap-2 rounded-card border border-border p-4" testID="market">
+          <Text className="font-body-semibold text-base text-foreground">{t.trackRecord.market.title}</Text>
+          <Text className="font-body text-sm text-muted">
+            {fill(t.trackRecord.market.body, {
+              n: league.matches.toLocaleString(tag),
+              marketLoss: decimal(marketLoss, locale, 4),
+              modelLoss: decimal(modelLoss, locale, 4),
+              market: percent(league.favourite_hit_rate.market_close, locale),
+              model: percent(league.favourite_hit_rate.model_C, locale),
+            })}
+          </Text>
+          <Text className="font-body text-xs text-faint">{t.trackRecord.market.cups}</Text>
+        </View>
+      ) : null}
+      <Text className="font-body text-xs text-faint">{t.trackRecord.backtest.note}</Text>
     </View>
   );
 }

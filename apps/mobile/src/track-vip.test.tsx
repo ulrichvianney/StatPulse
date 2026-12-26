@@ -33,22 +33,9 @@ const live = {
   by_competition: [],
   replays_excluded: 0,
 };
-const backtest = {
-  kind: "backtest",
-  source: "research/prototype-football",
-  period: "2023-24 à 2025-26",
-  matches: 5256,
-  log_loss_1x2: { C: 0.9815 },
-  calibration_gap_points: 0.5,
-  all_matches: 6089,
-  favourite_win_rate: 0.531,
-  high_confidence: { threshold: 0.6, matches: 1689, favourite_win_rate: 0.7 },
-  calibration: [{ range: [0.5, 0.6], mean_predicted: 0.548, observed_rate: 0.545 }],
-  by_competition: [{ api_sports_id: 2, name_fr: "Ligue des champions", name_en: "Champions League", favourite_win_rate: 0.584 }],
-  market: { market_favourite_win_rate: 0.547, model_favourite_win_rate: 0.525 },
-  note_fr: "Backtest sur des saisons passées.",
-  note_en: "Backtest on past seasons.",
-};
+// le vrai fichier de référence, servi tel quel par l'API (aucun chiffre recopié ici)
+const backtest = require("../../../data/reference/backtest_reference.json");
+const pct = (x: number) => `${Math.round(x * 100)}[\\s\u00a0\u202f]%`;
 
 describe("track record", () => {
   jest.setTimeout(30_000);
@@ -78,8 +65,17 @@ describe("track record", () => {
     await render(<TrackRecordScreen />);
     await fireEvent.press(screen.getByRole("tab", { name: "Backtest du prototype" }));
     expect(screen.getByTestId("track-backtest")).toBeTruthy();
-    expect(screen.getByText(/Backtest 2023-24 à 2025-26 · 6[\s\u00a0\u202f]089 matchs/)).toBeTruthy();
-    expect(screen.getByText(/le favori du marché l’emporte dans 55[\s\u00a0\u202f]% des cas, le nôtre dans 53/)).toBeTruthy();
+    const seasons: string[] = backtest.period.seasons;
+    expect(screen.getByText(new RegExp(`Backtest ${seasons[0]} à ${seasons[seasons.length - 1]} · .*coupes d'Europe comprises`))).toBeTruthy();
+    // périmètre marché : championnats avec prix connu, log loss du marché et du modèle
+    const league = backtest.league_matches_with_odds;
+    const fr = (x: number) => x.toFixed(4).replace(".", ",");
+    const market = screen.getByTestId("market");
+    expect(market).toHaveTextContent(new RegExp(`log loss ${fr(league.log_loss["Marché (clôture)"])} contre ${fr(league.log_loss["Combiné B + Elo recalibré"])}`));
+    expect(market).toHaveTextContent(new RegExp(`dans ${pct(league.favourite_hit_rate.market_close)} des cas contre ${pct(league.favourite_hit_rate.model_C)}`));
+    // log loss sur tous les matchs (coupes comprises), distincte de celle face au marché
+    expect(screen.getByTestId("bt-log-loss")).toHaveTextContent(new RegExp(fr(backtest.all_matches.log_loss)));
+    expect(screen.getAllByText(/^\d+ issues$/)).toHaveLength(backtest.all_matches.calibration_bins.length);
   });
 });
 

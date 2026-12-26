@@ -11,7 +11,7 @@ import { Screen } from "@/components/screen";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/states";
 import { localIsoDay, longDay } from "@/lib/format";
 import { competitionName, competitionsOf, DAY_RANGE, dayDate, dayOffset, shiftDay } from "@/lib/matches";
-import { useFixtures } from "@/lib/queries";
+import { useAppConfig, useFixtures } from "@/lib/queries";
 import { useLocale, useMessages } from "@/stores/locale";
 import { useMetaStore } from "@/stores/meta";
 
@@ -30,6 +30,7 @@ export default function MatchesScreen() {
   const [competition, setCompetition] = useState<number>(ALL);
   // jour de l'app (simulé en démo) : on attend la dernière `meta` connue avant de demander
   const query = useFixtures(day, metaReady);
+  const appConfig = useAppConfig();
   const fixtures = useMemo(() => query.data?.data ?? [], [query.data]);
   const competitions = useMemo(() => competitionsOf(fixtures), [fixtures]);
   // la compétition choisie peut disparaître (changement de jour, rafraîchissement) : retour à « Tous »
@@ -88,7 +89,7 @@ export default function MatchesScreen() {
       ) : null}
       <View className="flex-row items-center gap-2 rounded-md border border-border bg-surface px-3 py-2.5">
         <ClockIcon size={16} color={colors.muted} />
-        <Text className="flex-1 font-body text-sm text-muted">{t.matches.recalcInfo}</Text>
+        <Text className="flex-1 font-body text-sm text-muted">{appConfig.data?.data.official_lineups ? t.matches.recalcInfoLineups : t.matches.recalcInfo}</Text>
       </View>
       {!metaReady || query.isPending ? (
         <SkeletonList />
