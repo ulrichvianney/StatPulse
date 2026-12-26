@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from statpulse_engine.confidence import assess_confidence, confidence_caps
+from statpulse_engine.confidence import applied_caps, assess_confidence
 from statpulse_engine.config import CONFIG_C, ModelConfig
 from statpulse_engine.contracts import (
     DataQuality,
@@ -246,7 +246,7 @@ class FittedEngine:
                 absences_availability_home=fixture.home_absences_availability,
                 absences_availability_away=fixture.away_absences_availability,
             )
-            quality = replace(quality, confidence_caps=confidence_caps(quality))
+            quality = replace(quality, confidence_caps=applied_caps(p, quality))
             gp = (float(goal_p[i, 0]), float(goal_p[i, 1]), float(goal_p[i, 2]))
             ep = (float(elo_p[i, 0]), float(elo_p[i, 1]), float(elo_p[i, 2]))
             p_over = float(g["p_ov"])

@@ -223,6 +223,10 @@ async def publish(
     futur. `replay=True` lève la garde du coup d'envoi pour rejouer un match passé
     (acceptation, tests) : la ligne porte alors `"replay": true` dans le journal.
     """
+    if computed.replay and not replay:  # avant tout, y compris la branche « déjà publié »
+        raise PublishConflict(
+            "pronostic calculé en rejeu (absences estimées) : publiable seulement avec --replay"
+        )
     await ledger.lock(session)  # sérialise les publications ; les contrôles suivants sont sûrs
     clock = now or datetime.now(UTC)  # lue sous verrou, comme l'horodatage du journal
     if supersede_seq is not None:  # refuser avant d'écrire quoi que ce soit
@@ -275,10 +279,6 @@ async def publish(
             )
         return Published(existing.id, entry, existing.output_hash, mv.model_version, True)
 
-    if computed.replay and not replay:
-        raise PublishConflict(
-            "pronostic calculé en rejeu (absences estimées) : publiable seulement avec --replay"
-        )
     if computed.as_of > clock:
         raise PublishConflict("as_of est dans le futur : un pronostic ne peut pas être antidaté")
     fixture = await session.get(Fixture, computed.fixture_id)

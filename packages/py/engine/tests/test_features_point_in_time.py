@@ -63,6 +63,7 @@ async def _add_future_data(session: AsyncSession, synth: Synthetic, ref: Loaded)
                 team_id=fx.home_team_id,
                 player_id=ref.player_ids[team_keys[fx.home_team_id]][3],
                 type="Missing Fixture",
+                first_type="Missing Fixture",
                 fetched_at=late + timedelta(minutes=i),
                 first_seen_at=late + timedelta(minutes=i),
             )
@@ -204,3 +205,26 @@ async def test_started_match_cannot_be_predicted(
         ref, targets = await _baseline(session, synth)
         with pytest.raises(FeatureError, match="déjà commencé"):
             await build_features(session, targets, WEEK_END)
+
+
+async def test_absence_type_changed_after_as_of_changes_nothing(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    """Un « incertain » devenu « absent » après as_of reste « incertain » à as_of."""
+    engine, _ = migrated
+    async with AsyncSession(engine) as session:
+        ref, targets = await _baseline(session, synth)
+        before = await build_features(session, targets, AS_OF)
+        later = AS_OF + timedelta(days=1)
+        await session.execute(
+            update(Absence)
+            .where(Absence.type == "Questionable")
+            .values(type="Missing Fixture", type_since=later)
+        )
+        after = await build_features(session, targets, AS_OF)
+        assert after.fixtures == before.fixtures and after.history == before.history
+        assert after.snapshots == before.snapshots
+        # une fois le changement connu (as_of postérieur), il compte
+        await session.execute(update(Absence).values(type_since=AS_OF - timedelta(days=30)))
+        known = await build_features(session, targets, AS_OF)
+        assert known.fixtures != before.fixtures

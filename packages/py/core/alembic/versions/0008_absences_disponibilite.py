@@ -38,11 +38,17 @@ def upgrade() -> None:
     op.add_column(
         "absences", sa.Column("available_at_estimated", sa.DateTime(timezone=True), nullable=True)
     )
+    # type à la première observation et date du type courant : le moteur lit le type valable à
+    # as_of (le type courant si `type_since <= as_of`, sinon le premier type observé)
+    op.add_column("absences", sa.Column("first_type", sa.String(32), nullable=True))
+    op.add_column("absences", sa.Column("type_since", sa.DateTime(timezone=True), nullable=True))
     # lignes existantes : la meilleure date connue est le dernier fetched_at
     op.execute(
         """
         UPDATE absences a SET
             first_seen_at = a.fetched_at,
+            first_type = a.type,
+            type_since = a.fetched_at,
             availability = CASE WHEN a.fetched_at >= f.kickoff_at THEN 'estimated'
                                 ELSE 'observed' END,
             available_at_estimated = CASE WHEN a.fetched_at >= f.kickoff_at
@@ -50,6 +56,8 @@ def upgrade() -> None:
         FROM fixtures f WHERE f.id = a.fixture_id
         """
     )
+    op.alter_column("absences", "first_type", nullable=False)
+    op.alter_column("absences", "type_since", nullable=False)
     op.create_check_constraint(
         "ck_absences_availability",
         "absences",
@@ -60,6 +68,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint("ck_absences_availability", "absences", type_="check")
+    op.drop_column("absences", "type_since")
+    op.drop_column("absences", "first_type")
     op.drop_column("absences", "available_at_estimated")
     op.drop_column("absences", "availability")
     op.drop_column("absences", "first_seen_at")

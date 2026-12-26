@@ -287,3 +287,18 @@ async def test_republishing_a_cancelled_prediction_is_not_reported_as_published(
         await ledger.append_cancel(session, first.ledger_seq, "erreur de données", now=AS_OF)
         with pytest.raises(service.PublishConflict, match="annulé ou remplacé"):
             await service.publish(session, computed, now=AS_OF)
+
+
+async def test_replay_computation_is_never_published_live(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    """Un calcul fait en rejeu (absences estimées admises) exige --replay, même déjà publié."""
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        _, targets = await _db(session, synth, limit=1)
+        computed = await service.compute(session, targets[0], AS_OF, replay=True)
+        with pytest.raises(service.PublishConflict, match="rejeu"):
+            await service.publish(session, computed, now=AS_OF)
+        await service.publish(session, computed, now=AS_OF, replay=True)
+        with pytest.raises(service.PublishConflict, match="rejeu"):
+            await service.publish(session, computed, now=AS_OF)

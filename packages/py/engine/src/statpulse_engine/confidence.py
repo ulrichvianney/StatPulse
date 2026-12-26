@@ -19,7 +19,7 @@ encore calibrée par un backtest.
    - `lineups_unknown_near_kickoff` : moins d'une heure avant le coup d'envoi et compositions
      officielles inconnues.
 
-Les plafonds appliqués sont renvoyés avec l'indice (`DataQuality.confidence_caps`).
+Les plafonds qui ont abaissé un indice « élevé » sont publiés (`DataQuality.confidence_caps`).
 """
 
 from __future__ import annotations
@@ -57,13 +57,23 @@ def confidence_caps(quality: DataQuality) -> tuple[str, ...]:
     return tuple(caps)
 
 
-def assess_confidence(final: Triplet, quality: DataQuality) -> Confidence:
+def base_confidence(final: Triplet, quality: DataQuality) -> Confidence:
+    """Indice avant plafonds (étapes 1 et 2)."""
     fewest = min(quality.history_matches_home, quality.history_matches_away)
     if quality.unknown_teams or fewest < LOW_HISTORY:
         return "low"
     first, second = sorted(final, reverse=True)[:2]
     gap = first - second
-    base: Confidence = "high" if gap >= HIGH_GAP else "medium" if gap >= MEDIUM_GAP else "low"
+    return "high" if gap >= HIGH_GAP else "medium" if gap >= MEDIUM_GAP else "low"
+
+
+def applied_caps(final: Triplet, quality: DataQuality) -> tuple[str, ...]:
+    """Plafonds qui ont réellement abaissé l'indice (vide si l'indice n'était pas « élevé »)."""
+    return confidence_caps(quality) if base_confidence(final, quality) == "high" else ()
+
+
+def assess_confidence(final: Triplet, quality: DataQuality) -> Confidence:
+    base = base_confidence(final, quality)
     if base == "high" and confidence_caps(quality):
         return "medium"
     return base

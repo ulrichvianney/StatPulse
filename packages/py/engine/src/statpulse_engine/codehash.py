@@ -12,7 +12,8 @@ import hashlib
 from pathlib import Path
 
 # Modules sans effet sur le contenu d'un pronostic (exclus de l'empreinte)
-PLUMBING = frozenset({"__init__.py", "cli_support.py", "codehash.py", "ledger.py", "service.py"})
+# (`service.py` est inclus : il assemble le contenu publié d'un pronostic)
+PLUMBING = frozenset({"__init__.py", "cli_support.py", "codehash.py", "ledger.py"})
 
 
 def model_files() -> list[Path]:

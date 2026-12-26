@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.util import identity_key
 
 from statpulse_core.models import (
     GENESIS_HASH,
@@ -268,6 +269,8 @@ async def verify(session: AsyncSession) -> VerifyReport:
     """
     expected_seq, prev_hash, checked = 1, GENESIS_HASH, 0
     published: set[int] = set()  # pronostics déjà référencés par une ligne
+    preexisting = set(session.identity_map.values())  # objets de l'appelant : jamais détachés
+    loaded: list[Any] = []
     last_per_day: dict[date, tuple[int, str]] = {}
     after = 0
     while True:
@@ -286,12 +289,15 @@ async def verify(session: AsyncSession) -> VerifyReport:
         if not rows:
             break
         for row in rows:
-            problem = await _check_row(session, row, expected_seq, prev_hash, published)
+            problem = await _check_row(session, row, expected_seq, prev_hash, published, loaded)
             if problem:
                 return VerifyReport(False, checked, row.seq, problem)
             last_per_day[row.created_at.astimezone(UTC).date()] = (row.seq, row.hash)
             expected_seq, prev_hash, checked, after = row.seq + 1, row.hash, checked + 1, row.seq
-        session.expunge_all()  # mémoire bornée sur un long journal
+        # mémoire bornée : détache seulement ce que verify a lui-même chargé
+        for obj in [r for r in rows if r not in preexisting] + loaded:
+            session.expunge(obj)
+        loaded.clear()
     sealed = (
         await session.execute(select(LedgerDailyHash).order_by(LedgerDailyHash.day))
     ).scalars()
@@ -316,6 +322,7 @@ async def _check_row(
     expected_seq: int,
     prev_hash: str,
     published: set[int],
+    loaded: list[Any],
 ) -> str | None:
     if row.seq != expected_seq:
         return f"numéro attendu {expected_seq}, trouvé {row.seq} (ligne manquante ou insérée)"
@@ -329,23 +336,36 @@ async def _check_row(
         if row.prediction_id in published:
             return "pronostic déjà référencé par une autre ligne du journal"
         published.add(row.prediction_id)
-        return await _check_prediction(session, row)
+        return await _check_prediction(session, row, loaded)
     return None
 
 
-async def _check_prediction(session: AsyncSession, row: LedgerEntry) -> str | None:
+async def _get(session: AsyncSession, cls: Any, pk: int | None, loaded: list[Any]) -> Any:
+    """`session.get` qui note les objets chargés par verify (pour les détacher ensuite)."""
+    if pk is None:
+        return None
+    before = identity_key(cls, pk) in session.identity_map
+    obj = await session.get(cls, pk)
+    if obj is not None and not before:
+        loaded.append(obj)
+    return obj
+
+
+async def _check_prediction(
+    session: AsyncSession, row: LedgerEntry, loaded: list[Any]
+) -> str | None:
     """Le pronostic, ses variables figées et sa version de modèle sont-ils ceux du journal ?"""
-    prediction = await session.get(Prediction, row.prediction_id)
+    prediction = await _get(session, Prediction, row.prediction_id, loaded)
     if prediction is None:
         return "pronostic référencé introuvable"
     if canonical_hash(prediction.output) != prediction.output_hash:
         return "le contenu du pronostic ne correspond plus à son empreinte (pronostic altéré)"
-    snapshot = await session.get(FeatureSnapshot, prediction.feature_snapshot_id)
+    snapshot = await _get(session, FeatureSnapshot, prediction.feature_snapshot_id, loaded)
     if snapshot is None:
         return "variables figées du pronostic introuvables"
     if canonical_hash(snapshot.features) != snapshot.features_hash:
         return "les variables figées ne correspondent plus à leur empreinte (variables altérées)"
-    model = await session.get(ModelVersion, prediction.model_version_id)
+    model = await _get(session, ModelVersion, prediction.model_version_id, loaded)
     if model is None:
         return "version de modèle du pronostic introuvable"
     if config_digest(model.config) != model.config_hash:

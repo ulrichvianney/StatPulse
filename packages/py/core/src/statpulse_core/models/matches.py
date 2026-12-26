@@ -98,6 +98,10 @@ class Absence(Base):
     available_at_estimated: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # `type` est le dernier type vu (depuis `type_since`) ; `first_type` celui de la 1re
+    # observation. Le moteur lit le type valable à as_of : aucune fuite d'un changement tardif.
+    first_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    type_since: Mapped[datetime] = _now()
 
 
 class Lineup(Base):

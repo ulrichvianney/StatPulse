@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -157,31 +157,38 @@ async def build_features(
 
     # absences : uniquement ce que nous savions à `as_of`
     absent: dict[int, dict[int, list[tuple[int, str]]]] = defaultdict(lambda: defaultdict(list))
-    estimated: set[tuple[int, int]] = set()  # (match, équipe) avec une absence estimée
+    estimated: set[int] = set()  # matchs dont au moins une absence est estimée
     known = Absence.first_seen_at <= as_of
     if replay:
         known = or_(
             known,
             and_(Absence.availability == "estimated", Absence.available_at_estimated <= as_of),
         )
-    abs_stmt = select(
-        Absence.fixture_id,
-        Absence.team_id,
-        Absence.player_id,
-        Absence.type,
-        Absence.first_seen_at <= as_of,
-    ).where(known)
+    # type valable à as_of : le type courant s'il était déjà connu, sinon le premier observé
+    # (les lignes estimées n'ont, par construction, qu'un type vu après le match)
+    kind_at = case(
+        (or_(Absence.type_since <= as_of, Absence.availability == "estimated"), Absence.type),
+        else_=Absence.first_type,
+    )
+    abs_stmt = (
+        select(
+            Absence.fixture_id, Absence.team_id, Absence.player_id, kind_at, Absence.availability
+        )
+        .where(known)
+        .order_by(Absence.fixture_id, Absence.team_id, Absence.player_id)  # sommes reproductibles
+    )
     wanted = {r.fixture.id for r in past} | {t.fixture.id for t in targets}
-    for fid, tid, pid, kind, observed in (await session.execute(abs_stmt)).all():
+    for fid, tid, pid, kind, provenance in (await session.execute(abs_stmt)).all():
         if fid in wanted:
             absent[fid][tid].append((pid, kind))
-            if not observed:
-                estimated.add((fid, tid))
+            if provenance == "estimated":
+                estimated.add(fid)
 
     def availability(fixture_id: int, team_id: int) -> str | None:
+        """Provenance au niveau du match : estimée dès qu'une ligne du match l'est."""
         if fixture_id not in absent:
             return None  # aucune information d'absence pour ce match
-        return "estimated" if (fixture_id, team_id) in estimated else "observed"
+        return "estimated" if fixture_id in estimated else "observed"
 
     # compositions officielles connues à as_of (les deux équipes)
     lineup_stmt = (

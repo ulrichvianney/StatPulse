@@ -22,7 +22,7 @@ backfillée devenait inconnue pour tout pronostic antérieur.
    conversion Elo calée sur moins de 500 matchs, équipe promue ou absente de la saison
    précédente (championnat), compositions inconnues à moins d'une heure du match.
 
-Les plafonds appliqués sont publiés (`data_quality.confidence_caps`). La règle n'est pas
+Les plafonds qui ont abaissé un indice « élevé » sont publiés (`data_quality.confidence_caps`). La règle n'est pas
 calibrée ; ce n'est pas une probabilité de réussite.
 
 ### Absences
@@ -33,7 +33,10 @@ calibrée ; ce n'est pas une probabilité de réussite.
   `availability = 'estimated'` avec `available_at_estimated = coup d'envoi - 2 h`. Le moteur ne
   l'utilise qu'en rejeu (`--replay`, backtests, mode démo), jamais pour un pronostic publié en
   temps réel ; un calcul fait en rejeu ne peut être publié qu'en rejeu.
-- La provenance (`observed`, `estimated`, inconnue) est écrite dans les variables figées et
+- Le type d'une absence (absent / incertain) peut changer entre deux ingestions : `type` est le
+  dernier vu depuis `type_since`, `first_type` le premier ; le moteur lit le type valable à `as_of`.
+  L'équipe de l'absence est figée à la première observation.
+- La provenance (`observed`, `estimated`, inconnue), au niveau du match, est écrite dans les variables figées et
   dans `data_quality`.
 
 ### Divers
@@ -42,7 +45,8 @@ calibrée ; ce n'est pas une probabilité de réussite.
   identiques au bit près), dans le moteur et dans le prototype ; scikit-learn >= 1.10 sans
   borne haute.
 - `code_hash` couvre automatiquement tous les modules du paquet engine, sauf la plomberie
-  (`__init__`, `cli_support`, `codehash`, `ledger`, `service`).
+  (`__init__`, `cli_support`, `codehash`, `ledger`) ; `service.py` est inclus car il assemble le
+  contenu publié.
 - `ledger verify` recontrôle aussi les pronostics (probabilités, statut, `as_of`), les variables
   figées (empreinte) et la version de modèle (empreinte de la configuration), et refuse qu'un
   pronostic soit référencé par deux lignes.

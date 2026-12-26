@@ -368,3 +368,31 @@ async def test_absence_first_seen_is_never_rewritten_and_backfill_is_estimated(
     for absence, kickoff in second:
         assert absence.availability == "estimated"
         assert absence.available_at_estimated == kickoff - timedelta(hours=2)
+
+
+async def test_absence_type_change_is_dated_and_team_is_frozen(teams: AsyncEngine) -> None:
+    await _load_fixtures(teams, load("fixtures_39_2024.json"))
+    body = load("injuries_39_2024.json")
+
+    async def run(payload: dict[str, Any]) -> None:
+        async with async_sessionmaker(teams)() as s, s.begin():
+            resolver = await TeamResolver.load(s, "api_sports")
+            await ingest_injuries(s, payload, resolver)
+
+    await run(body)
+    async with async_sessionmaker(teams)() as s:
+        before = {a.id: (a.type, a.first_type, a.type_since, a.team_id) for a in
+                  (await s.execute(select(Absence))).scalars()}  # fmt: skip
+    changed = json.loads(json.dumps(body))
+    for item in changed["response"]:
+        item["player"]["type"] = (
+            "Missing Fixture" if item["player"].get("type") == "Questionable" else "Questionable"
+        )
+    await run(changed)
+    async with async_sessionmaker(teams)() as s:
+        after = {a.id: (a.type, a.first_type, a.type_since, a.team_id) for a in
+                 (await s.execute(select(Absence))).scalars()}  # fmt: skip
+    for pk, (type_, first, since, team) in after.items():
+        old_type, old_first, old_since, old_team = before[pk]
+        assert type_ != old_type and first == old_first == old_type  # premier type conservé
+        assert since > old_since and team == old_team

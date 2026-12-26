@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -308,14 +308,20 @@ async def ingest_injuries(
             # figés à la première observation : jamais réécrits par on_conflict_do_update
             "first_seen_at": now,
             "fetched_at": now,
+            "first_type": p.get("type") or "Unknown",
+            "type_since": now,
             **_availability(now, kickoff),
         }
         stmt = insert(Absence).values(**values)
         stmt = stmt.on_conflict_do_update(
             constraint="uq_absences_fixture_player",
+            # équipe, première observation et disponibilité figées ; un changement de type est
+            # daté (`type_since`) pour que le moteur ne le voie qu'à partir de ce moment-là
             set_={
-                "team_id": stmt.excluded.team_id,
                 "type": stmt.excluded.type,
+                "type_since": case(
+                    (Absence.type != stmt.excluded.type, now), else_=Absence.type_since
+                ),
                 "reason": stmt.excluded.reason,
                 "fetched_at": now,
             },
