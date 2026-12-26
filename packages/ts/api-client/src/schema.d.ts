@@ -664,7 +664,8 @@ export interface paths {
         put?: never;
         /**
          * Admin Ledger Cancel
-         * @description Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`).
+         * @description Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`), datée de l'heure de
+         *     l'application (simulée en mode démo, comme la chaîne qu'elle prolonge).
          */
         post: operations["adminLedgerCancel"];
         delete?: never;

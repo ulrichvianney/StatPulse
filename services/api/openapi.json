@@ -1508,7 +1508,7 @@
           "admin"
         ],
         "summary": "Admin Ledger Cancel",
-        "description": "Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`).",
+        "description": "Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`), datée de l'heure de\nl'application (simulée en mode démo, comme la chaîne qu'elle prolonge).",
         "operationId": "adminLedgerCancel",
         "parameters": [
           {
