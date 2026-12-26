@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from statpulse_core import clock as app_clock
+from statpulse_core import reference
 from statpulse_core.models import (
     FeatureSnapshot,
     Fixture,
@@ -52,14 +53,6 @@ OUTPUT_SCHEMA_VERSION = 1
 SCHEDULED = ("NS", "TBD")  # statuts d'un match à venir (ni reporté, ni annulé, ni commencé)
 # Démo : l'heure est simulée dans le passé, les matchs joués depuis étaient alors programmés
 DEMO_PLAYABLE = (*SCHEDULED, "FT", "AET", "PEN")
-# Chiffres du prototype (CLAUDE.md), rattachés à la version C : log loss 1N2, 2023-24 à 2025-26.
-PROTOTYPE_METRICS = {
-    "source": "research/prototype-football",
-    "period": "2023-24 à 2025-26",
-    "matches": 5256,
-    "log_loss_1x2": {"C": 0.9815, "elo": 0.9862, "frequencies": 1.0756, "market_close": 0.9637},
-    "calibration_gap_points": 0.5,
-}
 
 
 class PublishConflict(Exception):
@@ -202,7 +195,7 @@ async def ensure_model_version(session: AsyncSession, config: ModelConfig) -> Mo
             "elo_map_end": config.elo.map_end.date().isoformat(),
             "retrained": "à chaque pronostic, sur les matchs terminés avant as_of",
         },
-        backtest_metrics=PROTOTYPE_METRICS if config.name == "C" else None,
+        backtest_metrics=reference.model_metrics() if config.name == "C" else None,
     )
     session.add(mv)
     await session.flush()

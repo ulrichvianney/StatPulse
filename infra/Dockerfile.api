@@ -15,6 +15,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 COPY packages/py packages/py
 COPY services services
+COPY data/reference data/reference
 RUN uv sync --frozen --no-dev --no-editable --package statpulse-api
 
 RUN useradd --system --uid 10001 --no-create-home app
