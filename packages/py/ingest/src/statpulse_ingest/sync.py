@@ -217,11 +217,35 @@ async def sync_player_stats(
     return info
 
 
+FULL_BACKFILL_SEASONS = (2024, 2023, 2022)  # plan gratuit : 2022 à 2024
+
+
+def full_backfill_plan() -> list[tuple[int, int]]:
+    """Les 7 compétitions, la saison la plus récente d'abord (utile au moteur le plus tôt).
+
+    À relancer chaque jour avec le plan gratuit : chaque étape terminée est en cache et ne
+    coûte plus de requête ; la commande reprend là où le quota l'a arrêtée.
+    """
+    return [(c.api_sports_id, s) for s in FULL_BACKFILL_SEASONS for c in API_SPORTS_COMPETITIONS]
+
+
 async def backfill(
     sessions: Sessions,
     provider: ApiSportsProvider,
     competitions: Sequence[int],
     seasons: Sequence[int],
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Toutes les compétitions-saisons du produit `competitions x seasons`."""
+    plan = [(c, s) for c in competitions for s in seasons]
+    return await backfill_plan(sessions, provider, plan, sleep=sleep)
+
+
+async def backfill_plan(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    plan: Sequence[tuple[int, int]],
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> dict[str, Any]:
@@ -237,22 +261,17 @@ async def backfill(
         ("injuries", sync_injuries),
         ("player_stats", sync_player_stats),
     )
-    async with track_job(
-        sessions, "backfill", {"competitions": list(competitions), "seasons": list(seasons)}
-    ) as info:
+    async with track_job(sessions, "backfill", {"plan": [list(p) for p in plan]}) as info:
         completed: list[str] = []
-        for competition in competitions:
-            for season in seasons:
-                for name, step in steps:
-                    label = f"{competition}/{season}/{name}"
-                    try:
-                        await step(sessions, provider, competition, season, sleep=sleep)
-                    except QuotaExceeded as exc:
-                        info.update(
-                            status="paused", next=label, reason=str(exc), completed=completed
-                        )
-                        log.warning("backfill en pause (quota) avant %s", label)
-                        return info
-                    completed.append(label)
+        for competition, season in plan:
+            for name, step in steps:
+                label = f"{competition}/{season}/{name}"
+                try:
+                    await step(sessions, provider, competition, season, sleep=sleep)
+                except QuotaExceeded as exc:
+                    info.update(status="paused", next=label, reason=str(exc), completed=completed)
+                    log.warning("backfill en pause (quota) avant %s", label)
+                    return info
+                completed.append(label)
         info["completed"] = completed
     return info

@@ -70,6 +70,11 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   `uv run statpulse ledger verify` : pronostic d'un match (probabilités, score probable,
   explications, `data_quality`), publication dans le journal immuable et vérification de la
   chaîne de hashes (`ledger cancel|seal`, voir `docs/adr/0004-journal-immuable-et-moteur.md`)
+- `uv run statpulse ingest backfill --all` : backfill quotidien des 7 compétitions (plan gratuit)
+- `uv run statpulse demo start --date 2025-01-15` · `demo advance --days 3` · `demo status` ·
+  `demo reset --yes` : mode démo (horloge simulée, chaîne de journal séparée dans le schéma
+  `demo`, voir `docs/adr/0006-mode-demo.md`) ; le code lit l'heure via `statpulse_core.clock`,
+  jamais `datetime.now()`, sauf ingestion et quota fournisseur (heure réelle)
 
 Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
 été modifié.

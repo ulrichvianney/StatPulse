@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from statpulse_core import clock
+
 
 def parse_as_of(text: str | None, now: datetime | None = None) -> datetime:
     """`--as-of` : un instant ISO (UTC si sans fuseau) ou une date seule.
@@ -13,7 +15,7 @@ def parse_as_of(text: str | None, now: datetime | None = None) -> datetime:
     signifie « tout ce qui était connu à la fin de la veille ». Sans valeur : maintenant.
     """
     if not text:
-        return (now or datetime.now(UTC)).astimezone(UTC)
+        return (now or clock.now()).astimezone(UTC)
     if len(text) == 10:
         day = datetime.fromisoformat(text).replace(tzinfo=UTC)
         return day + timedelta(days=1)

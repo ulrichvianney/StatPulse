@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from statpulse_core import clock as app_clock
 from statpulse_core.models import (
     FeatureSnapshot,
     Fixture,
@@ -49,6 +50,8 @@ from statpulse_engine.predictor import EngineError, Predictor
 
 OUTPUT_SCHEMA_VERSION = 1
 SCHEDULED = ("NS", "TBD")  # statuts d'un match à venir (ni reporté, ni annulé, ni commencé)
+# Démo : l'heure est simulée dans le passé, les matchs joués depuis étaient alors programmés
+DEMO_PLAYABLE = (*SCHEDULED, "FT", "AET", "PEN")
 # Chiffres du prototype (CLAUDE.md), rattachés à la version C : log loss 1N2, 2023-24 à 2025-26.
 PROTOTYPE_METRICS = {
     "source": "research/prototype-football",
@@ -223,12 +226,15 @@ async def publish(
     futur. `replay=True` lève la garde du coup d'envoi pour rejouer un match passé
     (acceptation, tests) : la ligne porte alors `"replay": true` dans le journal.
     """
-    if computed.replay and not replay:  # avant tout, y compris la branche « déjà publié »
+    demo = await ledger.chain_mode(session) == "demo"
+    # avant tout, y compris la branche « déjà publié » ; en démo, les absences estimées sont
+    # la règle (données passées backfillées) et la chaîne est séparée de la production
+    if computed.replay and not replay and not demo:
         raise PublishConflict(
             "pronostic calculé en rejeu (absences estimées) : publiable seulement avec --replay"
         )
     await ledger.lock(session)  # sérialise les publications ; les contrôles suivants sont sûrs
-    clock = now or datetime.now(UTC)  # lue sous verrou, comme l'horodatage du journal
+    clock = now or app_clock.now()  # lue sous verrou, comme l'horodatage du journal
     if supersede_seq is not None:  # refuser avant d'écrire quoi que ce soit
         await ledger.require_target(session, supersede_seq, reason or "", computed.fixture_id)
     mv = await ensure_model_version(session, computed.config)
@@ -284,13 +290,15 @@ async def publish(
     fixture = await session.get(Fixture, computed.fixture_id)
     if fixture is None:
         raise PublishConflict(f"match {computed.fixture_id} introuvable")
-    if not replay and (fixture.kickoff_at <= clock or fixture.status not in SCHEDULED):
+    # en démo, un match aujourd'hui terminé était « programmé » à l'heure simulée
+    playable = DEMO_PLAYABLE if demo else SCHEDULED
+    if not replay and (fixture.kickoff_at <= clock or fixture.status not in playable):
         raise PublishConflict(
             f"le match {computed.fixture_id} a commencé ou n'est pas programmé : "
             "on ne publie que des pronostics d'avant-match (--replay pour un rejeu explicite)"
         )
     if supersede_seq is None:
-        alive = await _alive_entry(session, computed.fixture_id, mv.config_hash)
+        alive = await alive_entry(session, computed.fixture_id, mv.config_hash)
         if alive is not None:
             raise PublishConflict(
                 f"le match {computed.fixture_id} a déjà un pronostic publié (ligne {alive}) : "
@@ -343,18 +351,19 @@ async def predict_day(
     une seule fois). Une erreur sur un match n'empêche pas les autres.
     """
     explicit_now = now  # sans horloge imposée, publish lit l'heure réelle à chaque match
-    now = now or datetime.now(UTC)
+    now = now or app_clock.now()
     start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
     counts: dict[str, Any] = {"published": 0, "skipped_existing": 0, "skipped_started": 0}
     errors: list[str] = []
     async with sessions() as session:
+        demo = await ledger.chain_mode(session) == "demo"
         rows = (
             await session.execute(
                 select(Fixture.id, Fixture.kickoff_at)
                 .where(
                     Fixture.kickoff_at >= start,
                     Fixture.kickoff_at < start + timedelta(days=1),
-                    Fixture.status.in_(SCHEDULED),
+                    Fixture.status.in_(DEMO_PLAYABLE if demo else SCHEDULED),
                 )
                 .order_by(Fixture.kickoff_at, Fixture.id)
             )
@@ -369,7 +378,8 @@ async def predict_day(
                 if already:
                     counts["skipped_existing"] += 1
                     continue
-                computed = await compute(session, fixture_id, now, config)
+                # démo : absences backfillées (estimées) admises, chaîne séparée
+                computed = await compute(session, fixture_id, now, config, replay=demo)
                 await publish(session, computed, status="provisional", now=explicit_now)
                 counts["published"] += 1
         except (FeatureError, EngineError, PublishConflict, LedgerError, IntegrityError) as exc:
@@ -378,7 +388,7 @@ async def predict_day(
     return counts
 
 
-async def _alive_entry(session: AsyncSession, fixture_id: int, config_hash: str) -> int | None:
+async def alive_entry(session: AsyncSession, fixture_id: int, config_hash: str) -> int | None:
     """Ligne `publish`/`supersede` d'un match pour cette configuration, ni annulée ni remplacée."""
     later = aliased(LedgerEntry)
     stmt = (

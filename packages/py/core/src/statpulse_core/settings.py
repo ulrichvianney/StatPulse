@@ -4,14 +4,18 @@ Aucun secret n'a de valeur par défaut : ils viennent de l'environnement ou du
 fichier `.env` local, jamais du dépôt.
 """
 
+from datetime import datetime
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
+    )
 
     app_env: str = "local"
     database_url: str | None = None
@@ -24,6 +28,11 @@ class Settings(BaseSettings):
     api_sports_plan: str = "free"
     api_sports_daily_limit: int | None = None
     provider_quota_reserve: float = 0.05
+    # Mode démonstration (voir statpulse_core.clock et docs/adr/0006) : heure simulée et
+    # chaîne de journal séparée (schéma PostgreSQL `demo`).
+    statpulse_mode: Literal["normal", "demo"] = "normal"
+    statpulse_demo_start: datetime | None = None  # ex. 2025-01-15T08:00:00Z
+    statpulse_demo_speed: float = 0.0  # 24 = 1 jour simulé par heure réelle ; 0 = manuel
 
 
 @lru_cache

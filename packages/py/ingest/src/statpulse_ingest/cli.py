@@ -4,15 +4,18 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from statpulse_core import demo
+from statpulse_core.clock import Mode, SystemClock, set_clock
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
-from statpulse_engine import ledger, service
+from statpulse_engine import demo_ops, ledger, service
 from statpulse_engine.cli_support import parse_as_of, render_text
 from statpulse_engine.features import FeatureError
 from statpulse_engine.predictor import EngineError
@@ -39,19 +42,38 @@ app.add_typer(unmatched_app, name="unmatched")
 app.add_typer(seed_app, name="seed")
 ledger_app = typer.Typer(help="Journal immuable des pronostics.")
 app.add_typer(ledger_app, name="ledger")
+demo_app = typer.Typer(help="Mode démonstration : matchs passés rejoués sur une chaîne séparée.")
+app.add_typer(demo_app, name="demo")
 
 Sessions = async_sessionmaker[AsyncSession]
 
 
-def _run[T](job: Callable[[Sessions], Awaitable[T]]) -> T:
+def _run[T](
+    job: Callable[[Sessions], Awaitable[T]], mode: Mode | None = None, *, clock: bool = True
+) -> T:
+    """Exécute `job` sur la chaîne `mode` (défaut : STATPULSE_MODE) avec l'horloge de ce mode."""
+
     async def main() -> T:
-        if not get_settings().database_url:
+        settings = get_settings()
+        if not settings.database_url:
             typer.echo("DATABASE_URL n'est pas défini (voir .env.example).", err=True)
             raise typer.Exit(2)
-        engine = create_engine()
+        chosen: Mode = mode or settings.statpulse_mode
+        engine = create_engine(mode=chosen)
+        sessions = create_session_factory(engine)
         try:
-            return await job(create_session_factory(engine))
+            if clock:
+                async with sessions() as session:
+                    try:
+                        await demo.load_clock(
+                            session, settings.model_copy(update={"statpulse_mode": chosen})
+                        )
+                    except demo.DemoNotStarted as exc:
+                        typer.echo(str(exc), err=True)
+                        raise typer.Exit(2) from exc
+            return await job(sessions)
         finally:
+            set_clock(SystemClock())
             await engine.dispose()
 
     return asyncio.run(main())
@@ -114,14 +136,30 @@ def provider_status() -> None:
 @ingest_app.command("backfill")
 def ingest_backfill(
     competition: Annotated[
-        list[int], typer.Option("--competition", "-c", help="id API-Sports (39...)")
-    ],
-    season: Annotated[list[int], typer.Option("--season", "-s", help="année de début (2024)")],
+        list[int] | None, typer.Option("--competition", "-c", help="id API-Sports (39...)")
+    ] = None,
+    season: Annotated[
+        list[int] | None, typer.Option("--season", "-s", help="année de début (2024)")
+    ] = None,
+    all_: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Les 7 compétitions, saisons 2024 puis 2023 puis 2022 (commande quotidienne).",
+        ),
+    ] = False,
 ) -> None:
     """Référence, matchs, absences et stats joueurs. Reprend là où il s'est arrêté."""
+    if all_:
+        plan = sync.full_backfill_plan()
+    elif competition and season:
+        plan = [(c, s) for c in competition for s in season]
+    else:
+        typer.echo("Préciser --competition et --season, ou --all.", err=True)
+        raise typer.Exit(2)
 
     async def job(sessions: Sessions, provider: ApiSportsProvider) -> dict[str, Any]:
-        return await sync.backfill(sessions, provider, competition, season)
+        return await sync.backfill_plan(sessions, provider, plan)
 
     info = _run(_provider_job(job))
     if info.get("next"):
@@ -311,27 +349,43 @@ def predict(
             typer.echo(f"\nPublié : ligne {published.ledger_seq} du journal.")
 
 
+CHAIN_LABEL = {"normal": "production", "demo": "démo"}
+
+
 @ledger_app.command("verify")
-def ledger_verify() -> None:
+def ledger_verify(
+    chain: Annotated[
+        str, typer.Option("--chain", help="normal | demo | both (défaut : les deux chaînes)")
+    ] = "both",
+) -> None:
     """Recalcule toute la chaîne et signale la première rupture (code 1)."""
+    if chain not in ("normal", "demo", "both"):
+        typer.echo("--chain doit valoir normal, demo ou both.", err=True)
+        raise typer.Exit(2)
 
     async def job(sessions: Sessions) -> ledger.VerifyReport:
         async with sessions() as session:
             return await ledger.verify(session)
 
-    report = _run(job)
-    if report.ok:
+    broken = False
+    modes: list[Mode] = ["normal", "demo"] if chain == "both" else [chain]  # type: ignore[list-item]
+    for mode in modes:
+        report = _run(job, mode, clock=False)
+        label = CHAIN_LABEL[mode]
+        if report.ok:
+            typer.echo(
+                f"Journal {label} intact : {report.checked} ligne(s), "
+                f"{report.sealed_days_checked} jour(s) scellé(s)."
+            )
+            continue
+        broken = True
         typer.echo(
-            f"Journal intact : {report.checked} ligne(s), "
-            f"{report.sealed_days_checked} jour(s) scellé(s)."
+            f"Journal {label} : RUPTURE à la ligne {report.first_break_seq} : {report.reason} "
+            f"({report.checked} ligne(s) valides avant).",
+            err=True,
         )
-        return
-    typer.echo(
-        f"RUPTURE à la ligne {report.first_break_seq} : {report.reason} "
-        f"({report.checked} ligne(s) valides avant).",
-        err=True,
-    )
-    raise typer.Exit(1)
+    if broken:
+        raise typer.Exit(1)
 
 
 @ledger_app.command("cancel")
@@ -363,3 +417,115 @@ def ledger_seal() -> None:
             return await ledger.seal_days(session)
 
     typer.echo(f"{_run(job)} jour(s) scellé(s).")
+
+
+def _parse_demo_start(value: str) -> datetime:
+    """Date seule = 08:00 UTC ce jour-là (avant les matchs) ; sinon instant ISO (UTC)."""
+    if len(value) == 10:
+        return datetime.fromisoformat(value).replace(hour=8, tzinfo=UTC)
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+@demo_app.command("start")
+def demo_start(
+    date_: Annotated[
+        str, typer.Option("--date", help="Date simulée de départ (AAAA-MM-JJ = 08:00 UTC).")
+    ],
+    speed: Annotated[
+        float, typer.Option("--speed", help="Vitesse (24 = 1 jour par heure ; 0 = manuel).")
+    ] = 0.0,
+) -> None:
+    """Démarre l'horloge démo (la chaîne démo doit être vide ou postérieure)."""
+    try:
+        when = _parse_demo_start(date_)
+    except ValueError as exc:
+        typer.echo(f"--date invalide : {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+    async def job(sessions: Sessions) -> str | None:
+        async with sessions() as session, session.begin():
+            last = await demo_ops.last_entry_time(session)
+            if last is not None and last > when:
+                return last.isoformat()
+            await demo.start(session, when, speed)
+            return None
+
+    conflict = _run(job, "demo", clock=False)
+    if conflict:
+        typer.echo(
+            f"La chaîne démo contient déjà des lignes jusqu'au {conflict} : "
+            "statpulse demo reset avant de repartir plus tôt.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    typer.echo(f"Démo démarrée au {when.isoformat()} (vitesse {speed:g}).")
+
+
+@demo_app.command("advance")
+def demo_advance(
+    days: Annotated[float, typer.Option("--days", help="Jours simulés à avancer.")] = 0.0,
+    hours: Annotated[float, typer.Option("--hours", help="Heures simulées à avancer.")] = 0.0,
+) -> None:
+    """Avance l'horloge démo et exécute, à leur heure, les tâches dues (J-1, H-45, règlement)."""
+    if days < 0 or hours < 0 or days + hours == 0:
+        typer.echo("Préciser une durée positive (--days et/ou --hours).", err=True)
+        raise typer.Exit(2)
+
+    async def job(sessions: Sessions) -> dict[str, Any]:
+        return await demo_ops.advance(sessions, timedelta(days=days, hours=hours))
+
+    try:
+        done = _run(job, "demo")
+    except demo.DemoNotStarted as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Heure simulée : {done['now']}")
+    typer.echo(
+        f"Pronostics publiés : {done.get('published', 0)} · recalculs : "
+        f"{done.get('superseded', 0)} remplacés, {done.get('unchanged', 0)} inchangés, "
+        f"{done.get('published_late', 0)} tardifs · règlements : {done.get('settled', 0)} · "
+        f"jours scellés : {done.get('sealed', 0)}"
+    )
+    for error in done.get("errors", [])[:10]:
+        typer.echo(f"  ! {error}")
+
+
+@demo_app.command("status")
+def demo_status() -> None:
+    """Heure simulée, avancement et contenu de la chaîne démo."""
+
+    async def job(sessions: Sessions) -> dict[str, Any]:
+        return await demo_ops.status(sessions)
+
+    info = _run(job, "demo", clock=False)
+    if not info["started"]:
+        typer.echo("Démo non démarrée : statpulse demo start --date 2025-01-15")
+        return
+    typer.echo(f"Heure simulée      : {info['now']} (vitesse {info['speed']:g})")
+    typer.echo(f"Tâches exécutées   : jusqu'au {info['processed_until']}")
+    typer.echo(
+        f"Chaîne démo        : {info['entries']} ligne(s), {info['predictions']} pronostic(s), "
+        f"{info['settlements']} règlement(s)"
+    )
+    tr = info["track_record"]
+    if tr["settled"]:
+        typer.echo(
+            f"Track record démo  : {tr['settled']} réglés · favori gagnant "
+            f"{100 * tr['favourite_win_rate']:.1f} % · log loss {tr['log_loss']:.4f}"
+        )
+
+
+@demo_app.command("reset")
+def demo_reset(
+    yes: Annotated[bool, typer.Option("--yes", help="Confirmer la remise à zéro.")] = False,
+) -> None:
+    """Vide la chaîne démo et l'horloge démo (jamais la chaîne de production)."""
+    if not yes:
+        typer.echo("Ajouter --yes pour vider la chaîne démo.", err=True)
+        raise typer.Exit(2)
+
+    async def job(sessions: Sessions) -> str:
+        return await demo_ops.reset(sessions)
+
+    typer.echo(f"Chaîne démo vidée (schéma {_run(job, 'demo', clock=False)}).")
