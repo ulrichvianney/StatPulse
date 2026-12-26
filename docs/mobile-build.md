@@ -9,8 +9,12 @@ l'émulateur.
 - `app.json` : configuration statique (icône, splash, plugins).
 - `app.config.ts` : ce qui dépend de l'environnement. Les identifiants iOS et Android viennent
   de `APP_BUNDLE_ID` et prennent un suffixe `.dev` ou `.preview` selon `APP_VARIANT` ; le nom et
-  le schéma reçoivent le même suffixe. Avec `EAS_PROJECT_ID`, l'app reçoit aussi le projectId
-  (jetons Expo Push) et l'URL des mises à jour.
+  le schéma reçoivent le même suffixe. Le projectId EAS (jetons Expo Push) vient de
+  `EAS_PROJECT_ID`, sinon de `extra.eas.projectId` dans `app.json`. Hors développement,
+  `EXPO_PUBLIC_API_URL` doit être une URL `https://` : la configuration refuse sinon de se
+  charger (une app de store pointant sur `localhost` serait inutilisable).
+- L'identifiant par défaut `app.statpulse.mobile` est provisoire. Il devient définitif à la
+  première publication sur un store : choisir avant un domaine inversé que vous détenez.
 - `eas.json` : trois profils.
   - `development` : client de développement, APK interne, simulateur iOS.
   - `preview` : build interne, APK.
@@ -25,12 +29,24 @@ l'émulateur.
 npm i -g eas-cli
 eas login
 cd apps/mobile
-eas init                      # crée le projet, donne EAS_PROJECT_ID
-eas env:create --name APP_BUNDLE_ID --value app.statpulse.mobile --environment production
+eas init                      # crée le projet et affiche son projectId
+```
+
+`eas init` ne peut pas modifier une configuration dynamique : recopier le projectId (public)
+dans `app.json`, sous `expo.extra.eas.projectId`, et commiter. Ensuite, pour chaque
+environnement EAS (`development`, `preview`, `production`), déclarer les variables publiques :
+
+```powershell
+eas env:create --name APP_BUNDLE_ID --value <identifiant> --environment production --visibility plaintext
+eas env:create --name EXPO_PUBLIC_API_URL --value https://<api> --environment production --visibility plaintext
+# idem pour preview (API en HTTPS obligatoire) et, au besoin, development
 eas build --profile development --platform android
 eas build --profile production --platform all
 eas submit --profile production --platform ios
 ```
+
+Le profil `development` iOS produit un build pour le simulateur, qui ne s'installe pas sur un
+iPhone.
 
 Avant la production, il faut :
 
@@ -41,7 +57,9 @@ Avant la production, il faut :
 - **RevenueCat** : les produits hebdomadaire, mensuel et annuel dans l'offre courante, les clés
   SDK publiques iOS et Android, et le webhook signé vers l'API (`REVENUECAT_WEBHOOK_SECRET`
   côté serveur).
-- **Google Sign-In** : des identifiants clients OAuth iOS, Android et web.
+- **Google Sign-In** : des identifiants clients OAuth iOS, Android et web ; côté Android, un
+  client par identifiant de paquet (empreinte SHA-1). Côté serveur, `APPLE_CLIENT_IDS` et
+  `GOOGLE_CLIENT_IDS` listent les identifiants acceptés, variantes `.dev` et `.preview` comprises.
 
 ## Client de développement Android sous Windows
 
