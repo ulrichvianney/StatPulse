@@ -1,4 +1,4 @@
-"""Fixtures des tests de l'API : jeu synthétique du moteur (aucune donnée fournisseur réelle)."""
+"""Fixtures des tests du worker : jeu synthétique du moteur (aucune donnée fournisseur réelle)."""
 
 from __future__ import annotations
 

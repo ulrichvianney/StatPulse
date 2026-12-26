@@ -15,8 +15,10 @@ app = Celery("statpulse", broker=REDIS_URL, backend=REDIS_URL, include=["statpul
 app.conf.timezone = "UTC"
 app.conf.enable_utc = True
 
-# Planification de production (heures UTC). Une échéance manquée n'est pas rattrapée en double :
-# chaque tâche est idempotente et prend un verrou.
+# Planification de production (heures UTC). Chaque tâche est idempotente et prend un verrou : deux
+# déclenchements ne produisent jamais deux effets. Une échéance manquée (worker arrêté) n'est
+# pas rattrapée : la suivante reprend (J-1 manqué = publication tardive au recalcul H-45).
+# Beat est intégré au worker (-B) : UNE seule réplique du conteneur worker (docs/adr/0009).
 PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
     "night-sync": {"task": "statpulse.night_sync", "schedule": crontab(hour=3, minute=0)},
     "day-before": {"task": "statpulse.day_before", "schedule": crontab(hour=18, minute=0)},
@@ -28,9 +30,10 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
         "schedule": crontab(day_of_week=1, hour=4, minute=0),
     },
 }
-# Mode démo : l'horloge simulée avance seule (vitesse > 0) ; aucune tâche de production.
+# Mode démo : un tick par minute ; sans effet tant que la vitesse en base est nulle ou que la
+# démo n'est pas démarrée. Aucune tâche de production.
 DEMO_SCHEDULE: dict[str, dict[str, Any]] = {
-    "demo-tick": {"task": "statpulse.demo_tick", "schedule": 60.0},
+    "demo-tick": {"task": "statpulse.demo_tick", "schedule": 60.0, "options": {"expires": 55}},
 }
 EXAMPLE_BEAT_SCHEDULE = {
     "ping-every-minute": {"task": "statpulse.ping", "schedule": 60.0},
@@ -42,7 +45,7 @@ def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
     if not settings.statpulse_beat_enabled:
         return {}
     if settings.statpulse_mode == "demo":
-        return DEMO_SCHEDULE if settings.statpulse_demo_speed > 0 else {}
+        return DEMO_SCHEDULE  # la vitesse réelle est en base (statpulse demo start --speed)
     return PRODUCTION_SCHEDULE
 
 

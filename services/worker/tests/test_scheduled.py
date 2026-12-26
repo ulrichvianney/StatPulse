@@ -43,7 +43,7 @@ def test_beat_is_enabled_only_by_configuration() -> None:
     demo = _settings(statpulse_beat_enabled=True, statpulse_mode="demo", statpulse_demo_speed=24)
     assert beat_schedule(demo) == DEMO_SCHEDULE
     manual = _settings(statpulse_beat_enabled=True, statpulse_mode="demo")
-    assert beat_schedule(manual) == {}
+    assert beat_schedule(manual) == DEMO_SCHEDULE  # la vitesse réelle est lue en base
 
 
 def test_tasks_are_registered() -> None:
@@ -70,7 +70,7 @@ async def _count(engine: AsyncEngine, model: Any) -> int:
 
 
 async def test_scheduled_jobs_are_idempotent(
-    migrated: tuple[AsyncEngine, str], synth: Synthetic
+    migrated: tuple[AsyncEngine, str], synth: Synthetic, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, _ = migrated
     async with AsyncSession(engine) as session, session.begin():
@@ -95,9 +95,37 @@ async def test_scheduled_jobs_are_idempotent(
     assert again.get("superseded", 0) == 0 and again.get("published_late", 0) == 0
     assert await _count(engine, LedgerEntry) == after_recalc
 
+    night = DAY + timedelta(days=1, hours=3)
+
+    # règlement : quota atteint pendant la resynchronisation -> on règle quand même
+    async def quota(sessions: Any, provider: Any, day: date) -> None:
+        raise QuotaExceeded("réserve atteinte")
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", quota)
+    blocked = await scheduled.settle(sessions, object(), now=night)  # type: ignore[arg-type]
+    assert blocked["resync"] == "paused" and blocked["settled"] == 0
+    # une resynchronisation réussie il y a moins de 3 h : ce jour n'est pas relu
+    resynced: list[date] = []
+
+    async def fixtures_ok(sessions: Any, provider: Any, day: date) -> None:
+        resynced.append(day)
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", fixtures_ok)
+    await scheduled.settle(sessions, object(), now=night)  # type: ignore[arg-type]
+    assert resynced == [DAY.date()]
+    async with AsyncSession(engine) as session, session.begin():
+        session.add(
+            JobRun(
+                job_name="sync_fixtures_by_date",
+                status="success",
+                details={"date": DAY.date().isoformat()},
+            )
+        )
+    capped = await scheduled.settle(sessions, object(), now=night)  # type: ignore[arg-type]
+    assert capped["resync_skipped"] == [DAY.date().isoformat()] and resynced == [DAY.date()]
+
     async with AsyncSession(engine) as session, session.begin():
         await finish_fixtures(session, synth, ref, DAY, DAY + timedelta(days=1))
-    night = DAY + timedelta(days=1, hours=3)
     settled = await scheduled.settle(sessions, None, now=night)
     assert settled["settled"] > 0
     assert (await scheduled.settle(sessions, None, now=night))["settled"] == 0
@@ -111,7 +139,7 @@ async def test_scheduled_jobs_are_idempotent(
     async with AsyncSession(engine) as session:
         runs = (await session.execute(select(JobRun.job_name, JobRun.status))).all()
     assert {name for name, _ in runs} >= {"day_before", "near_kickoff", "settle", "seal"}
-    assert all(status == "success" for _, status in runs)
+    assert all(status == "success" for _, status in runs)  # quota de resync : settle réussi
     assert days >= 1
 
 
@@ -137,7 +165,10 @@ async def test_quota_pauses_and_plan_limits_are_noted(
         calls.append(f"fixtures:{day}")
         return {}
 
-    async def injuries_refused(sessions: Any, provider: Any, comp: int, season: int) -> None:
+    async def injuries_refused(
+        sessions: Any, provider: Any, comp: int, season: int, max_age: timedelta
+    ) -> None:
+        assert max_age == scheduled.NIGHT_MAX_AGE
         calls.append(f"injuries:{comp}")
         raise PlanLimitError("Plan gratuit : saisons 2022 à 2024 seulement")
 

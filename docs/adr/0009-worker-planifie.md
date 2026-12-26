@@ -15,17 +15,27 @@ ADR 0006).
 
    | Tâche | Quand | Effet |
    |---|---|---|
-   | `statpulse.night_sync` | 03:00 | matchs de la veille (résultats), du jour et du lendemain ; absences de la saison en cours (7 compétitions) |
-   | `statpulse.day_before` | 18:00 | pronostics `provisional` des matchs du lendemain |
+   | `statpulse.night_sync` | 03:00 | matchs de la veille (résultats), du jour et du lendemain ; absences de la saison en cours (7 compétitions, cache de 20 h : relues chaque nuit) |
+   | `statpulse.day_before` | 18:00 | pronostics `provisional` des matchs du lendemain du créneau (même exécutée en retard après minuit) |
    | `statpulse.near_kickoff` | toutes les 5 min | recalcul des matchs qui commencent dans les 45 min ; `supersede` seulement si une probabilité 1N2 bouge de 0,5 point ou plus |
-   | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si un résultat dû manque |
+   | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si le résultat d'un match pronostiqué manque (au plus une fois par 3 h et par jour, jamais un statut figé : reporté, suspendu, interrompu) |
    | `statpulse.seal` | 00:05 | hash du ou des jours écoulés |
    | `statpulse.weekly_retrain` | lundi 04:00 | préparé, désactivé |
 
 2. **Activation par configuration** : Beat est intégré au conteneur worker (`celery worker -B`),
    mais la planification reste vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai. En mode
-   démo, seul `statpulse.demo_tick` est planifié (chaque minute, si la vitesse est positive) :
-   jamais les tâches de production.
+   démo, seul `statpulse.demo_tick` est planifié (chaque minute) : jamais les tâches de
+   production. La vitesse est lue en base (`demo start --speed`) ; le tick ne fait rien, sans
+   erreur, si la démo n'est pas démarrée ou si sa vitesse est nulle. Il prend le verrou des
+   avances sans attendre : pendant un `demo advance`, il s'efface au lieu de faire la queue.
+   - **Une seule réplique** du conteneur worker : Beat est intégré (`-B`), deux répliques
+     déclencheraient chaque échéance deux fois (sans double effet grâce aux verrous, mais avec
+     des appels inutiles).
+   - **Échéances manquées** : elles ne sont pas rattrapées (worker arrêté à 18:00 : les
+     pronostics J-1 partent au premier recalcul H-45, marqués publiés en retard).
+   - **Délais** : chaque tâche a un `soft_time_limit` et un `time_limit` (de 50 s pour le tick
+     démo à 30 min pour le réentraînement) ; une exécution sautée à cause du verrou est
+     journalisée en avertissement.
 3. **Verrou par tâche** : `pg_try_advisory_lock` sur une clé dérivée du nom de la tâche. Le verrou
    est tenu sur une connexion dédiée en autocommit, qui ne retourne au pool qu'après le
    déverrouillage. Une exécution qui trouve le verrou pris s'arrête sans rien écrire.
@@ -41,8 +51,9 @@ ADR 0006).
      tâche continue.
 
    La synchronisation de nuit coûte au plus 10 appels (3 jours de matchs et 7 compétitions
-   d'absences). Le règlement ne coûte un appel que si un résultat dû manque (réponse en cache
-   une heure).
+   d'absences). Le règlement ne coûte un appel que si un résultat dû manque, au plus 8 par jour
+   et par date de match. Un quota atteint pendant cette resynchronisation n'empêche pas de
+   régler ce qui est déjà en base.
 6. **Idempotence** :
    - J-1 et H-45 passent par les gardes du journal : une ligne vivante par match, et un
      `supersede` seulement si les probabilités bougent ;

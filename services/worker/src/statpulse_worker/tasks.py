@@ -117,7 +117,7 @@ async def demo_tick_job(sessions: async_sessionmaker[AsyncSession]) -> dict[str,
         return done
 
 
-@app.task(name="statpulse.demo_tick")
+@app.task(name="statpulse.demo_tick", soft_time_limit=50, time_limit=58)
 def demo_tick() -> dict[str, Any]:
     """Toujours sur la chaîne démo (schéma `demo`), jamais sur la production."""
 
@@ -140,6 +140,7 @@ def run_scheduled[T](
     """Tâche planifiée du moteur : chaîne de production, horloge réelle."""
 
     async def main() -> T:
+        set_clock(SystemClock())  # production : jamais l'horloge démo d'une tâche précédente
         engine = create_engine(mode="normal")
         try:
             return await job(create_session_factory(engine))
@@ -149,32 +150,32 @@ def run_scheduled[T](
     return asyncio.run(main())
 
 
-@app.task(name="statpulse.night_sync")
+@app.task(name="statpulse.night_sync", soft_time_limit=900, time_limit=960)
 def night_sync() -> dict[str, Any]:
     return run(lambda s, p: scheduled.night_sync(s, p))
 
 
-@app.task(name="statpulse.day_before")
+@app.task(name="statpulse.day_before", soft_time_limit=1200, time_limit=1260)
 def day_before() -> dict[str, Any]:
     return run_scheduled(scheduled.day_before)
 
 
-@app.task(name="statpulse.near_kickoff")
+@app.task(name="statpulse.near_kickoff", soft_time_limit=240, time_limit=280)
 def near_kickoff() -> dict[str, Any]:
     return run_scheduled(scheduled.near_kickoff)
 
 
-@app.task(name="statpulse.settle")
+@app.task(name="statpulse.settle", soft_time_limit=600, time_limit=660)
 def settle() -> dict[str, Any]:
     return run(lambda s, p: scheduled.settle(s, p))
 
 
-@app.task(name="statpulse.seal")
+@app.task(name="statpulse.seal", soft_time_limit=120, time_limit=160)
 def seal() -> dict[str, Any]:
     return run_scheduled(scheduled.seal)
 
 
-@app.task(name="statpulse.weekly_retrain")
+@app.task(name="statpulse.weekly_retrain", soft_time_limit=1800, time_limit=1860)
 def weekly_retrain() -> dict[str, Any]:
     enabled = get_settings().statpulse_retrain_enabled
     return run_scheduled(lambda s: scheduled.weekly_retrain(s, enabled=enabled))

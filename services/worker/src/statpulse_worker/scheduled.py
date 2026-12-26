@@ -16,6 +16,7 @@ les 5 min, règlement toutes les 15 min (3 h après le coup d'envoi), scellement
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
-from statpulse_core.models import Fixture
+from statpulse_core.models import Fixture, JobRun, Prediction
 from statpulse_engine import schedule, settlement
 from statpulse_ingest import sync
 from statpulse_ingest.jobs import track_job
@@ -34,6 +35,10 @@ from statpulse_providers import ApiSportsProvider, ProviderError, QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
 
 Sessions = async_sessionmaker[AsyncSession]
+log = logging.getLogger("statpulse.worker")
+NIGHT_MAX_AGE = timedelta(hours=20)  # absences relues chaque nuit (le cache sinon n'expire pas)
+RESYNC_EVERY = timedelta(hours=3)
+FROZEN_STATUSES = ("PST", "CANC", "ABD", "AWD", "WO", "SUSP", "INT")
 
 
 def lock_key(name: str) -> int:
@@ -70,6 +75,7 @@ async def locked(
     """Exécute `body` sous verrou et dans `job_runs` ; quota atteint = pause, pas échec."""
     async with task_lock(sessions, name) as got:
         if not got:
+            log.warning("tâche %s sautée : une exécution tient déjà le verrou", name)
             return {"skipped": "déjà en cours"}
         try:
             async with track_job(sessions, name) as info:
@@ -115,7 +121,9 @@ async def night_sync(
             await _each(
                 info,
                 f"injuries:{comp.api_sports_id}/{season}",
-                lambda c=comp.api_sports_id: sync.sync_injuries(sessions, provider, c, season),  # type: ignore[misc]
+                lambda c=comp.api_sports_id: sync.sync_injuries(  # type: ignore[misc]
+                    sessions, provider, c, season, max_age=NIGHT_MAX_AGE
+                ),
             )
 
     return await locked(sessions, "night_sync", body)
@@ -126,7 +134,10 @@ async def day_before(sessions: Sessions, *, now: datetime | None = None) -> dict
     when = now or clock.now()
 
     async def body(info: dict[str, Any]) -> None:
-        tomorrow = when.astimezone(UTC).date() + timedelta(days=1)
+        # ancré sur le créneau de 18:00 : exécutée en retard après minuit, elle vise toujours
+        # les matchs du lendemain de ce créneau (et non J+2)
+        slot_day = (when.astimezone(UTC) - timedelta(hours=18)).date()
+        tomorrow = slot_day + timedelta(days=1)
         info.update(await schedule.publish_day_before(sessions, tomorrow, now=now))
 
     return await locked(sessions, "day_before", body)
@@ -157,28 +168,60 @@ async def settle(
 
     async def body(info: dict[str, Any]) -> None:
         if provider is not None:
-            async with sessions() as session:
-                days = set(
-                    (
-                        await session.execute(
-                            select(Fixture.kickoff_at).where(
-                                Fixture.kickoff_at + settlement.SETTLE_DELAY <= when,
-                                Fixture.kickoff_at > when - timedelta(days=2),
-                                Fixture.status.not_in(settlement.FINISHED),
-                                Fixture.status.not_in(("PST", "CANC", "ABD", "AWD", "WO")),
-                            )
-                        )
-                    ).scalars()
-                )
-            for day in sorted({k.astimezone(UTC).date() for k in days}):
-                await _each(
-                    info,
-                    f"fixtures:{day.isoformat()}",
-                    lambda day=day: sync.sync_fixtures_by_date(sessions, provider, day),  # type: ignore[misc]
-                )
+            try:
+                await _resync_due_days(sessions, provider, when, info)
+            except QuotaExceeded:
+                info["resync"] = "paused"  # quota : on règle quand même ce qui est en base
+                info.pop("status", None)
         info.update(await schedule.settle(sessions, now=now))
 
     return await locked(sessions, "settle", body)
+
+
+async def _resync_due_days(
+    sessions: Sessions, provider: ApiSportsProvider, when: datetime, info: dict[str, Any]
+) -> None:
+    """Resynchronise les jours dont un match pronostiqué attend encore son résultat.
+
+    Seulement les matchs qui ont un pronostic dans le journal, jamais un statut figé
+    (reporté, interrompu...), et au plus une fois toutes les 3 h par jour : un match bloqué
+    chez le fournisseur ne vide pas le quota.
+    """
+    async with sessions() as session:
+        kickoffs = set(
+            (
+                await session.execute(
+                    select(Fixture.kickoff_at)
+                    .join(Prediction, Prediction.fixture_id == Fixture.id)
+                    .where(
+                        Fixture.kickoff_at + settlement.SETTLE_DELAY <= when,
+                        Fixture.kickoff_at > when - timedelta(days=2),
+                        Fixture.status.not_in(settlement.FINISHED),
+                        Fixture.status.not_in(FROZEN_STATUSES),
+                    )
+                )
+            ).scalars()
+        )
+        recent = set(
+            (
+                await session.execute(
+                    select(JobRun.details["date"].astext).where(
+                        JobRun.job_name == "sync_fixtures_by_date",
+                        JobRun.status == "success",
+                        JobRun.started_at > clock.real_now() - RESYNC_EVERY,
+                    )
+                )
+            ).scalars()
+        )
+    for day in sorted({k.astimezone(UTC).date() for k in kickoffs}):
+        if day.isoformat() in recent:
+            info.setdefault("resync_skipped", []).append(day.isoformat())
+            continue
+        await _each(
+            info,
+            f"fixtures:{day.isoformat()}",
+            lambda day=day: sync.sync_fixtures_by_date(sessions, provider, day),  # type: ignore[misc]
+        )
 
 
 async def seal(sessions: Sessions, *, now: datetime | None = None) -> dict[str, Any]:
