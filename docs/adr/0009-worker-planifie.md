@@ -31,8 +31,9 @@ ADR 0006).
    - **Une seule réplique** du conteneur worker : Beat est intégré (`-B`), deux répliques
      déclencheraient chaque échéance deux fois (sans double effet grâce aux verrous, mais avec
      des appels inutiles).
-   - **Échéances manquées** : elles ne sont pas rattrapées (worker arrêté à 18:00 : les
-     pronostics J-1 partent au premier recalcul H-45, marqués publiés en retard).
+   - **Échéances manquées** : règlement et scellement sont rattrapés au démarrage du worker
+     (`statpulse.catch_up`, ADR 0011). Un J-1 manqué n'est pas rejoué : les pronostics partent
+     au premier recalcul H-45, marqués publiés en retard.
    - **Délais** : chaque tâche a un `soft_time_limit` et un `time_limit` (de 50 s pour le tick
      démo à 30 min pour le réentraînement) ; une exécution sautée à cause du verrou est
      journalisée en avertissement.

@@ -76,7 +76,8 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   dépôt public (`LEDGER_PUBLISH_*`, jamais réécrit, voir `docs/adr/0010-publication-externe-des-hashes.md`)
 - `uv run statpulse ingest backfill --all` : backfill quotidien des 7 compétitions (plan gratuit)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
-  J-1, H-45, règlement, scellement) actives seulement si `STATPULSE_BEAT_ENABLED=true`
+  J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage) actives seulement si
+  `STATPULSE_BEAT_ENABLED=true`
   (`docs/adr/0009-worker-planifie.md`)
 - `uv run statpulse demo start --date 2025-01-15` · `demo advance --days 3` · `demo status` ·
   `demo reset --yes` : mode démo (horloge simulée, chaîne de journal séparée dans le schéma

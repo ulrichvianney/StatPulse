@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     ledger_publish_repo: str = ""
     ledger_publish_branch: str = "main"
     ledger_publish_token: SecretStr | None = None
+    # Notifications (docs/adr/0011) : envoi Expo Push par le worker, désactivé par défaut
+    notifications_enabled: bool = False
+    expo_access_token: SecretStr | None = None  # facultatif (« enhanced push security »)
     # Comptes (docs/adr/0008) : jetons d'accès courts signés avec JWT_SECRET, jetons de
     # rafraîchissement révocables ; identifiants d'app acceptés pour Apple et Google (séparés
     # par des virgules : bundle id iOS, client id OAuth) ; droit RevenueCat qui donne le VIP.
