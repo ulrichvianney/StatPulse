@@ -605,7 +605,7 @@ export interface components {
             matches: number;
             /**
              * Log Loss
-             * @description Log loss 1N2 par modèle, libellés en français.
+             * @description Log loss 1N2 par modèle, libellés en français ; contient toujours « Combiné B + Elo recalibré » et « Marché (clôture) ».
              */
             log_loss: {
                 [key: string]: number;

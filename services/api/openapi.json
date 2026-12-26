@@ -1367,7 +1367,7 @@
             },
             "type": "object",
             "title": "Log Loss",
-            "description": "Log loss 1N2 par modèle, libellés en français."
+            "description": "Log loss 1N2 par modèle, libellés en français ; contient toujours « Combiné B + Elo recalibré » et « Marché (clôture) »."
           },
           "favourite_hit_rate": {
             "$ref": "#/components/schemas/BacktestFavouriteVsMarket"
