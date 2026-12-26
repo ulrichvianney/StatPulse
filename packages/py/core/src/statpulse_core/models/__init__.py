@@ -7,6 +7,13 @@ from statpulse_core.models.accounts import (
     RevenueCatEvent,
     User,
 )
+from statpulse_core.models.admin import (
+    ADMIN_ROLES,
+    AccountDeletion,
+    AdminSession,
+    AdminUser,
+    AuditLog,
+)
 from statpulse_core.models.base import ANY, Base, utcnow
 from statpulse_core.models.features import FeatureSnapshot, TeamMatchStat
 from statpulse_core.models.ledger import (
@@ -52,6 +59,11 @@ from statpulse_core.models.reference import (
 )
 
 __all__ = [
+    "ADMIN_ROLES",
+    "AccountDeletion",
+    "AdminSession",
+    "AdminUser",
+    "AuditLog",
     "Device",
     "FollowedFixture",
     "Notification",

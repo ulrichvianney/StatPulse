@@ -22,7 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from statpulse_api import auth
 from statpulse_api.main import create_app
 from statpulse_api.runtime import MemoryStore
-from statpulse_core.models import RefreshToken, RevenueCatEvent, User
+from statpulse_core import admin_security
+from statpulse_core.models import AccountDeletion, RefreshToken, RevenueCatEvent, User
 from statpulse_core.settings import Settings
 
 SECRET = "rc-test-secret"
@@ -261,6 +262,10 @@ async def test_delete_account_erases_personal_data(api: tuple[httpx.AsyncClient,
         assert (await session.execute(select(func.count()).select_from(RefreshToken))).scalar() == 0
         event = await session.get(RevenueCatEvent, "e9")
         assert event is not None and event.app_user_id is None and event.payload == {}
+        # trace sans donnée personnelle : empreinte de l'identifiant, origine « self »
+        [trace] = (await session.execute(select(AccountDeletion))).scalars()
+        assert trace.source == "self" and trace.user_ref == admin_security.user_ref(user)
+        assert user not in trace.user_ref
     # rejouer le webhook après suppression : idempotent, ne recrée rien
     replay = _event(user, "INITIAL_PURCHASE", now, now + timedelta(days=30), id="e9")
     assert (await _hook(client, replay)).json()["status"] == "duplicate"

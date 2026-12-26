@@ -1048,6 +1048,7 @@ dependencies = [
     { name = "redis" },
     { name = "statpulse-core" },
     { name = "statpulse-engine" },
+    { name = "statpulse-ingest" },
     { name = "uvicorn" },
 ]
 
@@ -1060,6 +1061,7 @@ requires-dist = [
     { name = "redis", specifier = ">=8.2.1" },
     { name = "statpulse-core", editable = "packages/py/core" },
     { name = "statpulse-engine", editable = "packages/py/engine" },
+    { name = "statpulse-ingest", editable = "packages/py/ingest" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 
@@ -1069,7 +1071,9 @@ version = "0.0.0"
 source = { editable = "packages/py/core" }
 dependencies = [
     { name = "alembic" },
+    { name = "argon2-cffi" },
     { name = "asyncpg" },
+    { name = "cryptography" },
     { name = "pydantic-settings" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
@@ -1077,7 +1081,9 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
+    { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
+    { name = "cryptography", specifier = ">=44" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
 ]

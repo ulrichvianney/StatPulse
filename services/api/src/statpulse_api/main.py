@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from statpulse_api import __version__
 from statpulse_api.accounts import router as accounts_router
+from statpulse_api.admin_routes import router as admin_router
 from statpulse_api.auth import IdTokenVerifier
 from statpulse_api.me import router as me_router
 from statpulse_api.routes import router
@@ -80,6 +81,7 @@ def create_app(
     app.include_router(router)
     app.include_router(accounts_router)
     app.include_router(me_router)
+    app.include_router(admin_router)
     return app
 
 

@@ -11,6 +11,7 @@ dependencies = [
     "redis>=8.2.1",
     "statpulse-core",
     "statpulse-engine",
+    "statpulse-ingest",
     "uvicorn>=0.58.0",
 ]
 
@@ -24,3 +25,4 @@ packages = ["src/statpulse_api"]
 [tool.uv.sources]
 statpulse-core = { workspace = true, editable = true }
 statpulse-engine = { workspace = true, editable = true }
+statpulse-ingest = { workspace = true, editable = true }

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
@@ -21,8 +21,9 @@ from statpulse_api.runtime import (
     runtime,
     session_dep,
 )
+from statpulse_core import admin_security
 from statpulse_core.clock import real_now
-from statpulse_core.models import AuthIdentity, Entitlement, User
+from statpulse_core.models import AccountDeletion, AuthIdentity, Entitlement, User
 from statpulse_core.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -265,10 +266,20 @@ async def delete_me(user_id: CurrentUser, session: Session) -> Response:
     contenu. L'abonnement lui-même se résilie dans l'App Store ou Google Play.
     """
     user = await auth.load_user(session, user_id)
-    await revenuecat.scrub_user(session, user_id)
-    await session.delete(user)  # identités, jetons et droits : ON DELETE CASCADE
+    await delete_account(session, user, source="self")
     await session.commit()
     return Response(status_code=204)
+
+
+async def delete_account(
+    session: AsyncSession, user: User, *, source: Literal["self", "admin"]
+) -> None:
+    """Efface le compte et ses données personnelles ; garde une trace sans donnée personnelle
+    (empreinte de l'identifiant, date, origine). L'appelant valide la transaction."""
+    user_id = user.id
+    await revenuecat.scrub_user(session, user_id)
+    await session.delete(user)  # identités, jetons et droits : ON DELETE CASCADE
+    session.add(AccountDeletion(user_ref=admin_security.user_ref(user_id), source=source))
 
 
 @router.post(
