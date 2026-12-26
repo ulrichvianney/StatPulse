@@ -301,8 +301,11 @@ async def list_ledger_days(
         rt = runtime(request)
         days = await queries.ledger_days(session, now, rt.mode, limit)
         repo = rt.settings.ledger_publish_repo.strip() if rt.mode == "normal" else ""
-        url = f"https://github.com/{repo}" if repo else None
-        return {"data": schemas.LedgerDays(days=days, repository=url), "_ttl": 60}
+        # même contrôle que la publication (propriétaire/dépôt), sinon pas de lien
+        owner, _, name = repo.partition("/")
+        url = f"https://github.com/{repo}" if owner and name and "/" not in name else None
+        ttl = min(60, rt.settings.api_cache_ttl_seconds)
+        return {"data": schemas.LedgerDays(days=days, repository=url), "_ttl": ttl}
 
     return await serve(request, response, session, produce, params={"limit": limit})
 
