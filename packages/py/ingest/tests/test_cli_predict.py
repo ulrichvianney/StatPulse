@@ -50,7 +50,7 @@ runner = CliRunner()
 
 
 def fake_run(value: Any) -> Callable[[Any], Any]:
-    def run(job: Any) -> Any:
+    def run(job: Any, *args: Any, **kwargs: Any) -> Any:
         return value
 
     return run
@@ -101,12 +101,15 @@ def test_predict_reports_errors_without_traceback(monkeypatch: pytest.MonkeyPatc
 def test_ledger_verify_ok_and_break(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "_run", fake_run(ledger.VerifyReport(True, 12, sealed_days_checked=3)))
     ok = runner.invoke(cli.app, ["ledger", "verify"])
-    assert ok.exit_code == 0 and "Journal intact : 12 ligne(s), 3 jour(s) scellé(s)." in ok.output
+    assert ok.exit_code == 0
+    assert "Journal production intact : 12 ligne(s), 3 jour(s) scellé(s)." in ok.output
+    assert "Journal démo intact" in ok.output  # les deux chaînes par défaut
 
     broken = ledger.VerifyReport(False, 4, 5, "ligne altérée")
     monkeypatch.setattr(cli, "_run", fake_run(broken))
-    bad = runner.invoke(cli.app, ["ledger", "verify"])
+    bad = runner.invoke(cli.app, ["ledger", "verify", "--chain", "demo"])
     assert bad.exit_code == 1 and "RUPTURE à la ligne 5 : ligne altérée" in bad.output
+    assert runner.invoke(cli.app, ["ledger", "verify", "--chain", "x"]).exit_code == 2
 
 
 def test_ledger_cancel_requires_a_reason(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,3 +117,21 @@ def test_ledger_cancel_requires_a_reason(monkeypatch: pytest.MonkeyPatch) -> Non
     assert runner.invoke(cli.app, ["ledger", "cancel", "--seq", "3"]).exit_code == 2
     done = runner.invoke(cli.app, ["ledger", "cancel", "--seq", "3", "--reason", "match reporté"])
     assert done.exit_code == 0 and "Ligne 3 annulée par la ligne 9." in done.output
+
+
+def test_demo_start_date_and_full_backfill_plan() -> None:
+    from datetime import UTC, datetime
+
+    from statpulse_ingest.cli import _parse_demo_start
+    from statpulse_ingest.sync import full_backfill_plan
+
+    assert _parse_demo_start("2025-01-15") == datetime(2025, 1, 15, 8, tzinfo=UTC)
+    assert _parse_demo_start("2025-01-15T12:30:00Z") == datetime(2025, 1, 15, 12, 30, tzinfo=UTC)
+    plan = full_backfill_plan()
+    assert len(plan) == 21 and plan[0] == (39, 2024) and plan[-1][1] == 2022
+    assert [s for _, s in plan[:7]] == [2024] * 7  # la saison la plus récente d'abord
+
+
+def test_backfill_requires_a_plan() -> None:
+    result = runner.invoke(cli.app, ["ingest", "backfill"])
+    assert result.exit_code == 2 and "--all" in result.output

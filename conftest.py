@@ -33,6 +33,7 @@ async def db_schema() -> AsyncIterator[tuple[AsyncEngine, str]]:
         yield engine, schema
     finally:
         async with engine.begin() as conn:
+            await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}_demo" CASCADE'))
             await conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         await engine.dispose()
 

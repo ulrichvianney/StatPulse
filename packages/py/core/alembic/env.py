@@ -36,7 +36,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_engine()
+    engine = create_engine(mode="normal")  # jamais le search_path démo pour migrer
     async with engine.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await engine.dispose()

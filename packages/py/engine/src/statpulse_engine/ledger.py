@@ -22,6 +22,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.util import identity_key
 
+from statpulse_core import clock
+from statpulse_core.clock import Mode
 from statpulse_core.models import (
     GENESIS_HASH,
     FeatureSnapshot,
@@ -33,6 +35,27 @@ from statpulse_core.models import (
 from statpulse_engine.hashing import canonical_hash, canonical_json, sha256_hex
 
 LEDGER_LOCK_KEY = 727_001  # verrou consultatif : une seule écriture à la fois dans la chaîne
+DEMO_LEDGER_LOCK_KEY = 727_002  # chaîne démo : verrou distinct
+# La chaîne démo part d'un autre genesis : elle ne peut pas passer pour la chaîne de production.
+DEMO_GENESIS_HASH = sha256_hex("statpulse:demo:genesis")
+
+
+async def chain_mode(session: AsyncSession) -> Mode:
+    """Chaîne de la session : `demo` si `statpulse.mode = demo` (voir statpulse_core.db)."""
+    cached = session.info.get("statpulse_chain_mode")
+    if cached is None:
+        value = (
+            await session.execute(text("SELECT current_setting('statpulse.mode', true)"))
+        ).scalar()
+        cached = "demo" if value == "demo" else "normal"
+        session.info["statpulse_chain_mode"] = cached
+    return "demo" if cached == "demo" else "normal"
+
+
+def genesis_hash(mode: Mode) -> str:
+    return DEMO_GENESIS_HASH if mode == "demo" else GENESIS_HASH
+
+
 BATCH = 5000
 
 
@@ -111,7 +134,8 @@ def config_digest(config: dict[str, Any]) -> str:
 
 async def lock(session: AsyncSession) -> None:
     """Verrou consultatif de la chaîne, tenu jusqu'à la fin de la transaction (réentrant)."""
-    await session.execute(text("SELECT pg_advisory_xact_lock(:k)").bindparams(k=LEDGER_LOCK_KEY))
+    key = DEMO_LEDGER_LOCK_KEY if await chain_mode(session) == "demo" else LEDGER_LOCK_KEY
+    await session.execute(text("SELECT pg_advisory_xact_lock(:k)").bindparams(k=key))
 
 
 async def append(
@@ -135,8 +159,8 @@ async def append(
         await session.execute(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(1))
     ).scalar_one_or_none()
     seq = 1 if last is None else last.seq + 1
-    prev_hash = GENESIS_HASH if last is None else last.hash
-    created_at = (now or datetime.now(UTC)).astimezone(UTC)
+    prev_hash = genesis_hash(await chain_mode(session)) if last is None else last.hash
+    created_at = (now or clock.now()).astimezone(UTC)
     if last is not None and created_at < last.created_at:
         created_at = last.created_at  # l'horloge ne remonte jamais dans la chaîne
     last_sealed = (
@@ -267,7 +291,7 @@ async def verify(session: AsyncSession) -> VerifyReport:
     ligne), hash recalculé égal au hash stocké, références valides, pronostic référencé
     présent et conforme au contenu haché, hashes quotidiens égaux au dernier hash du jour.
     """
-    expected_seq, prev_hash, checked = 1, GENESIS_HASH, 0
+    expected_seq, prev_hash, checked = 1, genesis_hash(await chain_mode(session)), 0
     published: set[int] = set()  # pronostics déjà référencés par une ligne
     preexisting = set(session.identity_map.values())  # objets de l'appelant : jamais détachés
     loaded: list[Any] = []
@@ -386,7 +410,7 @@ async def seal_days(session: AsyncSession, today: date | None = None) -> int:
     Un jour n'est scellé qu'une fois terminé : le dernier hash du jour ne bouge plus.
     """
     await lock(session)
-    limit = datetime.combine(today or datetime.now(UTC).date(), datetime.min.time(), tzinfo=UTC)
+    limit = datetime.combine(today or clock.now().date(), datetime.min.time(), tzinfo=UTC)
     rows = (
         await session.execute(
             text(

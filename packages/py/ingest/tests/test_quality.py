@@ -163,7 +163,9 @@ def test_cli_backfill_without_key_never_prints_secrets(monkeypatch: pytest.Monke
     settings = Settings(_env_file=None, database_url="postgresql://u:p@localhost/x")  # type: ignore[call-arg]
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
     monkeypatch.setattr(
-        cli, "create_engine", lambda: create_async_engine("postgresql+asyncpg://u:p@localhost/x")
+        cli,
+        "create_engine",
+        lambda **_: create_async_engine("postgresql+asyncpg://u:p@localhost/x"),
     )
     result = CliRunner().invoke(cli.app, ["ingest", "backfill", "-c", "39", "-s", "2024"])
     assert result.exit_code == 2
@@ -179,13 +181,15 @@ def test_cli_turns_quota_errors_into_a_readable_message(monkeypatch: pytest.Monk
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
     monkeypatch.setattr(cli, "build_api_sports", lambda *_: FakeProvider())
     monkeypatch.setattr(
-        cli, "create_engine", lambda: create_async_engine("postgresql+asyncpg://u:p@localhost/x")
+        cli,
+        "create_engine",
+        lambda **_: create_async_engine("postgresql+asyncpg://u:p@localhost/x"),
     )
 
     async def quota_job(*_: Any) -> None:
         raise QuotaExceeded("api_sports : 3 requête(s) restante(s) sur 100")
 
-    monkeypatch.setattr(ingest_sync, "backfill", quota_job)
+    monkeypatch.setattr(ingest_sync, "backfill_plan", quota_job)
     result = CliRunner().invoke(cli.app, ["ingest", "backfill", "-c", "39", "-s", "2024"])
     assert result.exit_code == 1
     assert "Quota atteint" in result.output

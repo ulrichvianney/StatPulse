@@ -4,10 +4,12 @@ from statpulse_core.models.base import ANY, Base, utcnow
 from statpulse_core.models.features import FeatureSnapshot, TeamMatchStat
 from statpulse_core.models.ledger import (
     GENESIS_HASH,
+    DemoClockState,
     LedgerDailyHash,
     LedgerEntry,
     ModelVersion,
     Prediction,
+    PredictionSettlement,
 )
 from statpulse_core.models.market import OddsSnapshot
 from statpulse_core.models.matches import (
@@ -40,6 +42,8 @@ __all__ = [
     "Base",
     "Competition",
     "GENESIS_HASH",
+    "DemoClockState",
+    "PredictionSettlement",
     "FeatureFlag",
     "FeatureSnapshot",
     "Fixture",

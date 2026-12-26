@@ -57,7 +57,9 @@ curl localhost:8000/health
 | `uv run statpulse provider status` | plan API-Sports détecté et quota du jour |
 | `uv run statpulse ingest backfill -c 39 -s 2024` | ingestion d'une compétition-saison (reprend si interrompu) |
 | `uv run statpulse predict --fixture <id> --as-of 2025-01-12` | pronostic d'un match (`--publish` : journal immuable) |
-| `uv run statpulse ledger verify` | recalcule la chaîne de hashes du journal |
+| `uv run statpulse ledger verify` | recalcule les chaînes de hashes (production et démo) |
+| `uv run statpulse ingest backfill --all` | backfill des 7 compétitions, saisons 2024 à 2022 (à relancer chaque jour) |
+| `uv run statpulse demo start --date 2025-01-15` · `demo advance --days 1` · `demo status` · `demo reset --yes` | mode démo : matchs passés rejoués sur une chaîne séparée |
 | `uv run statpulse data-report` | couverture par compétition-saison |
 | `uv run statpulse unmatched list` · `adopt <id>` · `map <id> <clé>` | équipes non rapprochées |
 

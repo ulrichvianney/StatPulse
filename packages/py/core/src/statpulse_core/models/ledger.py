@@ -10,12 +10,15 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
     Float,
     ForeignKey,
     Index,
+    Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -34,6 +37,14 @@ def _created() -> Any:
     return mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )
+
+
+def _mode() -> Any:
+    """`normal` dans le schéma public, `demo` dans le schéma démo (valeur par défaut du schéma).
+
+    Jamais renseigné par l'application : c'est la base qui le fixe selon la chaîne écrite.
+    """
+    return mapped_column(String(8), nullable=False, server_default="normal")
 
 
 class ModelVersion(Base):
@@ -60,6 +71,7 @@ class Prediction(Base):
         UniqueConstraint("fixture_id", "model_version_id", "as_of", name="uq_prediction_run"),
         CheckConstraint("status IN ('provisional', 'final')", name="ck_predictions_status"),
         Index("ix_predictions_fixture", "fixture_id"),
+        CheckConstraint("mode = 'normal'", name="ck_predictions_mode"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -76,6 +88,7 @@ class Prediction(Base):
     output: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     output_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = _created()
+    mode: Mapped[str] = _mode()
 
 
 class LedgerEntry(Base):
@@ -95,6 +108,7 @@ class LedgerEntry(Base):
             name="ck_ledger_shape",
         ),
         CheckConstraint("references_seq IS NULL OR references_seq < seq", name="ck_ledger_ref"),
+        CheckConstraint("mode = 'normal'", name="ck_prediction_ledger_mode"),
         Index("ix_ledger_prediction", "prediction_id"),
         Index(
             "uq_ledger_reference",
@@ -115,6 +129,7 @@ class LedgerEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     prev_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    mode: Mapped[str] = _mode()
 
 
 class LedgerDailyHash(Base):
@@ -126,3 +141,48 @@ class LedgerDailyHash(Base):
     last_seq: Mapped[int] = mapped_column(ForeignKey("prediction_ledger.seq"), nullable=False)
     last_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = _created()
+
+
+class PredictionSettlement(Base):
+    """Règlement d'un pronostic publié : résultat à 90 min et scores de probabilité. Ajout seul.
+
+    `replay` : ligne publiée en rejeu (jamais comptée dans le track record).
+    """
+
+    __tablename__ = "prediction_settlements"
+    __table_args__ = (
+        UniqueConstraint("ledger_seq", name="uq_settlement_ledger_seq"),
+        CheckConstraint("outcome IN ('H', 'D', 'A')", name="ck_settlement_outcome"),
+        CheckConstraint("mode = 'normal'", name="ck_prediction_settlements_mode"),
+        Index("ix_settlements_fixture", "fixture_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    prediction_id: Mapped[int] = mapped_column(ForeignKey("predictions.id"), nullable=False)
+    ledger_seq: Mapped[int] = mapped_column(ForeignKey("prediction_ledger.seq"), nullable=False)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixtures.id"), nullable=False)
+    competition_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    outcome: Mapped[str] = mapped_column(String(1), nullable=False)
+    p_home: Mapped[float] = mapped_column(Float, nullable=False)
+    p_draw: Mapped[float] = mapped_column(Float, nullable=False)
+    p_away: Mapped[float] = mapped_column(Float, nullable=False)
+    log_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    brier: Mapped[float] = mapped_column(Float, nullable=False)
+    favourite_won: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    replay: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    settled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    mode: Mapped[str] = _mode()
+
+
+class DemoClockState(Base):
+    """Horloge du mode démo (une seule ligne) : voir statpulse_core.clock."""
+
+    __tablename__ = "demo_clock"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_demo_clock_single_row"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    sim_anchor: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    real_anchor: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    speed: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    processed_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    started_at: Mapped[datetime] = _created()
