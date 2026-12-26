@@ -2,7 +2,9 @@
 import { expect, test } from "@playwright/test";
 import { accounts, login, wrongCode } from "./support";
 
-test.describe.configure({ mode: "serial" });
+// Pas de nouvel essai : l'entité adoptée, la ligne annulée et les codes TOTP consommés ne
+// peuvent pas être rejoués, un second essai masquerait le vrai échec.
+test.describe.configure({ mode: "serial", retries: 0 });
 
 test("sans session, redirection vers la connexion ; un mauvais code est refusé", async ({ page }) => {
   await page.goto("/admin");
@@ -72,7 +74,8 @@ test("viewer : lecture seule, écriture refusée par l'API", async ({ page }) =>
       headers: { "content-type": "application/json", "x-csrf-token": me.csrf_token },
       body: JSON.stringify({ reason: "Tentative d'un viewer, doit échouer" }),
     });
-    return r.status;
+    return { status: r.status, detail: (await r.json()).detail as string };
   });
-  expect(status).toBe(403);
+  // refus dû au rôle (jeton CSRF valide), pas à une autre vérification
+  expect(status).toEqual({ status: 403, detail: "rôle « operator » requis" });
 });

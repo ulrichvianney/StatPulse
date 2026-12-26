@@ -81,7 +81,9 @@ async def main() -> dict[str, dict[str, str]]:
     demo_sessions = async_sessionmaker(demo_engine, expire_on_commit=False)
     async with demo_sessions() as session, session.begin():
         await demo.start(session, START)
-    await demo_ops.advance(demo_sessions, timedelta(days=2))
+    done = await demo_ops.advance(demo_sessions, timedelta(days=2))
+    if not (done["published"] > 0 and done["sealed"] >= 1):
+        raise SystemExit(f"démo incomplète (rien de publié ou de scellé) : {done}")
     clock.set_clock(clock.SystemClock())
     await demo_engine.dispose()
 
