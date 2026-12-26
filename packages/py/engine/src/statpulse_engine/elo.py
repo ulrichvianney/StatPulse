@@ -77,7 +77,7 @@ class Elo:
         return out
 
     def fit_map(self, diff: Any, result: Any) -> Elo:
-        self.lr = LogisticRegression(C=1e6, max_iter=1000)
+        self.lr = LogisticRegression(alpha=1e-6, max_iter=1000)  # alpha = 1/C, C = 1e6
         self.lr.fit(diff.reshape(-1, 1) / 100, result)
         return self
 

@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -335,3 +335,64 @@ async def test_api_key_not_in_ingest_logs(
     )
     assert "cle-de-test" not in caplog.text
     assert "entité non rapprochée" in caplog.text  # les non-rapprochés sont visibles dans les logs
+
+
+async def test_absence_first_seen_is_never_rewritten_and_backfill_is_estimated(
+    teams: AsyncEngine,
+) -> None:
+    """Point-in-time : `first_seen_at` reste celui de la 1re ingestion ; un backfill est estimé."""
+    await _load_fixtures(teams, load("fixtures_39_2024.json"))
+    body = load("injuries_39_2024.json")
+
+    async def run() -> None:
+        async with async_sessionmaker(teams)() as s, s.begin():
+            resolver = await TeamResolver.load(s, "api_sports")
+            await ingest_injuries(s, body, resolver)
+
+    async def rows() -> list[Any]:
+        async with async_sessionmaker(teams)() as s:
+            stmt = (
+                select(Absence, Fixture.kickoff_at)
+                .join(Fixture, Fixture.id == Absence.fixture_id)
+                .order_by(Absence.id)
+            )
+            return list((await s.execute(stmt)).all())
+
+    await run()
+    first = await rows()
+    await run()
+    second = await rows()
+    assert [a.first_seen_at for a, _ in first] == [a.first_seen_at for a, _ in second]
+    assert all(b.fetched_at >= a.fetched_at for (a, _), (b, _) in zip(first, second, strict=True))
+    # matchs de 2024 ingérés aujourd'hui : vus après le coup d'envoi, donc estimés à -2 h
+    for absence, kickoff in second:
+        assert absence.availability == "estimated"
+        assert absence.available_at_estimated == kickoff - timedelta(hours=2)
+
+
+async def test_absence_type_change_is_dated_and_team_is_frozen(teams: AsyncEngine) -> None:
+    await _load_fixtures(teams, load("fixtures_39_2024.json"))
+    body = load("injuries_39_2024.json")
+
+    async def run(payload: dict[str, Any]) -> None:
+        async with async_sessionmaker(teams)() as s, s.begin():
+            resolver = await TeamResolver.load(s, "api_sports")
+            await ingest_injuries(s, payload, resolver)
+
+    await run(body)
+    async with async_sessionmaker(teams)() as s:
+        before = {a.id: (a.type, a.first_type, a.type_since, a.team_id) for a in
+                  (await s.execute(select(Absence))).scalars()}  # fmt: skip
+    changed = json.loads(json.dumps(body))
+    for item in changed["response"]:
+        item["player"]["type"] = (
+            "Missing Fixture" if item["player"].get("type") == "Questionable" else "Questionable"
+        )
+    await run(changed)
+    async with async_sessionmaker(teams)() as s:
+        after = {a.id: (a.type, a.first_type, a.type_since, a.team_id) for a in
+                 (await s.execute(select(Absence))).scalars()}  # fmt: skip
+    for pk, (type_, first, since, team) in after.items():
+        old_type, old_first, old_since, old_team = before[pk]
+        assert type_ != old_type and first == old_first == old_type  # premier type conservé
+        assert since > old_since and team == old_team

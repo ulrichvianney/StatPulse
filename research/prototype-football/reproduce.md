@@ -81,3 +81,9 @@ explications, pas à la précision (voir `CLAUDE.md`).
   l'Elo ; le moteur reproduit ce comportement tel quel (portage sans changement de maths).
 - Le moteur ne porte pas l'effet « par joueur » appris de `model_abs.py` (`players=True`) :
   il n'est utilisé dans aucun résultat publié.
+
+## Changement du 26/12/2026 : `alpha` au lieu de `C`
+
+`model.py` utilise `LogisticRegression(alpha=1e-6)` au lieu de `C=1e6` (paramètre `C`
+retiré de scikit-learn 1.14 ; alpha = 1/C). Les probabilités sont identiques au bit près, et
+le test de non-régression du moteur (1e-6) passe.

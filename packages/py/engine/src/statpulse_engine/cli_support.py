@@ -38,6 +38,20 @@ QUALITY_NOTES = {
     "sot_missing_fallback_to_A": "tirs cadrés insuffisants : modèle de repli sans tirs cadrés (A)",
     "elo_map_fallback": "conversion Elo calée sur tout l'historique disponible",
 }
+CONFIDENCE_CAPS = {
+    "fallback_model_A": "repli sur le modèle A",
+    "short_history": "moins de 2 saisons d'historique",
+    "elo_map_small": "conversion Elo calée sur moins de 500 matchs",
+    "not_in_previous_season": "équipe promue ou absente de la saison précédente",
+    "lineups_unknown_near_kickoff": "compositions inconnues à moins d'une heure du match",
+}
+AVAILABILITY = {"observed": "vues avant le match", "estimated": "estimées (rejeu)", None: "non"}
+
+
+def _caps(caps: list[str]) -> str:
+    if not caps:
+        return ""
+    return " (plafonnée : " + ", ".join(CONFIDENCE_CAPS.get(c, c) for c in caps) + ")"
 
 
 def render_text(output: dict[str, Any]) -> str:
@@ -59,15 +73,17 @@ def render_text(output: dict[str, Any]) -> str:
         f"Les deux équipes marquent : {pct(pred['p_btts'])}",
         f"Score le plus probable : {score[0]}-{score[1]} ({pct(pred['most_likely_score_p'])}) · "
         f"buts attendus {num(pred['expected_goals_home'])} - {num(pred['expected_goals_away'])}",
-        f"Confiance : {CONFIDENCE[pred['confidence']]}",
+        f"Confiance : {CONFIDENCE[pred['confidence']]}" + _caps(dq.get("confidence_caps") or []),
         "",
         "Qualité des données :",
         f"  modèle de buts {dq['goal_model']} · matchs avec tirs cadrés "
         f"{dq['sot_matches_home']} / {dq['sot_matches_away']} · historique "
         f"{dq['history_matches_home']} / {dq['history_matches_away']} matchs",
         "  absences connues : "
-        f"domicile {'oui' if dq['absences_known_home'] else 'non'}, "
-        f"extérieur {'oui' if dq['absences_known_away'] else 'non'}",
+        f"domicile {AVAILABILITY.get(dq.get('absences_availability_home'), 'non')}, "
+        f"extérieur {AVAILABILITY.get(dq.get('absences_availability_away'), 'non')}",
+        f"  saisons d'historique {dq.get('seasons_home', 0)} / {dq.get('seasons_away', 0)} · "
+        f"conversion Elo sur {dq.get('elo_map_matches', 0)} matchs",
     ]
     for note in dq["notes"]:
         label = QUALITY_NOTES.get(note, note)

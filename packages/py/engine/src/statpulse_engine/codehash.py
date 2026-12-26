@@ -1,8 +1,9 @@
 """Empreinte du code du moteur, écrite dans `model_versions`.
 
-Elle couvre les modules qui déterminent un pronostic (maths, variables, confiance,
-explications), pas la plomberie (CLI, journal). Les fins de ligne sont normalisées pour que
-l'empreinte soit la même sous Windows et Linux.
+Elle couvre automatiquement **tous** les modules Python du paquet `statpulse_engine`, sauf la
+plomberie qui ne change pas un pronostic (CLI, journal, orchestration) : un nouveau module de
+calcul est donc pris en compte sans qu'on ait à l'ajouter à une liste. Les fins de ligne sont
+normalisées pour que l'empreinte soit la même sous Windows et Linux.
 """
 
 from __future__ import annotations
@@ -10,25 +11,19 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-MODEL_FILES = (
-    "config.py",
-    "confidence.py",
-    "contracts.py",
-    "elo.py",
-    "ensemble.py",
-    "explain.py",
-    "features.py",
-    "frame.py",
-    "goals.py",
-    "predictor.py",
-    "weights.py",
-)
+# Modules sans effet sur le contenu d'un pronostic (exclus de l'empreinte)
+# (`service.py` est inclus : il assemble le contenu publié d'un pronostic)
+PLUMBING = frozenset({"__init__.py", "cli_support.py", "codehash.py", "ledger.py"})
+
+
+def model_files() -> list[Path]:
+    root = Path(__file__).parent
+    return sorted(p for p in root.glob("*.py") if p.name not in PLUMBING)
 
 
 def engine_code_hash() -> str:
-    root = Path(__file__).parent
     digest = hashlib.sha256()
-    for name in MODEL_FILES:
-        digest.update(name.encode())
-        digest.update((root / name).read_bytes().replace(b"\r\n", b"\n"))
+    for path in model_files():
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()

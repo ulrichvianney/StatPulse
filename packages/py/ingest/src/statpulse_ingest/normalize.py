@@ -6,11 +6,11 @@ en UTC (règle 8). Les équipes passent par `TeamResolver` (jamais créées en s
 """
 
 from collections import Counter
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -259,27 +259,40 @@ async def _player_ids(session: AsyncSession, players: list[dict[str, Any]]) -> d
     return found
 
 
+ESTIMATED_LEAD = timedelta(hours=2)
+
+
+def _availability(seen_at: datetime, kickoff: datetime) -> dict[str, Any]:
+    """Vue avant le coup d'envoi : observée. Vue après (backfill) : estimée à coup d'envoi - 2 h."""
+    if seen_at < kickoff:
+        return {"availability": "observed", "available_at_estimated": None}
+    return {"availability": "estimated", "available_at_estimated": kickoff - ESTIMATED_LEAD}
+
+
 async def ingest_injuries(
     session: AsyncSession, body: dict[str, Any], resolver: TeamResolver
 ) -> Counter[str]:
     """Absences d'une compétition-saison (`/injuries`), rattachées aux matchs déjà ingérés."""
     counts: Counter[str] = Counter()
     items = body.get("response") or []
-    fixtures = dict(
-        (
+    fixtures = {
+        api_id: (pk, kickoff)
+        for api_id, pk, kickoff in (
             await session.execute(
-                select(Fixture.api_sports_id, Fixture.id).where(
+                select(Fixture.api_sports_id, Fixture.id, Fixture.kickoff_at).where(
                     Fixture.api_sports_id.in_({int(i["fixture"]["id"]) for i in items})
                 )
             )
         ).all()
-    )
+    }
     players = await _player_ids(session, [i["player"] for i in items])
+    now = utcnow()
     for item in items:
-        fixture_pk = fixtures.get(int(item["fixture"]["id"]))
-        if fixture_pk is None:
+        found = fixtures.get(int(item["fixture"]["id"]))
+        if found is None:
             counts["skipped_unknown_fixture"] += 1
             continue
+        fixture_pk, kickoff = found
         team = item["team"]
         team_id = await resolver.resolve(session, team["id"], team["name"])
         if team_id is None:
@@ -292,15 +305,25 @@ async def ingest_injuries(
             "player_id": players[str(p["id"])],
             "type": p.get("type") or "Unknown",
             "reason": p.get("reason"),
+            # figés à la première observation : jamais réécrits par on_conflict_do_update
+            "first_seen_at": now,
+            "fetched_at": now,
+            "first_type": p.get("type") or "Unknown",
+            "type_since": now,
+            **_availability(now, kickoff),
         }
         stmt = insert(Absence).values(**values)
         stmt = stmt.on_conflict_do_update(
             constraint="uq_absences_fixture_player",
+            # équipe, première observation et disponibilité figées ; un changement de type est
+            # daté (`type_since`) pour que le moteur ne le voie qu'à partir de ce moment-là
             set_={
-                "team_id": stmt.excluded.team_id,
                 "type": stmt.excluded.type,
+                "type_since": case(
+                    (Absence.type != stmt.excluded.type, now), else_=Absence.type_since
+                ),
                 "reason": stmt.excluded.reason,
-                "fetched_at": utcnow(),
+                "fetched_at": now,
             },
         )
         await session.execute(stmt)
