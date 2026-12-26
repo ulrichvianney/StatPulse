@@ -8,6 +8,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from statpulse_core import demo
+from statpulse_core.clock import SystemClock, set_clock
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
 from statpulse_engine import demo_ops, service
@@ -19,8 +21,12 @@ from statpulse_worker.app import app
 
 @asynccontextmanager
 async def runtime() -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], ApiSportsProvider]]:
-    """Sessions et fournisseur construits depuis la configuration (clé côté serveur seulement)."""
-    engine = create_engine()
+    """Sessions et fournisseur construits depuis la configuration (clé côté serveur seulement).
+
+    L'ingestion travaille toujours en mode normal et à l'heure réelle, même si le worker est
+    configuré en démo : les matchs, absences et quotas sont des faits du monde réel.
+    """
+    engine = create_engine(mode="normal")
     sessions = create_session_factory(engine)
     provider = build_api_sports(get_settings(), sessions)
     try:
@@ -90,11 +96,13 @@ def predict_upcoming(day: str) -> dict[str, Any]:
 
     async def main() -> dict[str, Any]:
         engine = create_engine()
+        sessions = create_session_factory(engine)
         try:
-            return await predict_upcoming_job(
-                create_session_factory(engine), date.fromisoformat(day), None
-            )
+            async with sessions() as session:  # horloge du mode configuré (démo : simulée)
+                await demo.load_clock(session)
+            return await predict_upcoming_job(sessions, date.fromisoformat(day), None)
         finally:
+            set_clock(SystemClock())
             await engine.dispose()
 
     return asyncio.run(main())

@@ -130,7 +130,7 @@ def provider_status() -> None:
         if plan is Plan.FREE:
             typer.echo("Plan gratuit : saisons 2022 à 2024, 3 pages, pas de paramètre ids.")
 
-    _run(_provider_job(job))
+    _run(_provider_job(job), "normal", clock=False)
 
 
 @ingest_app.command("backfill")
@@ -161,7 +161,7 @@ def ingest_backfill(
     async def job(sessions: Sessions, provider: ApiSportsProvider) -> dict[str, Any]:
         return await sync.backfill_plan(sessions, provider, plan)
 
-    info = _run(_provider_job(job))
+    info = _run(_provider_job(job), "normal", clock=False)
     if info.get("next"):
         typer.echo(
             f"En pause (quota) avant {info['next']} : relancer demain, rien ne sera redépensé."
@@ -185,7 +185,7 @@ def data_report(
         async with sessions() as session:
             return await build_report(session, competition=competition, season=season)
 
-    rows = _run(job)
+    rows = _run(job, "normal", clock=False)
     typer.echo(format_report(rows))
     if strict and (not rows or not all(r.ok for r in rows)):
         raise typer.Exit(1)
@@ -199,7 +199,7 @@ def seed_teams_command() -> None:
         async with sessions() as session, session.begin():
             return await seed_teams(session)
 
-    teams, aliases = _run(job)
+    teams, aliases = _run(job, "normal", clock=False)
     typer.echo(f"{teams} club(s) et {aliases} alias créés.")
 
 
@@ -216,7 +216,7 @@ def seed_team_aliases_command(
         async with sessions() as session, session.begin():
             return await seed_team_aliases(session, file)
 
-    r = _run(job)
+    r = _run(job, "normal", clock=False)
     typer.echo(f"{r.teams_created} équipe(s) et {r.aliases_created} alias API-Sports créés.")
     typer.echo(
         f"Entités non rapprochées résolues : {r.unmatched_resolved} ; restantes : "
@@ -236,7 +236,7 @@ def unmatched_list() -> None:
         async with sessions() as session:
             return await list_unmatched(session)
 
-    rows = _run(job)
+    rows = _run(job, "normal", clock=False)
     if not rows:
         typer.echo("Aucune entité non rapprochée.")
     for e in rows:
@@ -259,7 +259,8 @@ def unmatched_adopt(
             return (await adopt_team(session, entity_id, key)).internal_key
 
     try:
-        typer.echo(f"Équipe créée : {_run(job)}. Relancer le backfill (cache : aucune requête).")
+        key_created = _run(job, "normal", clock=False)
+        typer.echo(f"Équipe créée : {key_created}. Relancer le backfill (cache : aucune requête).")
     except UnmatchedError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -274,7 +275,8 @@ def unmatched_map(entity_id: int, team_key: str) -> None:
             return (await map_team(session, entity_id, team_key)).internal_key
 
     try:
-        typer.echo(f"Rattachée à {_run(job)}. Relancer le backfill (cache : aucune requête).")
+        key_mapped = _run(job, "normal", clock=False)
+        typer.echo(f"Rattachée à {key_mapped}. Relancer le backfill (cache : aucune requête).")
     except UnmatchedError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -443,18 +445,17 @@ def demo_start(
         typer.echo(f"--date invalide : {exc}", err=True)
         raise typer.Exit(2) from exc
 
+    if speed < 0:
+        typer.echo("--speed doit être positif ou nul.", err=True)
+        raise typer.Exit(2)
+
     async def job(sessions: Sessions) -> str | None:
-        async with sessions() as session, session.begin():
-            last = await demo_ops.last_entry_time(session)
-            if last is not None and last > when:
-                return last.isoformat()
-            await demo.start(session, when, speed)
-            return None
+        return await demo_ops.start(sessions, when, speed)
 
     conflict = _run(job, "demo", clock=False)
     if conflict:
         typer.echo(
-            f"La chaîne démo contient déjà des lignes jusqu'au {conflict} : "
+            f"La démo a déjà été exécutée jusqu'au {conflict} : "
             "statpulse demo reset avant de repartir plus tôt.",
             err=True,
         )

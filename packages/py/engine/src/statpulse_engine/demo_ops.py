@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, text
@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from statpulse_core import clock, demo
 from statpulse_core.models import (
     DemoClockState,
+    LedgerDailyHash,
     LedgerEntry,
     Prediction,
     PredictionSettlement,
@@ -53,6 +54,7 @@ async def _require_demo(session: AsyncSession) -> str:
 async def _run_lock(sessions: Sessions) -> AsyncIterator[None]:
     async with sessions() as guard:
         await guard.execute(text("SELECT pg_advisory_lock(:k)").bindparams(k=DEMO_RUN_LOCK))
+        await guard.commit()  # verrou de session : pas de transaction ouverte pendant le run
         try:
             yield
         finally:
@@ -126,9 +128,38 @@ async def status(sessions: Sessions) -> dict[str, Any]:
         }
 
 
+async def start(sessions: Sessions, when: datetime, speed: float = 0.0) -> str | None:
+    """Démarre l'horloge démo à `when`, sauf si la démo a déjà été exécutée au-delà.
+
+    Repartir avant ce qui a déjà tourné (lignes du journal, tâches exécutées, jour scellé)
+    produirait des lignes datées après des coups d'envoi : il faut d'abord `reset`. Renvoie
+    l'instant qui bloque, ou None si l'horloge a été démarrée.
+    """
+    async with _run_lock(sessions), sessions() as session, session.begin():
+        await _require_demo(session)
+        limits: list[datetime] = []
+        last = await last_entry_time(session)
+        if last is not None:
+            limits.append(last)
+        state = await demo.get_state(session)
+        if state is not None:
+            limits.append(state.processed_until)
+        sealed = (await session.execute(select(func.max(LedgerDailyHash.day)))).scalar()
+        if sealed is not None:
+            limits.append(datetime.combine(sealed + timedelta(days=1), time(0), tzinfo=UTC))
+        blocking = max(limits) if limits else None
+        if blocking is not None and when < blocking:
+            return blocking.isoformat()
+        await demo.start(session, when, speed)
+        return None
+
+
 async def reset(sessions: Sessions) -> str:
-    """Vide la chaîne démo (triggers d'ajout seul suspendus le temps du TRUNCATE) et l'horloge."""
-    async with sessions() as session, session.begin():
+    """Vide la chaîne démo (triggers d'ajout seul suspendus le temps du TRUNCATE) et l'horloge.
+
+    Sous le verrou des avances : jamais au milieu d'un `tick` ou d'un `advance`.
+    """
+    async with _run_lock(sessions), sessions() as session, session.begin():
         schema = await _require_demo(session)
         names = ", ".join(f'"{schema}".{t}' for t in CHAIN_TABLES)
         for table in CHAIN_TABLES:

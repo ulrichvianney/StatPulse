@@ -31,7 +31,12 @@ async def get_state(session: AsyncSession) -> DemoClockState | None:
 
 
 async def start(session: AsyncSession, sim_start: datetime, speed: float = 0.0) -> DemoClock:
-    """(Re)démarre l'horloge démo à `sim_start` ; rien n'a encore été exécuté avant cette date."""
+    """(Re)démarre l'horloge démo à `sim_start` ; rien n'a encore été exécuté avant cette date.
+
+    Une date sans fuseau (ex. `STATPULSE_DEMO_START=2025-01-15T08:00:00`) est lue en UTC.
+    """
+    if sim_start.tzinfo is None:
+        sim_start = sim_start.replace(tzinfo=UTC)
     sim_start = sim_start.astimezone(UTC)
     state = await get_state(session)
     if state is None:

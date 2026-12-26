@@ -39,11 +39,20 @@ jamais mélanger ces pronostics rejoués avec le track record réel.
    match aujourd'hui terminé (`FT`, `AET`, `PEN`) était « programmé » à l'heure simulée.
 6. **Remise à zéro** : `statpulse demo reset --yes` vide les tables du schéma démo (triggers
    suspendus le temps du `TRUNCATE`) et l'horloge. La commande vérifie qu'elle tourne sur une
-   session démo et sur un schéma démo ; elle ne touche jamais `public`.
+   session démo et sur un schéma démo ; elle ne touche jamais `public`. `reset` et `demo start`
+   prennent le même verrou que les avances (jamais au milieu d'un `tick`). `demo start` refuse
+   de repartir avant ce qui a déjà tourné (dernière ligne, `processed_until`, lendemain du
+   dernier jour scellé) : sinon des lignes seraient datées après des coups d'envoi.
 7. **Règlement et track record** (`statpulse_engine.settlement`) : règlement une fois par ligne
    vivante (score à 90 min, log loss, Brier, favori gagnant), en ajout seul. Le track record
    exclut les rejeux (`--replay`, ou ligne écrite après le coup d'envoi) et signale moins de 200
-   pronostics réglés.
+   pronostics réglés. Une annulation écrite après le règlement n'efface pas le match du track
+   record : ce qui a été publié avant le coup d'envoi reste compté (honnêteté du track record).
+8. **Ingestion** : les commandes d'ingestion (`ingest`, `seed`, `unmatched`, `provider status`,
+   `data-report`) et les tâches d'ingestion du worker travaillent toujours en mode normal et à
+   l'heure réelle, quel que soit `STATPULSE_MODE`. Les tâches qui publient (`predict`,
+   `predict_upcoming`) chargent l'horloge du mode configuré. `STATPULSE_DEMO_START` sans fuseau
+   est lu en UTC.
 
 ## Conséquences
 

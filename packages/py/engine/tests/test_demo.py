@@ -153,6 +153,10 @@ async def test_reset_empties_only_the_demo_chain(
     engine, demo_engine = chains
     await _start_and_advance(demo_engine, days=1)
     assert await _count(demo_engine, LedgerEntry) > 0
+    # repartir avant ce qui a déjà tourné est refusé sans reset (lignes, tâches, jour scellé)
+    blocking = await demo_ops.start(_sessions(demo_engine), START + timedelta(hours=12))
+    assert blocking is not None and datetime.fromisoformat(blocking) >= START + timedelta(days=1)
+    assert await demo_ops.start(_sessions(demo_engine), START + timedelta(days=1)) is None
     await demo_ops.reset(_sessions(demo_engine))
     assert await _count(demo_engine, LedgerEntry) == 0
     assert (await demo_ops.status(_sessions(demo_engine)))["started"] is False
