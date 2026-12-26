@@ -163,17 +163,20 @@ async def slots(sessions: Sessions, start: datetime, end: datetime) -> list[Slot
                 found.append(Slot(when, order, kind, target))
         day += timedelta(days=1)
     async with sessions() as session:
+        demo = await ledger.chain_mode(session) == "demo"
         rows = (
             await session.execute(
-                select(Fixture.id, Fixture.kickoff_at).where(
+                select(Fixture.id, Fixture.kickoff_at, Fixture.status).where(
                     Fixture.kickoff_at > start - settlement.SETTLE_DELAY,
                     Fixture.kickoff_at <= end + NEAR_KICKOFF,
                 )
             )
         ).all()
-    for fixture_id, kickoff in rows:
+    playable = service.DEMO_PLAYABLE if demo else service.SCHEDULED
+    for fixture_id, kickoff, status in rows:
         near = kickoff - NEAR_KICKOFF
-        if start < near <= end:
+        # un match reporté ou annulé n'est pas recalculé (il serait refusé à chaque fenêtre)
+        if start < near <= end and status in playable:
             found.append(Slot(near, 2, "near_kickoff", fixture_id))
         settle_at = kickoff + settlement.SETTLE_DELAY
         if start < settle_at <= end:
