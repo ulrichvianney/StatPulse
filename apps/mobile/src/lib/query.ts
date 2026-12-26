@@ -14,7 +14,8 @@ export const queryClient = new QueryClient({
       staleTime: 30_000, // l'API met déjà en cache 30 s
       gcTime: 24 * 60 * 60 * 1000, // nécessaire à la persistance : 24 h
       retry: (count, error) =>
-        !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
+        // un seul nouvel essai : un serveur injoignable doit vite laisser place à « Réessayer »
+        !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 1,
       networkMode: "offlineFirst", // hors ligne : on montre le cache plutôt qu'un écran vide
     },
   },

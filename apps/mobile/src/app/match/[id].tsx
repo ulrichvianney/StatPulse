@@ -12,7 +12,7 @@ import { Segmented } from "@/components/chips";
 import { FollowButton } from "@/components/follow-button";
 import { widthClass } from "@/components/probability-bar";
 import { Screen } from "@/components/screen";
-import { EmptyState, ErrorState, SkeletonCard, SkeletonList } from "@/components/states";
+import { EmptyState, ErrorState, LoadingNote, SkeletonCard, SkeletonList } from "@/components/states";
 import { ApiError } from "@/lib/api";
 import { decimal, percent, shortDateTime, shortHash, time } from "@/lib/format";
 import {
@@ -73,7 +73,10 @@ export default function MatchScreen() {
               <Absences fixture={fixture.data.data} prediction={undefined} />
             </>
           ) : prediction.isPending ? (
-            <SkeletonCard lines={4} />
+            <View className="gap-3">
+              <LoadingNote />
+              <SkeletonCard lines={4} />
+            </View>
           ) : prediction.isError && !prediction.data ? (
             <ErrorState error={prediction.error} onRetry={refresh} />
           ) : prediction.data ? (

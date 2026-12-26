@@ -3,11 +3,11 @@
 import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { Pressable, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { ForwardIcon } from "@/components/icons";
 import { Screen } from "@/components/screen";
-import { SkeletonCard } from "@/components/states";
+import { LoadingNote, SkeletonCard } from "@/components/states";
 import { SocialButtons, type SocialPending } from "@/components/social-sign-in";
 import { authError, COUNTRIES, isAdult, needsProfile, parseBirthDate, PASSWORD_MIN, validCountry, validEmail } from "@/lib/account";
 import { queryClient } from "@/lib/query";
@@ -35,7 +35,7 @@ export default function AccountScreen() {
           {notice}
         </Text>
       ) : null}
-      {status === "loading" ? <SkeletonCard /> : status === "anonymous" ? <AuthForm /> : <Profile onDeleted={() => setNotice(t.account.deletion.done)} />}
+      {status === "loading" ? <Loading /> : status === "anonymous" ? <AuthForm /> : <Profile onDeleted={() => setNotice(t.account.deletion.done)} />}
       {status === "signed" ? (
         <>
           <NotificationSettings />
@@ -70,6 +70,15 @@ function Field({
   );
 }
 
+function Loading() {
+  return (
+    <View className="gap-3">
+      <LoadingNote />
+      <SkeletonCard />
+    </View>
+  );
+}
+
 function Button({
   label,
   onPress,
@@ -96,8 +105,9 @@ function Button({
       testID={testID}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!busy, busy: !!busy }}
-      className={`min-h-12 items-center justify-center rounded-pill px-5 ${style} ${busy ? "opacity-60" : "active:opacity-80"}`}
+      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-pill px-5 ${style} ${busy ? "opacity-80" : "active:opacity-80"}`}
     >
+      {busy ? <ActivityIndicator size="small" color={variant === "primary" ? colors.onPrimary : colors.foreground} testID={testID ? `${testID}-busy` : undefined} /> : null}
       <Text className={`font-body-bold text-base ${text}`}>{label}</Text>
     </Pressable>
   );
@@ -292,7 +302,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!me) return <SkeletonCard />;
+  if (!me) return <Loading />;
   const vip = me.entitlements.find((e) => e.active);
   const who = me.email ?? me.providers.map((p) => t.account.providers[p]).join(", ");
 
@@ -427,7 +437,10 @@ function NotificationSettings() {
           />
         </>
       ) : (
-        <SkeletonCard lines={2} />
+        <View className="gap-3">
+          <LoadingNote />
+          <SkeletonCard lines={2} />
+        </View>
       )}
       {message ? <Text className="font-body text-sm text-warning">{message}</Text> : null}
     </View>
@@ -504,7 +517,10 @@ function ResponsibleGaming() {
           </View>
         </>
       ) : (
-        <SkeletonCard lines={2} />
+        <View className="gap-3">
+          <LoadingNote />
+          <SkeletonCard lines={2} />
+        </View>
       )}
       {error ? <Text accessibilityRole="alert" className="font-body text-sm text-warning">{error}</Text> : null}
       <Text className="font-body text-sm text-soft">{r.help}</Text>

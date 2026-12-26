@@ -7,6 +7,7 @@ const fr = {
   common: {
     retry: "Réessayer",
     loading: "Chargement…",
+    slow: "Le serveur met du temps à répondre…",
     close: "Fermer",
     back: "Retour",
     vs: "vs",
@@ -310,6 +311,7 @@ const en: DeepShape<Messages> = {
   common: {
     retry: "Try again",
     loading: "Loading…",
+    slow: "The server is taking a while to respond…",
     close: "Close",
     back: "Back",
     vs: "vs",

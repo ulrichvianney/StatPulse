@@ -68,10 +68,11 @@ async function renew(): Promise<string | null> {
 
 setTokenSource({
   access: async () => {
-    if (useSessionStore.getState().status === "anonymous") return null;
+    // jeton valide (y compris juste après la connexion, avant que le compte soit relu)
+    if (access && access.expiresAt - EARLY_REFRESH_MS >= Date.now()) return access.token;
+    if (!access && useSessionStore.getState().status === "anonymous") return null;
     // jeton absent (démarrage hors ligne) ou bientôt expiré : renouvelé avant d'envoyer
-    if (!access || access.expiresAt - EARLY_REFRESH_MS < Date.now()) return (await refreshOnce()) ?? access?.token ?? null;
-    return access.token;
+    return (await refreshOnce()) ?? access?.token ?? null;
   },
   refresh: renew,
 });

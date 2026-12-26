@@ -1,7 +1,7 @@
 // Suivre un match : alerte quand son analyse est recalculée avant le coup d'envoi. La permission
 // de notification est demandée à ce moment-là (action de l'utilisateur), pas au lancement.
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { queryClient } from "@/lib/query";
 import { api } from "@/lib/api";
@@ -53,9 +53,13 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
         testID="follow"
         className={`min-h-11 flex-row items-center justify-center gap-2 rounded-pill border px-4 ${
           following ? "border-primary bg-primary-soft" : "border-border-strong bg-surface"
-        } ${busy ? "opacity-60" : "active:opacity-80"}`}
+        } ${busy ? "opacity-80" : "active:opacity-80"}`}
       >
-        <BellIcon size={18} color={following ? colors.primary : colors.soft} />
+        {busy ? (
+          <ActivityIndicator size="small" color={following ? colors.primary : colors.soft} />
+        ) : (
+          <BellIcon size={18} color={following ? colors.primary : colors.soft} />
+        )}
         <Text className={`font-body-semibold text-md ${following ? "text-primary" : "text-soft"}`}>
           {following ? t.follow.following : t.follow.follow}
         </Text>

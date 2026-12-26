@@ -53,4 +53,11 @@ describe("session", () => {
     await api.GET("/v1/competitions");
     expect(seen).toEqual([{ path: "/v1/competitions", auth: null }]);
   });
+
+  it("connexion depuis l'état anonyme : la relecture du compte porte le nouveau jeton", async () => {
+    useSessionStore.setState({ status: "anonymous", me: null });
+    await signIn(tokens("acces-neuf", "refresh-neuf"));
+    expect(seen).toEqual([{ path: "/v1/me", auth: "Bearer acces-neuf" }]);
+    expect(useSessionStore.getState()).toMatchObject({ status: "signed", me: ME });
+  });
 });
