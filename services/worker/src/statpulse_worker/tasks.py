@@ -181,7 +181,7 @@ def weekly_retrain() -> dict[str, Any]:
     return run_scheduled(lambda s: scheduled.weekly_retrain(s, enabled=enabled))
 
 
-@app.task(name="statpulse.publish_hashes")
+@app.task(name="statpulse.publish_hashes", soft_time_limit=600, time_limit=660)
 def publish_hashes() -> dict[str, Any]:
     """Copie publique des jours scellés ; désactivée tant que dépôt et jeton manquent."""
 

@@ -34,7 +34,7 @@ ne pouvons pas réécrire discrètement.
    00:05. Elle publie au plus 30 jours en attente par exécution, du plus ancien au plus récent,
    ce qui permet de rattraper un retard progressivement. Elle s'exécute sous verrou et laisse
    une ligne `job_runs`.
-   - Si le dépôt ou le jeton n'est pas configuré, la tâche s'arrête (`skipped`) sans erreur.
+   - Si le dépôt ou le jeton n'est pas configuré, la tâche répond `disabled` sans erreur ni ligne `job_runs`.
    - Une erreur réseau ou GitHub met la tâche en pause (`paused`) : elle reprend le lendemain.
 5. **Commande manuelle** : `uv run statpulse ledger publish [--dry-run]`. Avec `--dry-run`, elle
    liste les jours en attente sans rien écrire.
