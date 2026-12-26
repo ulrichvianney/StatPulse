@@ -28,6 +28,9 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
           <Link href={`/${lang}/track-record`} className="rounded-pill bg-primary px-6 py-3 font-body-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             {h.trackCta}
           </Link>
+          <Link href={`/${lang}/verify`} className="rounded-pill border border-border-strong px-6 py-3 font-body-semibold text-foreground hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            {h.verifyCta}
+          </Link>
         </div>
       </section>
 

@@ -459,6 +459,82 @@
         }
       }
     },
+    "/v1/ledger/days/{day}/entries": {
+      "get": {
+        "tags": [
+          "journal"
+        ],
+        "summary": "Get Ledger Day Entries",
+        "description": "Lignes d'un jour scellé, telles qu'elles sont hachées : n'importe qui peut recalculer la\nchaîne (script `verify_ledger.py` du site) et la comparer au hash publié du jour.",
+        "operationId": "getLedgerDayEntries",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Seq"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 500,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerDayEntries_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Introuvable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/register": {
       "post": {
         "tags": [
@@ -1788,6 +1864,22 @@
         ],
         "title": "Envelope[FixtureDetail]"
       },
+      "Envelope_LedgerDayEntries_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LedgerDayEntries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[LedgerDayEntries]"
+      },
       "Envelope_LedgerDay_": {
         "properties": {
           "meta": {
@@ -2228,6 +2320,88 @@
         ],
         "title": "HealthResponse"
       },
+      "LedgerChainEntry": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "entry_type": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "cancel",
+              "supersede"
+            ],
+            "title": "Entry Type"
+          },
+          "prediction_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Id"
+          },
+          "references_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References Seq"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "description": "Horodatage canonique haché, ex. 2025-01-14T19:00:00.000000Z"
+          },
+          "prev_hash": {
+            "type": "string",
+            "title": "Prev Hash"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "entry_type",
+          "prediction_id",
+          "references_seq",
+          "reason",
+          "payload",
+          "created_at",
+          "prev_hash",
+          "hash"
+        ],
+        "title": "LedgerChainEntry",
+        "description": "Ligne du journal telle qu'elle est hachée : de quoi recalculer `hash` hors de StatPulse,\n`sha256(JSON canonique {seq, entry_type, prediction_id, references_seq, reason, payload,\ncreated_at} + prev_hash)`, `created_at` écrit en UTC avec microsecondes et suffixe Z."
+      },
       "LedgerDay": {
         "properties": {
           "day": {
@@ -2285,6 +2459,72 @@
           "entries"
         ],
         "title": "LedgerDay"
+      },
+      "LedgerDayEntries": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "chain": {
+            "type": "string",
+            "enum": [
+              "production",
+              "demo"
+            ],
+            "title": "Chain"
+          },
+          "genesis_hash": {
+            "type": "string",
+            "title": "Genesis Hash",
+            "description": "prev_hash de la toute première ligne de la chaîne."
+          },
+          "first_seq": {
+            "type": "integer",
+            "title": "First Seq"
+          },
+          "last_seq": {
+            "type": "integer",
+            "title": "Last Seq"
+          },
+          "last_hash": {
+            "type": "string",
+            "title": "Last Hash"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerChainEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "next_after_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next After Seq",
+            "description": "Page suivante : repasser cette valeur dans `after_seq` (absent = fini)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "chain",
+          "genesis_hash",
+          "first_seq",
+          "last_seq",
+          "last_hash",
+          "entries",
+          "next_after_seq"
+        ],
+        "title": "LedgerDayEntries",
+        "description": "Lignes scellées d'un jour : de `first_seq` (après le jour scellé précédent) à `last_seq`."
       },
       "LedgerDays": {
         "properties": {
