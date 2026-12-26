@@ -12,8 +12,10 @@ export default function MatchesScreen() {
   const t = useMessages();
   const locale = useLocale();
   const appNow = useMetaStore((s) => s.now);
+  const metaReady = useMetaStore((s) => s.hydrated);
   const day = appNow ? new Date(appNow) : new Date();
-  const query = useFixtures(localIsoDay(day));
+  // jour de l'app (simulé en démo) : on attend la dernière `meta` connue avant de demander
+  const query = useFixtures(localIsoDay(day), metaReady);
 
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => query.refetch()}>
@@ -24,7 +26,7 @@ export default function MatchesScreen() {
           {t.matches.title}
         </Text>
       </View>
-      {query.isPending ? (
+      {!metaReady || query.isPending ? (
         <SkeletonList />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => query.refetch()} />

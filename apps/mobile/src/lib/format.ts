@@ -25,7 +25,7 @@ export function time(iso: string, locale: Locale, timeZone?: string): string {
   return new Intl.DateTimeFormat(intlLocale(locale), {
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
     timeZone,
   }).format(new Date(iso));
 }
@@ -49,7 +49,7 @@ export function shortDateTime(iso: string, locale: Locale, timeZone?: string): s
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
     timeZone,
   }).format(new Date(iso));
 }

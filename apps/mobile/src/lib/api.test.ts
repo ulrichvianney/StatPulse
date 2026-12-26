@@ -1,0 +1,72 @@
+// Middleware du client API : jeton, renouvellement unique sur 401, jamais sur /v1/auth/*.
+/* eslint-disable @typescript-eslint/no-require-imports -- modules rechargés après le mock de fetch */
+type Api = typeof import("./api") & { meta: typeof import("@/stores/meta").useMetaStore };
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function load(fetchImpl: (req: Request) => Promise<Response>): Api {
+  const fetchMock = jest.fn((input: RequestInfo | URL, init?: RequestInit) =>
+    fetchImpl(input instanceof Request ? input : new Request(String(input), init)),
+  );
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  let mod!: Api;
+  jest.isolateModules(() => {
+    mod = { ...require("./api"), meta: require("@/stores/meta").useMetaStore };
+  });
+  return mod;
+}
+
+describe("client API", () => {
+  it("n'envoie pas de jeton aux routes d'authentification et ne s'y renouvelle jamais", async () => {
+    const seen: (string | null)[] = [];
+    const api = load(async (req) => {
+      seen.push(req.headers.get("Authorization"));
+      return json(401, { detail: "jeton révoqué" });
+    });
+    const refresh = jest.fn(async () => "neuf");
+    api.setTokenSource({ access: () => "ancien", refresh });
+    const { response } = await api.api.POST("/v1/auth/refresh", { body: { refresh_token: "r" } });
+    expect(response.status).toBe(401);
+    expect(seen).toEqual([null]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("plusieurs 401 simultanés : un seul renouvellement, lectures rejouées", async () => {
+    let current = "ancien";
+    const api = load(async (req) => {
+      const auth = req.headers.get("Authorization");
+      if (auth === "Bearer neuf") return json(200, { meta: { mode: "demo", now: "2025-01-15T12:00:00Z" }, data: [] });
+      return json(401, { detail: "expiré" });
+    });
+    const refresh = jest.fn(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      current = "neuf";
+      return current;
+    });
+    api.setTokenSource({ access: () => current, refresh });
+    const results = await Promise.all([
+      api.api.GET("/v1/competitions"),
+      api.api.GET("/v1/track-record"),
+      api.api.GET("/v1/track-record/backtest"),
+    ]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.response.status)).toEqual([200, 200, 200]);
+    // la réponse rejouée met aussi à jour le mode et l'heure de l'app
+    expect(api.meta.getState().mode).toBe("demo");
+  });
+
+  it("une écriture n'est pas rejouée (son corps est consommé)", async () => {
+    let calls = 0;
+    const api = load(async () => {
+      calls += 1;
+      return json(401, { detail: "expiré" });
+    });
+    api.setTokenSource({ access: () => "ancien", refresh: async () => "neuf" });
+    const { response } = await api.api.PUT("/v1/me/notifications", {
+      body: { followed_updates: true, new_predictions: false },
+    });
+    expect(response.status).toBe(401);
+    expect(calls).toBe(1);
+  });
+});

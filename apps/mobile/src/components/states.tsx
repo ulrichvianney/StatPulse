@@ -43,11 +43,13 @@ export function EmptyState({ message }: { message: string }) {
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const t = useMessages();
-  const server = error instanceof ApiError && error.status >= 500;
+  const status = error instanceof ApiError ? error.status : null;
+  const message =
+    status === null ? t.common.networkError : status >= 500 ? t.common.serverError : t.common.requestError;
   return (
     <View className="items-center gap-3 rounded-card border border-border bg-surface px-4 py-6" accessibilityLiveRegion="polite">
       <Text className="text-center font-body text-base text-soft">
-        {server ? t.common.serverError : t.common.networkError}
+        {message}
       </Text>
       <Pressable
         onPress={onRetry}

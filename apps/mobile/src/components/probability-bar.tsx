@@ -25,7 +25,8 @@ export function probabilitiesLabel(
 
 // Largeurs en pas de 1 % : classes Tailwind arbitraires générées à la compilation.
 const WIDTHS = Array.from({ length: 101 }, (_, i) => `w-[${i}%]`);
-export const widthClass = (p: number) => WIDTHS[Math.max(0, Math.min(100, Math.round(p * 100)))];
+export const widthClass = (p: number) =>
+  WIDTHS[Number.isFinite(p) ? Math.max(0, Math.min(100, Math.round(p * 100))) : 0];
 
 export function ProbabilityBar({ p, home, away }: { p: OneXTwo; home: string; away: string }) {
   const t = useMessages();
@@ -39,7 +40,8 @@ export function ProbabilityBar({ p, home, away }: { p: OneXTwo; home: string; aw
     >
       <View className={`bg-home ${widthClass(p.home)}`} />
       <View className={`bg-draw ${widthClass(p.draw)}`} />
-      <View className={`bg-away ${widthClass(p.away)}`} />
+      {/* dernier segment : le reste de la barre (arrondis et espaces entre segments) */}
+      <View className="flex-1 bg-away" />
     </View>
   );
 }

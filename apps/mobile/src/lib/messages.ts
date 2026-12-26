@@ -14,6 +14,7 @@ const fr = {
     offline: "Hors ligne : dernières données enregistrées.",
     networkError: "Impossible de joindre le serveur.",
     serverError: "Le serveur n'a pas pu répondre.",
+    requestError: "La demande n'a pas abouti.",
     legalShort:
       "Analyses statistiques à titre informatif, sans garantie de résultat. Réservé aux 18 ans et plus.",
     demoBanner: "Démo · données rejouées · {date}",
@@ -69,6 +70,7 @@ const en: DeepShape<Messages> = {
     offline: "Offline: showing the last saved data.",
     networkError: "Cannot reach the server.",
     serverError: "The server could not respond.",
+    requestError: "The request could not be completed.",
     legalShort:
       "Statistical analysis for information only, with no guaranteed outcome. Adults (18+) only.",
     demoBanner: "Demo · replayed data · {date}",

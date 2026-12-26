@@ -2,25 +2,22 @@
 // filtrée pour un compte gratuit n'est jamais resservie à un compte VIP, et inversement.
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
+import { useViewer } from "@/stores/viewer";
 import { deviceTimeZone } from "./format";
 
-/** Identifiant du lecteur courant (anonyme tant que le module de session ne l'a pas fixé). */
-let viewer = "anon";
-export const setViewerKey = (key: string) => {
-  viewer = key;
-};
-export const viewerKey = () => viewer;
-
-export function useFixtures(date: string) {
+export function useFixtures(date: string, enabled = true) {
+  const viewer = useViewer();
   const tz = deviceTimeZone();
   return useQuery({
     queryKey: ["fixtures", date, tz, viewer],
+    enabled,
     queryFn: async () =>
       unwrap(await api.GET("/v1/fixtures", { params: { query: { date, tz, limit: 200 } } })),
   });
 }
 
 export function useFixture(id: number) {
+  const viewer = useViewer();
   return useQuery({
     queryKey: ["fixture", id, viewer],
     queryFn: async () =>
@@ -29,6 +26,7 @@ export function useFixture(id: number) {
 }
 
 export function usePrediction(id: number, enabled = true) {
+  const viewer = useViewer();
   return useQuery({
     queryKey: ["prediction", id, viewer],
     enabled,
@@ -60,5 +58,12 @@ export function useLedgerDay(day: string) {
     queryKey: ["ledger-day", day],
     queryFn: async () =>
       unwrap(await api.GET("/v1/ledger/days/{day}", { params: { path: { day } } })),
+  });
+}
+
+export function useLedgerDays(limit = 14) {
+  return useQuery({
+    queryKey: ["ledger-days", limit],
+    queryFn: async () => unwrap(await api.GET("/v1/ledger/days", { params: { query: { limit } } })),
   });
 }

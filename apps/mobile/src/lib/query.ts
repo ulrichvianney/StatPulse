@@ -1,5 +1,6 @@
 // TanStack Query : cache, reprise après coupure (NetInfo), relecture au retour au premier
 // plan, et persistance légère hors ligne (AsyncStorage) des lectures publiques.
+import * as Application from "expo-application";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
@@ -25,15 +26,33 @@ export const persister = createAsyncStoragePersister({
   throttleTime: 1000,
 });
 
-/** Seules les lectures publiques sont gardées hors ligne (jamais les données du compte). */
-export const PERSISTED_ROOTS = new Set(["fixtures", "fixture", "prediction", "track-record", "backtest", "ledger-day"]);
+/**
+ * Seules les lectures publiques sont gardées hors ligne, et seulement telles qu'un lecteur
+ * anonyme les voit : jamais les données du compte ni un contenu réservé aux abonnés.
+ */
+export const PERSISTED_ROOTS = new Set([
+  "fixtures",
+  "fixture",
+  "prediction",
+  "track-record",
+  "backtest",
+  "ledger-day",
+  "ledger-days",
+]);
+const PER_VIEWER = new Set(["fixtures", "fixture", "prediction"]);
+
+export function shouldPersist(query: { queryKey: readonly unknown[]; state: { status: string } }) {
+  const root = String(query.queryKey[0]);
+  if (query.state.status !== "success" || !PERSISTED_ROOTS.has(root)) return false;
+  return !PER_VIEWER.has(root) || query.queryKey[query.queryKey.length - 1] === "anon";
+}
+
 export const persistOptions = {
   persister,
   maxAge: 24 * 60 * 60 * 1000,
-  dehydrateOptions: {
-    shouldDehydrateQuery: (query: { queryKey: readonly unknown[]; state: { status: string } }) =>
-      query.state.status === "success" && PERSISTED_ROOTS.has(String(query.queryKey[0])),
-  },
+  // une nouvelle version de l'app (schéma de l'API) repart d'un cache vide
+  buster: Application.nativeApplicationVersion ?? "dev",
+  dehydrateOptions: { shouldDehydrateQuery: shouldPersist },
 };
 
 let wired = false;
