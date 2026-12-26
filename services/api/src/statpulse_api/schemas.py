@@ -329,6 +329,10 @@ class BacktestModel(_Reference):
 
 
 class BacktestConfidence(_Reference):
+    """Matchs où l'issue la plus probable atteint le seuil, et sa réussite."""
+
+    threshold: float = Field(gt=0, lt=1, description="Seuil de probabilité (ex. 0,6).")
+    definition: str
     matches: int
     hit_rate: float
 
@@ -347,7 +351,7 @@ class BacktestAllMatches(_Reference):
     competitions: int
     favourite_hit_rate: float
     log_loss: float
-    confidence_60_plus: BacktestConfidence
+    high_confidence: BacktestConfidence
     calibration_mean_abs_error_points: float
     calibration_bins: list[BacktestCalibrationBin]
 

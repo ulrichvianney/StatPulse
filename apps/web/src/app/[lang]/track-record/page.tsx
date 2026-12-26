@@ -111,9 +111,9 @@ async function Backtest({ locale }: { locale: Locale }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat testId="bt-favourite" label={t.track.favourite} value={percent(all.favourite_hit_rate, locale)} note={t.track.favouriteNote} />
         <Stat
-          label={fill(t.track.highConfidence, { p: percent(0.6, locale) })}
-          value={percent(all.confidence_60_plus.hit_rate, locale)}
-          note={fill(t.track.highConfidenceNote, { n: integer(all.confidence_60_plus.matches, locale) })}
+          label={fill(t.track.highConfidence, { p: percent(all.high_confidence.threshold, locale) })}
+          value={percent(all.high_confidence.hit_rate, locale)}
+          note={fill(t.track.highConfidenceNote, { n: integer(all.high_confidence.matches, locale) })}
         />
         <Stat testId="bt-log-loss" label={t.track.logLoss} value={decimal(all.log_loss, locale, 4)} note={t.track.logLossNote} />
       </div>
@@ -178,12 +178,12 @@ async function Backtest({ locale }: { locale: Locale }) {
           <p className="text-sm text-faint">{t.track.marketCups}</p>
         </Card>
       ) : null}
-      {/* notes rédigées dans messages.ts (FR/EN) : celles du fichier de référence ne sont pas
-          affichées telles quelles (texte de travail, en français seulement) */}
+      {/* notes du fichier de référence reformulées dans messages.ts (FR/EN, sans chiffre du
+          backtest écrit en dur ni mot interdit) */}
       <details className="rounded-card border border-border p-4 text-sm text-muted">
         <summary className="cursor-pointer font-body-semibold text-soft">{t.track.notesTitle}</summary>
         <ul className="mt-2 grid list-disc gap-1 pl-5">
-          {t.track.notes.map((n) => (
+          {[t.track.methodNote, ...t.track.notes].map((n) => (
             <li key={n}>{n}</li>
           ))}
         </ul>

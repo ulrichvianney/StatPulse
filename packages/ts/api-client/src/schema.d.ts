@@ -977,7 +977,7 @@ export interface components {
             favourite_hit_rate: number;
             /** Log Loss */
             log_loss: number;
-            confidence_60_plus: components["schemas"]["BacktestConfidence"];
+            high_confidence: components["schemas"]["BacktestConfidence"];
             /** Calibration Mean Abs Error Points */
             calibration_mean_abs_error_points: number;
             /** Calibration Bins */
@@ -1027,8 +1027,18 @@ export interface components {
              */
             market_close_log_loss?: number | null;
         };
-        /** BacktestConfidence */
+        /**
+         * BacktestConfidence
+         * @description Matchs où l'issue la plus probable atteint le seuil, et sa réussite.
+         */
         BacktestConfidence: {
+            /**
+             * Threshold
+             * @description Seuil de probabilité (ex. 0,6).
+             */
+            threshold: number;
+            /** Definition */
+            definition: string;
             /** Matches */
             matches: number;
             /** Hit Rate */

@@ -25,10 +25,6 @@
     "competitions": 7,
     "favourite_hit_rate": 0.531,
     "log_loss": 0.9772,
-    "confidence_60_plus": {
-      "matches": 1689,
-      "hit_rate": 0.6998
-    },
     "calibration_mean_abs_error_points": 0.5,
     "calibration_bins": [
       {
@@ -85,7 +81,13 @@
         "predicted": 0.8367,
         "observed": 0.8356
       }
-    ]
+    ],
+    "high_confidence": {
+      "threshold": 0.6,
+      "definition": "probabilité de l'issue la plus probable ≥ 0,6",
+      "matches": 1689,
+      "hit_rate": 0.6998
+    }
   },
   "league_matches_with_odds": {
     "matches": 5256,
@@ -182,8 +184,8 @@
     ]
   },
   "notes": [
-    "Les coupes d'Europe n'ont pas de cotes dans la source : pas de comparaison au marché pour elles.",
-    "Pinnacle absent de la source à partir de janvier 2026 : moyenne du marché utilisée (16 % des matchs).",
-    "Absences : gain non significatif (0,9786 -> 0,9782 sur 2024-25) ; combiné aux cotes d'ouverture, le modèle reçoit un poids de 0 %."
+    "Les coupes d'Europe ne sont pas comparées au marché : la source n'a pas de données de marché pour elles.",
+    "À partir de janvier 2026, la référence de marché est une moyenne de plusieurs opérateurs (16 % des matchs).",
+    "Absences : gain non significatif (0,9786 -> 0,9782 sur 2024-25) ; combiné aux probabilités du marché connues avant le match, le modèle n'ajoute pas d'information."
   ]
 }

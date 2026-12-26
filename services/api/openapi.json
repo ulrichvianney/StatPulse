@@ -2319,7 +2319,7 @@
             "type": "number",
             "title": "Log Loss"
           },
-          "confidence_60_plus": {
+          "high_confidence": {
             "$ref": "#/components/schemas/BacktestConfidence"
           },
           "calibration_mean_abs_error_points": {
@@ -2341,7 +2341,7 @@
           "competitions",
           "favourite_hit_rate",
           "log_loss",
-          "confidence_60_plus",
+          "high_confidence",
           "calibration_mean_abs_error_points",
           "calibration_bins"
         ],
@@ -2451,6 +2451,17 @@
       },
       "BacktestConfidence": {
         "properties": {
+          "threshold": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold",
+            "description": "Seuil de probabilité (ex. 0,6)."
+          },
+          "definition": {
+            "type": "string",
+            "title": "Definition"
+          },
           "matches": {
             "type": "integer",
             "title": "Matches"
@@ -2463,10 +2474,13 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "threshold",
+          "definition",
           "matches",
           "hit_rate"
         ],
-        "title": "BacktestConfidence"
+        "title": "BacktestConfidence",
+        "description": "Matchs où l'issue la plus probable atteint le seuil, et sa réussite."
       },
       "BacktestFavouriteVsMarket": {
         "properties": {

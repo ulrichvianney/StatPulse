@@ -56,13 +56,23 @@ describe("textes du site", () => {
 describe("fichier de référence du backtest", () => {
   const reference = JSON.parse(
     readFileSync(new URL("../../../../data/reference/backtest_reference.json", import.meta.url), "utf8"),
-  ) as { by_competition: { competition: string }[] };
+  ) as { by_competition: { competition: string }[]; notes: string[]; all_matches: { high_confidence: { threshold: number } } };
   const sources = ["../app/[lang]/track-record/page.tsx", "../app/[lang]/competitions/[slug]/page.tsx"].map((f) =>
     readFileSync(new URL(f, import.meta.url), "utf8"),
   );
 
   it("n'affiche pas ses textes de travail (notes, méthode) tels quels", () => {
     for (const source of sources) expect(source).not.toMatch(/\b(b|bt|data)\.(notes|method)\b/);
+  });
+
+  it("chaque note du fichier a sa reformulation, en français et en anglais", () => {
+    expect(messages.fr.track.notes).toHaveLength(reference.notes.length);
+    expect(messages.en.track.notes).toHaveLength(reference.notes.length);
+  });
+
+  it("seuil de confiance lu dans le fichier, jamais écrit en dur", () => {
+    expect(reference.all_matches.high_confidence.threshold).toBeGreaterThan(0);
+    for (const source of sources) expect(source).not.toMatch(/percent\(0\.\d+/);
   });
 
   it("n'affiche aucun nom de compétition brut : chacun a son nom traduit", () => {

@@ -90,11 +90,14 @@ const fr = {
     backtestBadge: "Backtest",
     backtestLead:
       "Résultats du prototype sur les saisons {period}, {n} matchs coupes d'Europe comprises. Calculé sur des saisons passées, pas sur des analyses publiées à l'avance.",
-    notes: [
+    methodNote:
       "Validation glissante : modèle réentraîné chaque lundi, sans aucune donnée postérieure au réentraînement ; réglages choisis sur une saison antérieure, exclue de la mesure.",
-      "Les coupes d'Europe n'ont pas de prix de marché dans la source : pas de comparaison au marché pour elles.",
-      "Pour une partie des matchs récents, le prix de marché retenu est la moyenne du marché disponible dans la source.",
-      "La prise en compte des absences n'améliore pas la précision de façon significative : elle sert aux explications.",
+    // notes du fichier de référence, reformulées sans chiffre (même ordre, même nombre) : la
+    // troisième emploie « gain », refusé par la liste des mots interdits du site
+    notes: [
+      "Les coupes d'Europe ne sont pas comparées au marché : la source n'a pas de données de marché pour elles.",
+      "Pour une partie des matchs récents, la référence de marché est une moyenne de plusieurs sources.",
+      "La prise en compte des absences n'améliore pas la précision de façon significative, et n'ajoute pas d'information une fois connues les probabilités du marché avant le match : elle sert aux explications.",
     ],
     favourite: "Favori du modèle gagnant",
     favouriteNote: "sur les 3 issues possibles",
@@ -342,11 +345,13 @@ const en: Messages = {
     backtestBadge: "Backtest",
     backtestLead:
       "Prototype results on the {period} seasons, {n} matches including European cups. Computed on past seasons, not on analyses published in advance.",
-    notes: [
+    methodNote:
       "Walk-forward validation: the model is retrained every Monday, with no data from after the retraining; settings were chosen on an earlier season, left out of the measurement.",
-      "European cups have no market prices in the source, so there is no market comparison for them.",
-      "For some recent matches, the market price used is the market average available in the source.",
-      "Taking absences into account does not improve accuracy significantly: it is used for explanations.",
+    // notes du fichier de référence, reformulées sans chiffre (même ordre, même nombre)
+    notes: [
+      "European cups are not compared with the market: the source has no market data for them.",
+      "For some recent matches, the market reference is an average of several sources.",
+      "Taking absences into account does not improve accuracy significantly, and adds no information once the market probabilities known before the match are included: it is used for explanations.",
     ],
     favourite: "Model favourite wins",
     favouriteNote: "out of 3 possible outcomes",
