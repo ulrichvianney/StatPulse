@@ -294,6 +294,52 @@
         }
       }
     },
+    "/v1/ledger/days": {
+      "get": {
+        "tags": [
+          "journal"
+        ],
+        "summary": "List Ledger Days",
+        "description": "Derniers jours (UTC) scellés à l'heure de l'app, avec leur publication externe.",
+        "operationId": "listLedgerDays",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 60,
+              "minimum": 1,
+              "default": 14,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerDays_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ledger/days/{day}": {
       "get": {
         "tags": [
@@ -992,7 +1038,8 @@
           },
           "matches": {
             "type": "integer",
-            "title": "Matches"
+            "title": "Matches",
+            "description": "Matchs de championnat de la log loss."
           },
           "log_loss_1x2": {
             "additionalProperties": {
@@ -1004,6 +1051,35 @@
           "calibration_gap_points": {
             "type": "number",
             "title": "Calibration Gap Points"
+          },
+          "all_matches": {
+            "type": "integer",
+            "title": "All Matches",
+            "description": "Matchs des 7 compétitions, coupes comprises."
+          },
+          "favourite_win_rate": {
+            "type": "number",
+            "title": "Favourite Win Rate"
+          },
+          "high_confidence": {
+            "$ref": "#/components/schemas/BacktestHighConfidence"
+          },
+          "calibration": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestCalibrationBin"
+            },
+            "type": "array",
+            "title": "Calibration"
+          },
+          "by_competition": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestCompetition"
+            },
+            "type": "array",
+            "title": "By Competition"
+          },
+          "market": {
+            "$ref": "#/components/schemas/BacktestMarket"
           },
           "note_fr": {
             "type": "string",
@@ -1021,10 +1097,120 @@
           "matches",
           "log_loss_1x2",
           "calibration_gap_points",
+          "all_matches",
+          "favourite_win_rate",
+          "high_confidence",
+          "calibration",
+          "by_competition",
+          "market",
           "note_fr",
           "note_en"
         ],
         "title": "Backtest"
+      },
+      "BacktestCalibrationBin": {
+        "properties": {
+          "range": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Range"
+          },
+          "mean_predicted": {
+            "type": "number",
+            "title": "Mean Predicted"
+          },
+          "observed_rate": {
+            "type": "number",
+            "title": "Observed Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "range",
+          "mean_predicted",
+          "observed_rate"
+        ],
+        "title": "BacktestCalibrationBin"
+      },
+      "BacktestCompetition": {
+        "properties": {
+          "api_sports_id": {
+            "type": "integer",
+            "title": "Api Sports Id"
+          },
+          "name_fr": {
+            "type": "string",
+            "title": "Name Fr"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "favourite_win_rate": {
+            "type": "number",
+            "title": "Favourite Win Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_sports_id",
+          "name_fr",
+          "name_en",
+          "favourite_win_rate"
+        ],
+        "title": "BacktestCompetition"
+      },
+      "BacktestHighConfidence": {
+        "properties": {
+          "threshold": {
+            "type": "number",
+            "title": "Threshold",
+            "description": "Probabilité du favori à partir de laquelle on compte."
+          },
+          "matches": {
+            "type": "integer",
+            "title": "Matches"
+          },
+          "favourite_win_rate": {
+            "type": "number",
+            "title": "Favourite Win Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "threshold",
+          "matches",
+          "favourite_win_rate"
+        ],
+        "title": "BacktestHighConfidence"
+      },
+      "BacktestMarket": {
+        "properties": {
+          "market_favourite_win_rate": {
+            "type": "number",
+            "title": "Market Favourite Win Rate"
+          },
+          "model_favourite_win_rate": {
+            "type": "number",
+            "title": "Model Favourite Win Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "market_favourite_win_rate",
+          "model_favourite_win_rate"
+        ],
+        "title": "BacktestMarket",
+        "description": "Mêmes matchs (cote de clôture connue) : le marché reste plus précis que le modèle."
       },
       "CalibrationBucket": {
         "properties": {
@@ -1346,6 +1532,22 @@
           "data"
         ],
         "title": "Envelope[LedgerDay]"
+      },
+      "Envelope_LedgerDays_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LedgerDays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[LedgerDays]"
       },
       "Envelope_Prediction_": {
         "properties": {
@@ -1813,6 +2015,36 @@
         ],
         "title": "LedgerDay"
       },
+      "LedgerDays": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository",
+            "description": "Dépôt public des hashes (chaîne de production seulement)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "repository"
+        ],
+        "title": "LedgerDays",
+        "description": "Derniers jours scellés, du plus récent au plus ancien."
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -2236,7 +2468,7 @@
           "confidence_rule"
         ],
         "title": "Prediction",
-        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée).\n\nLes champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour\nun lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »)."
+        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée).\n\nLes champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour\nun lecteur sans droit actif, sauf sur les 2 matchs « découverte » du jour (complets)."
       },
       "PredictionSummary": {
         "properties": {
@@ -2286,7 +2518,7 @@
               "vip"
             ],
             "title": "Access",
-            "description": "`discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés."
+            "description": "`discovery` : pronostic complet visible gratuitement (2 matchs par jour) ; `vip` : abonnés."
           },
           "locked": {
             "type": "boolean",

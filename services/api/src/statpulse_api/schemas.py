@@ -60,7 +60,10 @@ class PredictionSummary(BaseModel):
     status: Literal["provisional", "final"]
     published_at: datetime
     access: Access = Field(
-        description="`discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés."
+        description=(
+            "`discovery` : pronostic complet visible gratuitement (2 matchs par jour) ; "
+            "`vip` : abonnés."
+        )
     )
     locked: bool = Field(
         default=False, description="Contenu réservé aux abonnés VIP pour ce lecteur."
@@ -132,7 +135,7 @@ class Prediction(BaseModel):
     """Dernier pronostic publié dans le journal (jamais un calcul à la volée).
 
     Les champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour
-    un lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »).
+    un lecteur sans droit actif, sauf sur les 2 matchs « découverte » du jour (complets).
     """
 
     fixture_id: int
@@ -295,13 +298,45 @@ class TrackRecord(BaseModel):
     replays_excluded: int
 
 
+class BacktestCalibrationBin(BaseModel):
+    range: tuple[float, float]
+    mean_predicted: float
+    observed_rate: float
+
+
+class BacktestCompetition(BaseModel):
+    api_sports_id: int
+    name_fr: str
+    name_en: str
+    favourite_win_rate: float
+
+
+class BacktestHighConfidence(BaseModel):
+    threshold: float = Field(description="Probabilité du favori à partir de laquelle on compte.")
+    matches: int
+    favourite_win_rate: float
+
+
+class BacktestMarket(BaseModel):
+    """Mêmes matchs (cote de clôture connue) : le marché reste plus précis que le modèle."""
+
+    market_favourite_win_rate: float
+    model_favourite_win_rate: float
+
+
 class Backtest(BaseModel):
     kind: Literal["backtest"] = "backtest"
     source: str
     period: str
-    matches: int
+    matches: int = Field(description="Matchs de championnat de la log loss.")
     log_loss_1x2: dict[str, float]
     calibration_gap_points: float
+    all_matches: int = Field(description="Matchs des 7 compétitions, coupes comprises.")
+    favourite_win_rate: float
+    high_confidence: BacktestHighConfidence
+    calibration: list[BacktestCalibrationBin]
+    by_competition: list[BacktestCompetition]
+    market: BacktestMarket
     note_fr: str
     note_en: str
 
@@ -321,6 +356,15 @@ class LedgerDay(BaseModel):
     last_hash: str | None
     entries: int
     published: ExternalPublication | None = None
+
+
+class LedgerDays(BaseModel):
+    """Derniers jours scellés, du plus récent au plus ancien."""
+
+    days: list[LedgerDay]
+    repository: str | None = Field(
+        description="Dépôt public des hashes (chaîne de production seulement)."
+    )
 
 
 class Envelope[T](BaseModel):
