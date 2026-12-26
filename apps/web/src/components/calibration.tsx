@@ -33,20 +33,21 @@ export function Calibration({ rows, locale, gap }: { rows: CalibrationRow[]; loc
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.label} className={r.count < MIN_BIN_COUNT ? "opacity-50" : ""}>
-                <th scope="row" className="border-b border-border py-2 pr-3 font-body-medium text-soft">
+              // effectif trop faible : couleurs atténuées mais contrastées (pas d'opacité, WCAG AA)
+              <tr key={r.label} className={r.count < MIN_BIN_COUNT ? "text-faint" : ""}>
+                <th scope="row" className={`border-b border-border py-2 pr-3 font-body-medium ${r.count < MIN_BIN_COUNT ? "text-faint" : "text-soft"}`}>
                   {r.label}
                 </th>
                 <td className="border-b border-border py-2 pr-3">
                   <div className="grid gap-1">
                     <span>{percent(r.predicted, locale)}</span>
-                    <span aria-hidden className={`block h-1.5 rounded-bar bg-draw ${widthClass(r.predicted)}`} />
+                    <span aria-hidden className={`block h-1.5 rounded-bar ${r.count < MIN_BIN_COUNT ? "bg-border-strong" : "bg-draw"} ${widthClass(r.predicted)}`} />
                   </div>
                 </td>
                 <td className="border-b border-border py-2 pr-3">
                   <div className="grid gap-1">
-                    <span className="font-body-semibold text-foreground">{percent(r.observed, locale)}</span>
-                    <span aria-hidden className={`block h-1.5 rounded-bar bg-primary ${widthClass(r.observed)}`} />
+                    <span className={`font-body-semibold ${r.count < MIN_BIN_COUNT ? "text-muted" : "text-foreground"}`}>{percent(r.observed, locale)}</span>
+                    <span aria-hidden className={`block h-1.5 rounded-bar ${r.count < MIN_BIN_COUNT ? "bg-border-strong" : "bg-primary"} ${widthClass(r.observed)}`} />
                   </div>
                 </td>
                 <td className="border-b border-border py-2 text-muted">{integer(r.count, locale)}</td>

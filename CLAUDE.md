@@ -78,6 +78,9 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   (mot de passe demandé, enrôlement TOTP obligatoire ; `admin list|disable|enable|role|unlock|reset-totp|password`,
   `ADMIN_SECRET_KEY` requis, voir `docs/adr/0013-back-office.md`) ; le back-office est servi par
   `apps/web` sous `/admin` et ne passe que par `/v1/admin/*`
+- `pnpm --filter @statpulse/web test:e2e` : Playwright (site public, back-office, script de vérification)
+  sur une base JETABLE préparée par `services/api/scripts/e2e_seed.py --out <comptes.json>`
+  (`E2E_ACCOUNTS`) ; headless en CI, `--headed` en local (actions ralenties, `E2E_SLOWMO`)
 - `uv run statpulse ingest backfill --all` : backfill quotidien des 7 compétitions (plan gratuit)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
   J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage) actives seulement si

@@ -62,7 +62,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
             <p className="text-sm text-muted">{h.previewCompetition}</p>
             <div className="flex items-center justify-between font-display text-lg font-semibold">
               <span>{h.previewHome}</span>
-              <span className="text-sm text-subtle">{t.competitions.vs}</span>
+              <span className="text-sm text-faint">{t.competitions.vs}</span>
               <span>{h.previewAway}</span>
             </div>
             <ProbabilityBar
