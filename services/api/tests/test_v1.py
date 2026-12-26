@@ -1,0 +1,262 @@
+"""API publique `/v1` : enveloppe, point-in-time de l'affichage, cache, ETag, limite de débit.
+
+Les tests de base rejouent une démo sur le jeu synthétique (aucune donnée fournisseur réelle) :
+démarrage le 08/11/2024 à 08:00, avance de 2 jours (pronostics J-1, H-45, règlements).
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+import pytest_asyncio
+from engine_db_support import load_fixtures, load_reference
+from engine_support import Synthetic
+from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from statpulse_api.main import create_app
+from statpulse_api.runtime import MemoryStore, RedisStore
+from statpulse_core import clock, demo
+from statpulse_core.db import normalize_async_url
+from statpulse_core.models import Fixture, LedgerEntry, Prediction
+from statpulse_core.settings import Settings
+from statpulse_engine import demo_ops
+
+START = datetime(2024, 11, 8, 8, 0, tzinfo=UTC)
+
+
+def _settings(**overrides: Any) -> Settings:
+    base: dict[str, Any] = {"database_url": None, "redis_url": None, **overrides}
+    return Settings(_env_file=None, **base)  # type: ignore[call-arg]
+
+
+@pytest_asyncio.fixture
+async def client_for() -> AsyncIterator[Any]:
+    """Fabrique de clients HTTP sur l'application (même boucle que les moteurs de test)."""
+    stack: list[tuple[FastAPI, Any]] = []
+
+    async def make(**kwargs: Any) -> httpx.AsyncClient:
+        app = create_app(**kwargs)
+        ctx = app.router.lifespan_context(app)
+        await ctx.__aenter__()
+        stack.append((app, ctx))
+        return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+    yield make
+    for _, ctx in reversed(stack):
+        await ctx.__aexit__(None, None, None)
+
+
+# --------------------------------------------------------------------------- sans base
+
+
+async def test_rate_limit_returns_429_with_retry_after(client_for: Any) -> None:
+    client = await client_for(settings=_settings(api_rate_limit_per_minute=2), store=MemoryStore())
+    codes = [(await client.get("/v1/competitions")).status_code for _ in range(3)]
+    assert codes[:2] == [503, 503]  # pas de base : refus propre, mais compté
+    r = await client.get("/v1/competitions")
+    assert r.status_code == 429
+    assert 0 < int(r.headers["retry-after"]) <= 60
+
+
+async def test_memory_store_expires_and_counts() -> None:
+    store = MemoryStore()
+    await store.set("k", b"v", 60)
+    assert await store.get("k") == b"v"
+    await store.set("old", b"v", 0)
+    assert await store.get("old") is None
+    assert [await store.incr("c", 60) for _ in range(3)] == [1, 2, 3]
+
+
+async def test_redis_store_shares_cache_and_counters() -> None:
+    url = os.environ.get("TEST_REDIS_URL")
+    if not url:
+        pytest.skip("TEST_REDIS_URL non défini")
+    store = RedisStore(url)
+    key = f"test:{uuid.uuid4().hex}"
+    try:
+        await store.set(key, b"v", 30)
+        assert await store.get(key) == b"v"
+        assert [await store.incr(key + ":n", 60) for _ in range(3)] == [1, 2, 3]
+        assert 0 < await store.redis.ttl(key + ":n") <= 60
+    finally:
+        await store.redis.delete(key, key + ":n")
+        await store.close()
+
+
+def test_openapi_exposes_explicit_v1_schemas() -> None:
+    spec = create_app(settings=_settings(), store=MemoryStore()).openapi()
+    paths = set(spec["paths"])
+    assert {
+        "/v1/competitions",
+        "/v1/fixtures",
+        "/v1/fixtures/{fixture_id}",
+        "/v1/fixtures/{fixture_id}/prediction",
+        "/v1/track-record",
+        "/v1/track-record/backtest",
+        "/v1/ledger/days/{day}",
+    } <= paths
+    schemas = spec["components"]["schemas"]
+    assert {"Meta", "FixtureSummary", "FixtureDetail", "Prediction", "TrackRecord"} <= set(schemas)
+    assert set(schemas["Meta"]["properties"]) == {"mode", "now"}
+
+
+# --------------------------------------------------------------------------- avec base
+
+
+@pytest_asyncio.fixture
+async def played(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> AsyncIterator[tuple[AsyncEngine, AsyncEngine]]:
+    """Base synthétique + démo avancée de 2 jours (moteur normal, moteur démo)."""
+    engine, schema = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        ref = await load_reference(session, synth)
+        await load_fixtures(session, synth, ref)
+    demo_engine = create_async_engine(
+        normalize_async_url(os.environ["TEST_DATABASE_URL"]),
+        connect_args={
+            "server_settings": {"search_path": f"{schema}_demo,{schema}", "statpulse.mode": "demo"}
+        },
+    )
+    sessions = async_sessionmaker(demo_engine, expire_on_commit=False)
+    async with sessions() as session, session.begin():
+        await demo.start(session, START)
+    await demo_ops.advance(sessions, timedelta(days=2))
+    clock.set_clock(clock.SystemClock())
+    try:
+        yield engine, demo_engine
+    finally:
+        clock.set_clock(clock.SystemClock())
+        await demo_engine.dispose()
+
+
+async def test_demo_api_shows_only_what_was_known(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    engine, demo_engine = played
+    client = await client_for(
+        engine=demo_engine, mode="demo", settings=_settings(), store=MemoryStore()
+    )
+    now = START + timedelta(days=2)
+
+    r = await client.get("/v1/fixtures", params={"date": "2024-11-09"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["meta"]["mode"] == "demo"
+    assert datetime.fromisoformat(body["meta"]["now"]) == now
+    matches = body["data"]
+    assert body["page"]["total"] == len(matches) > 2
+    with_prediction = [m for m in matches if m["prediction"]]
+    assert with_prediction, "les pronostics J-1 publiés doivent apparaître"
+    assert all(m["status"] == "FT" and m["score"] for m in matches)  # réglés à now
+    access = [m["prediction"]["access"] for m in with_prediction]
+    assert access.count("discovery") == 2
+    first_two = sorted(with_prediction, key=lambda m: (m["kickoff_at"], m["id"]))[:2]
+    assert all(m["prediction"]["access"] == "discovery" for m in first_two)
+    p = with_prediction[0]["prediction"]["probabilities"]
+    assert abs(p["home"] + p["draw"] + p["away"] - 1) < 1e-9
+
+    # matchs du 16/11 : joués en base, mais pas encore à l'heure simulée
+    later = (await client.get("/v1/fixtures", params={"date": "2024-11-16"})).json()["data"]
+    assert later and all(m["status"] == "NS" and m["score"] is None for m in later)
+    assert all(m["prediction"] is None for m in later)  # J-1 du 16 pas encore écrit
+    detail = (await client.get(f"/v1/fixtures/{later[0]['id']}")).json()["data"]
+    for side in ("home_detail", "away_detail"):
+        assert all(
+            datetime.fromisoformat(f["kickoff_at"]) + timedelta(hours=3) <= now
+            for f in detail[side]["form"]
+        )
+        # absences synthétiques connues 6 jours avant le match (le 10/11 à 15:00 ou plus tard)
+        assert detail[side]["absences"] == []
+
+    # fiche et pronostic d'un match joué : absences connues, pronostic relu du journal
+    played_id = with_prediction[0]["id"]
+    detail = (await client.get(f"/v1/fixtures/{played_id}")).json()["data"]
+    assert len(detail["home_detail"]["form"]) <= 5
+    r = await client.get(f"/v1/fixtures/{played_id}/prediction")
+    assert r.status_code == 200
+    pred = r.json()["data"]
+    async with AsyncSession(demo_engine) as session:
+        entry = (
+            await session.execute(select(LedgerEntry).where(LedgerEntry.seq == pred["ledger_seq"]))
+        ).scalar_one()
+        prediction = await session.get(Prediction, entry.prediction_id)
+    assert prediction is not None and prediction.fixture_id == played_id
+    assert pred["ledger_hash"] == entry.hash
+    assert pred["probabilities"]["home"] == prediction.p_home
+    assert pred["factors"] and all("label_fr" in f and "label_en" in f for f in pred["factors"])
+    assert pred["replay"] is False
+    assert pred["confidence"] in ("low", "medium", "high")
+
+    record = (await client.get("/v1/track-record")).json()["data"]
+    assert record["settled"] > 0 and record["enough_data"] is False
+    assert record["min_settled"] == 200
+    day = (await client.get("/v1/ledger/days/2024-11-08")).json()["data"]
+    assert day["sealed"] is True and len(day["last_hash"]) == 64
+    assert (await client.get("/v1/ledger/days/2024-11-20")).status_code == 404
+    assert (await client.get("/v1/fixtures/999999/prediction")).status_code == 404
+    backtest = (await client.get("/v1/track-record/backtest")).json()["data"]
+    assert backtest["kind"] == "backtest" and backtest["matches"] == 5256
+
+
+async def test_cache_etag_and_demo_advance_invalidation(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    _, demo_engine = played
+    client = await client_for(
+        engine=demo_engine, mode="demo", settings=_settings(), store=MemoryStore()
+    )
+    first = await client.get("/v1/fixtures", params={"date": "2024-11-16"})
+    etag = first.headers["etag"]
+    assert "max-age=" in first.headers["cache-control"]
+    started = time.perf_counter()
+    again = await client.get("/v1/fixtures", params={"date": "2024-11-16"})
+    assert (time.perf_counter() - started) < 0.2  # liste servie depuis le cache
+    assert again.json() == first.json()
+    assert (
+        await client.get(
+            "/v1/fixtures", params={"date": "2024-11-16"}, headers={"If-None-Match": etag}
+        )
+    ).status_code == 304
+
+    # avance de la démo : nouvelle « époque », la liste est recalculée (J-1 du 16 publié)
+    sessions = async_sessionmaker(demo_engine, expire_on_commit=False)
+    await demo_ops.advance(sessions, timedelta(days=6))
+    clock.set_clock(clock.SystemClock())
+    after = (await client.get("/v1/fixtures", params={"date": "2024-11-16"})).json()
+    assert after["meta"]["now"] != first.json()["meta"]["now"]
+    assert any(m["prediction"] for m in after["data"])
+
+
+async def test_normal_mode_never_reads_the_demo_chain(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    engine, _ = played
+    client = await client_for(
+        engine=engine, mode="normal", settings=_settings(), store=MemoryStore()
+    )
+    body = (await client.get("/v1/fixtures", params={"date": "2024-11-09"})).json()
+    assert body["meta"]["mode"] == "normal"
+    assert body["data"] and all(m["prediction"] is None for m in body["data"])
+    assert (await client.get("/v1/track-record")).json()["data"]["settled"] == 0
+    async with AsyncSession(engine) as session:
+        fid = (await session.execute(select(Fixture.id).limit(1))).scalar_one()
+    assert (await client.get(f"/v1/fixtures/{fid}/prediction")).status_code == 404
+    health = (await client.get("/health")).json()
+    assert health["mode"] == "normal" and health["database"] == "ok"
+    tz = await client.get("/v1/fixtures", params={"date": "2024-11-09", "tz": "Mars/Olympus"})
+    assert tz.status_code == 422
