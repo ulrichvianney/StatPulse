@@ -6,9 +6,12 @@ export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000
 
 export type Schemas = components["schemas"];
 
-/** Fournit le jeton d'accès courant (branché par le module de session). */
-type TokenSource = { access: () => string | null; refresh: () => Promise<string | null> };
-let tokens: TokenSource = { access: () => null, refresh: async () => null };
+/**
+ * Fournit le jeton d'accès courant (branché par le module de session). `access` attend un
+ * renouvellement si le jeton est expiré ou absent : aucune écriture ne part avec un jeton périmé.
+ */
+type TokenSource = { access: () => Promise<string | null>; refresh: () => Promise<string | null> };
+let tokens: TokenSource = { access: async () => null, refresh: async () => null };
 export function setTokenSource(source: TokenSource) {
   tokens = source;
 }
@@ -46,34 +49,48 @@ async function rememberMeta(response: Response) {
   }
 }
 
-export const api = createApiClient(API_URL);
+// `fetch` résolu à chaque appel (et non capturé au chargement) : remplaçable dans les tests
+export const api = createApiClient(API_URL, (request) => globalThis.fetch(request));
 
 api.use({
-  onRequest({ request }) {
+  async onRequest({ request }) {
     if (isAuthRoute(request.url)) return request;
-    const token = tokens.access();
+    const token = await tokens.access();
     if (token && !request.headers.has("Authorization")) {
       request.headers.set("Authorization", `Bearer ${token}`);
     }
     return request;
   },
   async onResponse({ request, response }) {
-    // jeton expiré : un seul renouvellement ; une lecture est rejouée, une écriture sera
-    // relancée par l'appelant (son corps est déjà consommé)
+    // jeton refusé malgré le renouvellement préalable (révoqué, horloge décalée) : un seul
+    // renouvellement ; une lecture est rejouée, une écriture sera relancée par l'appelant
     if (response.status === 401 && request.headers.has("Authorization") && !isAuthRoute(request.url)) {
       const fresh = await refreshOnce();
       if (fresh && request.method === "GET") {
         const retry = new Request(request, { headers: new Headers(request.headers) });
         retry.headers.set("Authorization", `Bearer ${fresh}`);
-        const replayed = await fetch(retry);
+        const replayed = await globalThis.fetch(retry);
         await rememberMeta(replayed);
-        return replayed;
+        return asResponse(replayed);
       }
     }
     await rememberMeta(response);
-    return response;
+    // réponse inchangée : ne rien renvoyer (openapi-fetch exige sinon une instance du
+    // `Response` global, ce que n'est pas la réponse du `fetch` d'Expo sur appareil)
+    return undefined;
   },
 });
+
+/** Réponse rejouée, recopiée en `Response` global si le `fetch` natif renvoie un autre type. */
+async function asResponse(response: Response): Promise<Response> {
+  if ((response as unknown) instanceof Response) return response;
+  const native: Response = response;
+  return new Response(await native.text(), {
+    status: native.status,
+    statusText: native.statusText,
+    headers: native.headers,
+  });
+}
 
 /** Résultat d'un appel openapi-fetch : données, ou erreur typée (pour TanStack Query). */
 export function unwrap<T>(result: { data?: T; error?: unknown; response: Response }): T {

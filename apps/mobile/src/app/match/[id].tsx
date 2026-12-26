@@ -9,6 +9,7 @@ import { BackIcon, LockIcon } from "@/components/icons";
 import { LockedCard } from "@/components/locked";
 import { AccessBadge } from "@/components/match-card";
 import { Segmented } from "@/components/chips";
+import { FollowButton } from "@/components/follow-button";
 import { widthClass } from "@/components/probability-bar";
 import { Screen } from "@/components/screen";
 import { EmptyState, ErrorState, SkeletonCard, SkeletonList } from "@/components/states";
@@ -65,6 +66,7 @@ export default function MatchScreen() {
       ) : fixture.data ? (
         <>
           <Header fixture={fixture.data.data} prediction={prediction.data?.data} />
+          {fixture.data.data.status === "NS" ? <FollowButton fixtureId={fixtureId} /> : null}
           {!hasPrediction ? (
             <>
               <EmptyState message={t.match.noPrediction} />
