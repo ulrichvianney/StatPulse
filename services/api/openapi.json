@@ -588,7 +588,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
+                "$ref": "#/components/schemas/statpulse_api__schemas__LoginRequest"
               }
             }
           },
@@ -1119,6 +1119,875 @@
           }
         }
       }
+    },
+    "/v1/admin/auth/login": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Login",
+        "description": "E-mail, mot de passe et code TOTP, toujours ensemble : pas de session sans 2FA.",
+        "operationId": "adminLogin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/statpulse_api__admin_schemas__LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMe"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/auth/logout": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Logout",
+        "operationId": "adminLogout",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/admin/me": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Me",
+        "operationId": "adminMe",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMe"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/health": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Health",
+        "description": "Services, quota API-Sports (sans appel réseau), dernières exécutions, tâches en pause.",
+        "operationId": "adminHealth",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/data/coverage": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Coverage",
+        "description": "Rapport de couverture (`statpulse data-report`).",
+        "operationId": "adminCoverage",
+        "parameters": [
+          {
+            "name": "competition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competition"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CoverageRow"
+                  },
+                  "title": "Response Admincoverage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/data/unmatched": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Unmatched",
+        "operationId": "adminUnmatched",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Unmatched"
+                  },
+                  "type": "array",
+                  "title": "Response Adminunmatched"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/data/unmatched/{entity_id}/adopt": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Adopt",
+        "description": "Crée explicitement une équipe interne pour l'entité (`statpulse unmatched adopt`).",
+        "operationId": "adminAdoptUnmatched",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdoptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/data/unmatched/{entity_id}/map": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Map",
+        "description": "Rattache l'entité à une équipe interne existante (`statpulse unmatched map`).",
+        "operationId": "adminMapUnmatched",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MapRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ledger/entries": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Ledger Entries",
+        "description": "Recherche dans le journal (chaîne du mode courant), du plus récent au plus ancien.",
+        "operationId": "adminLedgerEntries",
+        "parameters": [
+          {
+            "name": "seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seq"
+            }
+          },
+          {
+            "name": "fixture_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fixture Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LedgerRow"
+                  },
+                  "title": "Response Adminledgerentries"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ledger/{seq}/cancel": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Ledger Cancel",
+        "description": "Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`).",
+        "operationId": "adminLedgerCancel",
+        "parameters": [
+          {
+            "name": "seq",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Seq"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerAction"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ledger/{seq}/supersede": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Ledger Supersede",
+        "description": "Recalcule le pronostic du match maintenant et remplace la ligne (motif obligatoire).\nMêmes garde-fous que `statpulse predict --publish --supersede` (match pas commencé…).",
+        "operationId": "adminLedgerSupersede",
+        "parameters": [
+          {
+            "name": "seq",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Seq"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerAction"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ledger/days": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Sealed Days",
+        "description": "Jours scellés et état de leur publication dans le dépôt public.",
+        "operationId": "adminSealedDays",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 120,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SealedDay"
+                  },
+                  "title": "Response Adminsealeddays"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/models": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Models",
+        "description": "Versions du modèle (lecture seule : le moteur ne change pas sans backtest, règle 6).",
+        "operationId": "adminModels",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelOut"
+                  },
+                  "type": "array",
+                  "title": "Response Adminmodels"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/flags": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Flags",
+        "operationId": "adminFlags",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Flag"
+                  },
+                  "type": "array",
+                  "title": "Response Adminflags"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Set Flag",
+        "description": "Crée ou modifie un drapeau pour un pays et une plateforme (clé existante seulement).\nActiver `value_bets_enabled` exige une confirmation explicite (CLAUDE.md).",
+        "operationId": "adminSetFlag",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Flag"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Users",
+        "description": "Recherche par e-mail (partie) ou identifiant. VIP en lecture seule (RevenueCat, règle 4).\nAucun accès aux mots de passe, aucune connexion à la place d'un utilisateur.",
+        "operationId": "adminUsers",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 320,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserOut"
+                  },
+                  "title": "Response Adminusers"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/users/{user_id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Delete User",
+        "description": "Supprime un compte sur demande de l'utilisateur (même effet que la suppression dans\nl'app) ; l'identifiant doit être recopié. Trace sans donnée personnelle + audit.",
+        "operationId": "adminDeleteUser",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/users/deletions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Deletions",
+        "description": "Suppressions de compte effectuées (dans l'app ou par un administrateur).",
+        "operationId": "adminDeletions",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletionOut"
+                  },
+                  "title": "Response Admindeletions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Audit",
+        "description": "Journal d'audit, du plus récent au plus ancien (pagination par `before_id`).",
+        "operationId": "adminAudit",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditOut"
+                  },
+                  "title": "Response Adminaudit"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1168,6 +2037,71 @@
         ],
         "title": "AbsenceItem"
       },
+      "AdminMe": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "operator",
+              "admin"
+            ],
+            "title": "Role"
+          },
+          "csrf_token": {
+            "type": "string",
+            "title": "Csrf Token",
+            "description": "À renvoyer dans l'en-tête X-CSRF-Token des modifications."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "idle_minutes": {
+            "type": "integer",
+            "title": "Idle Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role",
+          "csrf_token",
+          "expires_at",
+          "idle_minutes"
+        ],
+        "title": "AdminMe"
+      },
+      "AdoptRequest": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key",
+            "description": "Clé interne « PAYS:Nom »."
+          }
+        },
+        "type": "object",
+        "title": "AdoptRequest"
+      },
       "AppConfig": {
         "properties": {
           "official_lineups": {
@@ -1182,6 +2116,128 @@
         ],
         "title": "AppConfig",
         "description": "Réglages d'affichage pilotés par le serveur (drapeaux), pour un pays et une plateforme."
+      },
+      "AuditOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "admin_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Email"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "admin_email",
+          "role",
+          "action",
+          "target_type",
+          "target_id",
+          "before",
+          "after",
+          "reason",
+          "ip"
+        ],
+        "title": "AuditOut"
       },
       "Backtest": {
         "properties": {
@@ -1685,6 +2741,92 @@
           "brier"
         ],
         "title": "CompetitionRecord"
+      },
+      "CoverageRow": {
+        "properties": {
+          "competition": {
+            "type": "integer",
+            "title": "Competition"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "season": {
+            "type": "integer",
+            "title": "Season"
+          },
+          "fixtures": {
+            "type": "integer",
+            "title": "Fixtures"
+          },
+          "with_result": {
+            "type": "integer",
+            "title": "With Result"
+          },
+          "with_absences": {
+            "type": "integer",
+            "title": "With Absences"
+          },
+          "with_player_stats": {
+            "type": "integer",
+            "title": "With Player Stats"
+          },
+          "duplicates": {
+            "type": "integer",
+            "title": "Duplicates"
+          },
+          "unmatched": {
+            "type": "integer",
+            "title": "Unmatched"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competition",
+          "name",
+          "season",
+          "fixtures",
+          "with_result",
+          "with_absences",
+          "with_player_stats",
+          "duplicates",
+          "unmatched",
+          "ok"
+        ],
+        "title": "CoverageRow"
+      },
+      "DeletionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "self",
+              "admin"
+            ],
+            "title": "Source"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "deleted_at"
+        ],
+        "title": "DeletionOut"
       },
       "DeviceIn": {
         "properties": {
@@ -2198,6 +3340,98 @@
         ],
         "title": "FixtureSummary"
       },
+      "Flag": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "country",
+          "platform",
+          "enabled",
+          "updated_at"
+        ],
+        "title": "Flag"
+      },
+      "FlagUpdate": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Key"
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^(\\*|[A-Z]{2})$",
+            "title": "Country",
+            "default": "*"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "*",
+              "ios",
+              "android",
+              "web"
+            ],
+            "title": "Platform",
+            "default": "*"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Reason",
+            "description": "Motif obligatoire (10 caractères minimum)."
+          },
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm",
+            "description": "Activer `value_bets_enabled` exige d'y recopier la clé du drapeau."
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "enabled",
+          "reason"
+        ],
+        "title": "FlagUpdate"
+      },
       "Follows": {
         "properties": {
           "fixture_ids": {
@@ -2279,6 +3513,75 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "Health": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "demo"
+            ],
+            "title": "Mode"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now",
+            "description": "Heure de l'application (simulée en démo)."
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceState"
+            },
+            "type": "array",
+            "title": "Services"
+          },
+          "switches": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Switches",
+            "description": "Tâches planifiées, réentraînement, notifications."
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotaState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobState"
+            },
+            "type": "array",
+            "title": "Jobs"
+          },
+          "paused": {
+            "items": {
+              "$ref": "#/components/schemas/JobState"
+            },
+            "type": "array",
+            "title": "Paused",
+            "description": "Tâches dont la dernière exécution est en pause."
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "now",
+          "services",
+          "switches",
+          "quota",
+          "jobs",
+          "paused"
+        ],
+        "title": "Health"
+      },
       "HealthResponse": {
         "properties": {
           "version": {
@@ -2319,6 +3622,83 @@
           "mode"
         ],
         "title": "HealthResponse"
+      },
+      "JobState": {
+        "properties": {
+          "job_name": {
+            "type": "string",
+            "title": "Job Name"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failures_24h": {
+            "type": "integer",
+            "title": "Failures 24H"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_name",
+          "status",
+          "started_at",
+          "finished_at",
+          "error",
+          "failures_24h"
+        ],
+        "title": "JobState"
+      },
+      "LedgerAction": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash"
+          },
+          "entry_type": {
+            "type": "string",
+            "title": "Entry Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "hash",
+          "entry_type"
+        ],
+        "title": "LedgerAction"
       },
       "LedgerChainEntry": {
         "properties": {
@@ -2556,25 +3936,110 @@
         "title": "LedgerDays",
         "description": "Derniers jours scellés, du plus récent au plus ancien."
       },
-      "LoginRequest": {
+      "LedgerRow": {
         "properties": {
-          "email": {
-            "type": "string",
-            "maxLength": 254,
-            "title": "Email"
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
           },
-          "password": {
+          "entry_type": {
             "type": "string",
-            "maxLength": 128,
-            "title": "Password"
+            "title": "Entry Type"
+          },
+          "prediction_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Id"
+          },
+          "fixture_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixture Id"
+          },
+          "references_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References Seq"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash"
+          },
+          "corrected_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By",
+            "description": "Ligne d'annulation ou de remplacement, s'il y en a."
           }
         },
         "type": "object",
         "required": [
-          "email",
-          "password"
+          "seq",
+          "entry_type",
+          "prediction_id",
+          "fixture_id",
+          "references_seq",
+          "reason",
+          "created_at",
+          "hash",
+          "corrected_by"
         ],
-        "title": "LoginRequest"
+        "title": "LedgerRow"
+      },
+      "MapRequest": {
+        "properties": {
+          "team_key": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Team Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "team_key"
+        ],
+        "title": "MapRequest"
       },
       "Me": {
         "properties": {
@@ -2667,6 +4132,65 @@
           "now"
         ],
         "title": "Meta"
+      },
+      "ModelOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "config_hash": {
+            "type": "string",
+            "title": "Config Hash"
+          },
+          "code_hash": {
+            "type": "string",
+            "title": "Code Hash"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          },
+          "training_period": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Training Period"
+          },
+          "backtest_metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backtest Metrics"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "model_version",
+          "config_hash",
+          "code_hash",
+          "config",
+          "training_period",
+          "backtest_metrics",
+          "created_at"
+        ],
+        "title": "ModelOut"
       },
       "MostLikelyScore": {
         "properties": {
@@ -3070,6 +4594,56 @@
         ],
         "title": "Probabilities"
       },
+      "QuotaState": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "remaining": {
+            "type": "integer",
+            "title": "Remaining"
+          },
+          "daily_limit": {
+            "type": "integer",
+            "title": "Daily Limit"
+          },
+          "reserve": {
+            "type": "integer",
+            "title": "Reserve"
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "description": "Sous la réserve : le fournisseur n'est plus appelé."
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "remaining",
+          "daily_limit",
+          "reserve",
+          "blocked"
+        ],
+        "title": "QuotaState"
+      },
+      "ReasonRequest": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Reason",
+            "description": "Motif obligatoire (10 caractères minimum)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ReasonRequest"
+      },
       "RefreshRequest": {
         "properties": {
           "refresh_token": {
@@ -3209,6 +4783,84 @@
         "title": "Score",
         "description": "Score à 90 minutes."
       },
+      "SealedDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "last_seq": {
+            "type": "integer",
+            "title": "Last Seq"
+          },
+          "last_hash": {
+            "type": "string",
+            "title": "Last Hash"
+          },
+          "published_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Url"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "last_seq",
+          "last_hash",
+          "published_url",
+          "published_at"
+        ],
+        "title": "SealedDay"
+      },
+      "ServiceState": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "ok"
+        ],
+        "title": "ServiceState"
+      },
       "SideDetail": {
         "properties": {
           "form": {
@@ -3298,6 +4950,29 @@
           "name"
         ],
         "title": "Team"
+      },
+      "TeamOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "internal_key": {
+            "type": "string",
+            "title": "Internal Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "internal_key",
+          "name"
+        ],
+        "title": "TeamOut"
       },
       "Tokens": {
         "properties": {
@@ -3416,6 +5091,180 @@
         ],
         "title": "TrackRecord"
       },
+      "Unmatched": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "entity_type": {
+            "type": "string",
+            "title": "Entity Type"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "occurrences": {
+            "type": "integer",
+            "title": "Occurrences"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "entity_type",
+          "key",
+          "external_id",
+          "name",
+          "context",
+          "occurrences",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "title": "Unmatched"
+      },
+      "UserDelete": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Reason",
+            "description": "Motif obligatoire (10 caractères minimum)."
+          },
+          "confirm_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Confirm Id",
+            "description": "Recopie de l'identifiant du compte supprimé."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "confirm_id"
+        ],
+        "title": "UserDelete"
+      },
+      "UserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "locale": {
+            "type": "string",
+            "title": "Locale"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "sign_in": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sign In",
+            "description": "Moyens de connexion : password, apple, google."
+          },
+          "vip": {
+            "type": "boolean",
+            "title": "Vip"
+          },
+          "vip_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vip Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "country",
+          "locale",
+          "created_at",
+          "sign_in",
+          "vip",
+          "vip_expires_at"
+        ],
+        "title": "UserOut"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -3455,6 +5304,56 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "statpulse_api__admin_schemas__LoginRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 6,
+            "title": "Code",
+            "description": "Code TOTP à 6 chiffres."
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password",
+          "code"
+        ],
+        "title": "LoginRequest"
+      },
+      "statpulse_api__schemas__LoginRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest"
       }
     }
   }

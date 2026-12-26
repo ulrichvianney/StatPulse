@@ -482,6 +482,362 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Login
+         * @description E-mail, mot de passe et code TOTP, toujours ensemble : pas de session sans 2FA.
+         */
+        post: operations["adminLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Logout */
+        post: operations["adminLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Me */
+        get: operations["adminMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Health
+         * @description Services, quota API-Sports (sans appel réseau), dernières exécutions, tâches en pause.
+         */
+        get: operations["adminHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Coverage
+         * @description Rapport de couverture (`statpulse data-report`).
+         */
+        get: operations["adminCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/unmatched": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Unmatched */
+        get: operations["adminUnmatched"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/unmatched/{entity_id}/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Adopt
+         * @description Crée explicitement une équipe interne pour l'entité (`statpulse unmatched adopt`).
+         */
+        post: operations["adminAdoptUnmatched"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/unmatched/{entity_id}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Map
+         * @description Rattache l'entité à une équipe interne existante (`statpulse unmatched map`).
+         */
+        post: operations["adminMapUnmatched"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ledger/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Ledger Entries
+         * @description Recherche dans le journal (chaîne du mode courant), du plus récent au plus ancien.
+         */
+        get: operations["adminLedgerEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ledger/{seq}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Ledger Cancel
+         * @description Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`).
+         */
+        post: operations["adminLedgerCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ledger/{seq}/supersede": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Ledger Supersede
+         * @description Recalcule le pronostic du match maintenant et remplace la ligne (motif obligatoire).
+         *     Mêmes garde-fous que `statpulse predict --publish --supersede` (match pas commencé…).
+         */
+        post: operations["adminLedgerSupersede"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ledger/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Sealed Days
+         * @description Jours scellés et état de leur publication dans le dépôt public.
+         */
+        get: operations["adminSealedDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Models
+         * @description Versions du modèle (lecture seule : le moteur ne change pas sans backtest, règle 6).
+         */
+        get: operations["adminModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Flags */
+        get: operations["adminFlags"];
+        /**
+         * Admin Set Flag
+         * @description Crée ou modifie un drapeau pour un pays et une plateforme (clé existante seulement).
+         *     Activer `value_bets_enabled` exige une confirmation explicite (CLAUDE.md).
+         */
+        put: operations["adminSetFlag"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Users
+         * @description Recherche par e-mail (partie) ou identifiant. VIP en lecture seule (RevenueCat, règle 4).
+         *     Aucun accès aux mots de passe, aucune connexion à la place d'un utilisateur.
+         */
+        get: operations["adminUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Delete User
+         * @description Supprime un compte sur demande de l'utilisateur (même effet que la suppression dans
+         *     l'app) ; l'identifiant doit être recopié. Trace sans donnée personnelle + audit.
+         */
+        delete: operations["adminDeleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/deletions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Deletions
+         * @description Suppressions de compte effectuées (dans l'app ou par un administrateur).
+         */
+        get: operations["adminDeletions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Audit
+         * @description Journal d'audit, du plus récent au plus ancien (pagination par `before_id`).
+         */
+        get: operations["adminAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -505,6 +861,41 @@ export interface components {
              */
             availability: "observed" | "estimated";
         };
+        /** AdminMe */
+        AdminMe: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "admin";
+            /**
+             * Csrf Token
+             * @description À renvoyer dans l'en-tête X-CSRF-Token des modifications.
+             */
+            csrf_token: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Idle Minutes */
+            idle_minutes: number;
+        };
+        /** AdoptRequest */
+        AdoptRequest: {
+            /**
+             * Key
+             * @description Clé interne « PAYS:Nom ».
+             */
+            key?: string | null;
+        };
         /**
          * AppConfig
          * @description Réglages d'affichage pilotés par le serveur (drapeaux), pour un pays et une plateforme.
@@ -515,6 +906,38 @@ export interface components {
              * @description Vrai seulement en mode normal quand le plan fournisseur donne les compositions officielles : l'app peut alors l'annoncer dans son en-tête.
              */
             official_lineups: boolean;
+        };
+        /** AuditOut */
+        AuditOut: {
+            /** Id */
+            id: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Admin Email */
+            admin_email: string | null;
+            /** Role */
+            role: string | null;
+            /** Action */
+            action: string;
+            /** Target Type */
+            target_type: string | null;
+            /** Target Id */
+            target_id: string | null;
+            /** Before */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason */
+            reason: string | null;
+            /** Ip */
+            ip: string | null;
         };
         /**
          * Backtest
@@ -714,6 +1137,44 @@ export interface components {
             /** Brier */
             brier: number | null;
         };
+        /** CoverageRow */
+        CoverageRow: {
+            /** Competition */
+            competition: number;
+            /** Name */
+            name: string;
+            /** Season */
+            season: number;
+            /** Fixtures */
+            fixtures: number;
+            /** With Result */
+            with_result: number;
+            /** With Absences */
+            with_absences: number;
+            /** With Player Stats */
+            with_player_stats: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Unmatched */
+            unmatched: number;
+            /** Ok */
+            ok: boolean;
+        };
+        /** DeletionOut */
+        DeletionOut: {
+            /** Id */
+            id: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "self" | "admin";
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+        };
         /** DeviceIn */
         DeviceIn: {
             /**
@@ -905,6 +1366,50 @@ export interface components {
             score: components["schemas"]["Score"] | null;
             prediction: components["schemas"]["PredictionSummary"] | null;
         };
+        /** Flag */
+        Flag: {
+            /** Key */
+            key: string;
+            /** Country */
+            country: string;
+            /** Platform */
+            platform: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** FlagUpdate */
+        FlagUpdate: {
+            /** Key */
+            key: string;
+            /**
+             * Country
+             * @default *
+             */
+            country: string;
+            /**
+             * Platform
+             * @default *
+             * @enum {string}
+             */
+            platform: "*" | "ios" | "android" | "web";
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Reason
+             * @description Motif obligatoire (10 caractères minimum).
+             */
+            reason: string;
+            /**
+             * Confirm
+             * @description Activer `value_bets_enabled` exige d'y recopier la clé du drapeau.
+             */
+            confirm?: string | null;
+        };
         /** Follows */
         Follows: {
             /** Fixture Ids */
@@ -940,6 +1445,37 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Health */
+        Health: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "normal" | "demo";
+            /**
+             * Now
+             * Format: date-time
+             * @description Heure de l'application (simulée en démo).
+             */
+            now: string;
+            /** Services */
+            services: components["schemas"]["ServiceState"][];
+            /**
+             * Switches
+             * @description Tâches planifiées, réentraînement, notifications.
+             */
+            switches: {
+                [key: string]: boolean;
+            };
+            quota: components["schemas"]["QuotaState"] | null;
+            /** Jobs */
+            jobs: components["schemas"]["JobState"][];
+            /**
+             * Paused
+             * @description Tâches dont la dernière exécution est en pause.
+             */
+            paused: components["schemas"]["JobState"][];
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Version */
@@ -959,6 +1495,33 @@ export interface components {
              * @enum {string}
              */
             mode: "normal" | "demo";
+        };
+        /** JobState */
+        JobState: {
+            /** Job Name */
+            job_name: string;
+            /** Status */
+            status: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Error */
+            error: string | null;
+            /** Failures 24H */
+            failures_24h: number;
+        };
+        /** LedgerAction */
+        LedgerAction: {
+            /** Seq */
+            seq: number;
+            /** Hash */
+            hash: string;
+            /** Entry Type */
+            entry_type: string;
         };
         /**
          * LedgerChainEntry
@@ -1058,12 +1621,37 @@ export interface components {
              */
             repository: string | null;
         };
-        /** LoginRequest */
-        LoginRequest: {
-            /** Email */
-            email: string;
-            /** Password */
-            password: string;
+        /** LedgerRow */
+        LedgerRow: {
+            /** Seq */
+            seq: number;
+            /** Entry Type */
+            entry_type: string;
+            /** Prediction Id */
+            prediction_id: number | null;
+            /** Fixture Id */
+            fixture_id: number | null;
+            /** References Seq */
+            references_seq: number | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Hash */
+            hash: string;
+            /**
+             * Corrected By
+             * @description Ligne d'annulation ou de remplacement, s'il y en a.
+             */
+            corrected_by: number | null;
+        };
+        /** MapRequest */
+        MapRequest: {
+            /** Team Key */
+            team_key: string;
         };
         /** Me */
         Me: {
@@ -1101,6 +1689,34 @@ export interface components {
              * @description Heure de l'application (simulée en mode démo).
              */
             now: string;
+        };
+        /** ModelOut */
+        ModelOut: {
+            /** Id */
+            id: number;
+            /** Model Version */
+            model_version: string;
+            /** Config Hash */
+            config_hash: string;
+            /** Code Hash */
+            code_hash: string;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Training Period */
+            training_period: {
+                [key: string]: unknown;
+            };
+            /** Backtest Metrics */
+            backtest_metrics: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** MostLikelyScore */
         MostLikelyScore: {
@@ -1255,6 +1871,30 @@ export interface components {
             /** Away */
             away: number;
         };
+        /** QuotaState */
+        QuotaState: {
+            /** Provider */
+            provider: string;
+            /** Remaining */
+            remaining: number;
+            /** Daily Limit */
+            daily_limit: number;
+            /** Reserve */
+            reserve: number;
+            /**
+             * Blocked
+             * @description Sous la réserve : le fournisseur n'est plus appelé.
+             */
+            blocked: boolean;
+        };
+        /** ReasonRequest */
+        ReasonRequest: {
+            /**
+             * Reason
+             * @description Motif obligatoire (10 caractères minimum).
+             */
+            reason: string;
+        };
         /** RefreshRequest */
         RefreshRequest: {
             /** Refresh Token */
@@ -1319,6 +1959,31 @@ export interface components {
             /** Away */
             away: number;
         };
+        /** SealedDay */
+        SealedDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Last Seq */
+            last_seq: number;
+            /** Last Hash */
+            last_hash: string;
+            /** Published Url */
+            published_url: string | null;
+            /** Published At */
+            published_at: string | null;
+        };
+        /** ServiceState */
+        ServiceState: {
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Detail */
+            detail?: string | null;
+        };
         /** SideDetail */
         SideDetail: {
             /** Form */
@@ -1345,6 +2010,15 @@ export interface components {
         Team: {
             /** Id */
             id: number;
+            /** Name */
+            name: string;
+        };
+        /** TeamOut */
+        TeamOut: {
+            /** Id */
+            id: number;
+            /** Internal Key */
+            internal_key: string;
             /** Name */
             name: string;
         };
@@ -1396,6 +2070,79 @@ export interface components {
             /** Replays Excluded */
             replays_excluded: number;
         };
+        /** Unmatched */
+        Unmatched: {
+            /** Id */
+            id: number;
+            /** Provider */
+            provider: string;
+            /** Entity Type */
+            entity_type: string;
+            /** Key */
+            key: string;
+            /** External Id */
+            external_id: string | null;
+            /** Name */
+            name: string | null;
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            } | null;
+            /** Occurrences */
+            occurrences: number;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+        };
+        /** UserDelete */
+        UserDelete: {
+            /**
+             * Reason
+             * @description Motif obligatoire (10 caractères minimum).
+             */
+            reason: string;
+            /**
+             * Confirm Id
+             * Format: uuid
+             * @description Recopie de l'identifiant du compte supprimé.
+             */
+            confirm_id: string;
+        };
+        /** UserOut */
+        UserOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string | null;
+            /** Country */
+            country: string;
+            /** Locale */
+            locale: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Sign In
+             * @description Moyens de connexion : password, apple, google.
+             */
+            sign_in: string[];
+            /** Vip */
+            vip: boolean;
+            /** Vip Expires At */
+            vip_expires_at: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1408,6 +2155,25 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** LoginRequest */
+        statpulse_api__admin_schemas__LoginRequest: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+            /**
+             * Code
+             * @description Code TOTP à 6 chiffres.
+             */
+            code: string;
+        };
+        /** LoginRequest */
+        statpulse_api__schemas__LoginRequest: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
         };
     };
     responses: never;
@@ -1796,7 +2562,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LoginRequest"];
+                "application/json": components["schemas"]["statpulse_api__schemas__LoginRequest"];
             };
         };
         responses: {
@@ -2361,6 +3127,555 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    adminLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["statpulse_api__admin_schemas__LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMe"];
+                };
+            };
+        };
+    };
+    adminHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    adminCoverage: {
+        parameters: {
+            query?: {
+                competition?: number | null;
+                season?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminUnmatched: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unmatched"][];
+                };
+            };
+        };
+    };
+    adminAdoptUnmatched: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdoptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminMapUnmatched: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MapRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminLedgerEntries: {
+        parameters: {
+            query?: {
+                seq?: number | null;
+                fixture_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminLedgerCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAction"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminLedgerSupersede: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerAction"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminSealedDays: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SealedDay"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelOut"][];
+                };
+            };
+        };
+    };
+    adminFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Flag"][];
+                };
+            };
+        };
+    };
+    adminSetFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Flag"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminUsers: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminDeleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserDelete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminDeletions: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminAudit: {
+        parameters: {
+            query?: {
+                action?: string | null;
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

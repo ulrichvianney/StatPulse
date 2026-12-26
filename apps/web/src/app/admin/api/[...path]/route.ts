@@ -1,0 +1,52 @@
+// Relais du back-office vers l'API : le navigateur parle au site (même origine, cookie de session
+// HttpOnly SameSite=Strict), le serveur du site parle à l'API. Seules les routes /v1/admin/*
+// passent ; l'adresse de l'API est lue à l'exécution. En production, Caddy peut aussi router
+// /admin/api/* directement vers l'API (docs/adr/0013-back-office.md).
+import { connection, type NextRequest } from "next/server";
+
+const FORWARDED_REQUEST = ["content-type", "cookie", "x-csrf-token", "user-agent", "accept"];
+const FORWARDED_RESPONSE = ["content-type", "set-cookie", "retry-after", "cache-control"];
+
+async function relay(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+  await connection();
+  const { path } = await params;
+  if (path.length < 3 || path[0] !== "v1" || path[1] !== "admin" || path.some((p) => p === ".." || p.includes("\\"))) {
+    return Response.json({ detail: "introuvable" }, { status: 404 });
+  }
+  const api = (process.env.API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+  const target = `${api}/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
+  const headers = new Headers();
+  for (const name of FORWARDED_REQUEST) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  // adresse du visiteur vue par le proxy de tête (Caddy), sinon rien : l'API ne fait confiance à
+  // X-Forwarded-For que si API_TRUST_PROXY=true
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) headers.set("x-forwarded-for", forwarded);
+  const method = request.method;
+  let upstream: Response;
+  try {
+    upstream = await fetch(target, {
+      method,
+      headers,
+      body: method === "GET" || method === "HEAD" ? undefined : await request.text(),
+      redirect: "manual",
+      cache: "no-store",
+    });
+  } catch {
+    return Response.json({ detail: "API injoignable" }, { status: 502 });
+  }
+  const out = new Headers({ "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" });
+  for (const name of FORWARDED_RESPONSE) {
+    if (name === "set-cookie") {
+      for (const cookie of upstream.headers.getSetCookie()) out.append("set-cookie", cookie);
+    } else {
+      const value = upstream.headers.get(name);
+      if (value) out.set(name, value);
+    }
+  }
+  return new Response(upstream.status === 204 ? null : await upstream.arrayBuffer(), { status: upstream.status, headers: out });
+}
+
+export { relay as DELETE, relay as GET, relay as POST, relay as PUT };
