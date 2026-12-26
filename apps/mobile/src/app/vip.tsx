@@ -1,17 +1,75 @@
-// Abonnement VIP (écran complet à l'étape 3 : formules lues depuis RevenueCat).
-import { router } from "expo-router";
+// Abonnement VIP (maquette `Vip`). Formules et prix lus depuis RevenueCat (aucun prix en dur) ;
+// après achat ou restauration, les droits sont relus sur le serveur (`/v1/me`), qui décide.
+// Sans clé RevenueCat (développement), l'écran l'indique et ne propose aucun achat.
+import { Link, router } from "expo-router";
+import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { CloseIcon } from "@/components/icons";
+import { colors } from "@statpulse/ui-tokens";
+import { CheckIcon, CloseIcon, StarIcon } from "@/components/icons";
 import { Screen } from "@/components/screen";
+import { SkeletonCard } from "@/components/states";
+import { fill } from "@/lib/messages";
+import { ensureConfigured, loadPlans, type Plan, type PlanType, purchase, restore, revenueCatKey } from "@/lib/purchases";
+import { useSessionStore } from "@/lib/session";
 import { useMessages } from "@/stores/locale";
+
+const PERKS = ["all", "absences", "alerts", "why"] as const;
+
+type Load = { state: "loading" } | { state: "ready"; plans: Plan[] } | { state: "error" };
 
 export default function VipScreen() {
   const t = useMessages();
+  const status = useSessionStore((s) => s.status);
+  const me = useSessionStore((s) => s.me);
+  const configured = Boolean(revenueCatKey());
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [selected, setSelected] = useState<PlanType>("MONTHLY");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!configured || !me) return;
+    let alive = true;
+    ensureConfigured(me.id)
+      .then(() => loadPlans())
+      .then((plans) => {
+        if (!alive) return;
+        setLoad({ state: "ready", plans });
+        if (plans.length && !plans.some((p) => p.type === "MONTHLY")) setSelected(plans[0].type);
+      })
+      .catch(() => alive && setLoad({ state: "error" }));
+    return () => {
+      alive = false;
+    };
+  }, [configured, me]);
+
+  const plans = load.state === "ready" ? load.plans : [];
+  const plan = plans.find((p) => p.type === selected);
+
+  const buy = async () => {
+    if (!plan) return;
+    setBusy(true);
+    setMessage(null);
+    const outcome = await purchase(plan);
+    setBusy(false);
+    if (outcome === "vip") setMessage(t.vip.active);
+    else if (outcome === "pending") setMessage(t.vip.pending);
+    else if (outcome === "error") setMessage(t.vip.error);
+  };
+
+  const restoreAll = async () => {
+    setBusy(true);
+    setMessage(null);
+    const outcome = await restore();
+    setBusy(false);
+    setMessage(outcome === "vip" ? t.vip.restored : outcome === "none" ? t.vip.nothingToRestore : t.vip.error);
+  };
+
   return (
-    <Screen>
+    <Screen edges={["top", "bottom"]}>
       <View className="flex-row justify-end">
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
           accessibilityRole="button"
           accessibilityLabel={t.common.close}
           className="-mr-2.5 h-11 w-11 items-center justify-center"
@@ -19,9 +77,108 @@ export default function VipScreen() {
           <CloseIcon />
         </Pressable>
       </View>
-      <Text accessibilityRole="header" className="font-display text-4xl text-foreground">
-        StatPulse VIP
-      </Text>
+      <View className="gap-3">
+        <View className="h-12 w-12 items-center justify-center rounded-md bg-primary-soft">
+          <StarIcon color={colors.primary} />
+        </View>
+        <Text accessibilityRole="header" className="font-display text-4xl text-foreground">
+          {t.vip.subtitle}
+        </Text>
+        <Text className="font-body text-base text-soft">{t.vip.scope}</Text>
+      </View>
+      <View className="gap-3">
+        {PERKS.map((k) => (
+          <View key={k} className="flex-row gap-3">
+            <View className="mt-0.5 h-6 w-6 items-center justify-center rounded-full bg-primary-soft">
+              <CheckIcon size={14} color={colors.primary} />
+            </View>
+            <View className="flex-1">
+              <Text className="font-body-semibold text-base text-foreground">{t.vip.perks[k].title}</Text>
+              <Text className="font-body text-sm text-muted">{t.vip.perks[k].detail}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {me?.vip ? (
+        <Text testID="vip-active" className="rounded-md bg-primary-soft px-3 py-3 font-body-semibold text-md text-primary">
+          {t.vip.active}
+        </Text>
+      ) : !configured ? (
+        <Text testID="vip-unavailable" className="rounded-md border border-border px-3 py-3 font-body text-md text-muted">
+          {t.vip.unavailable}
+        </Text>
+      ) : status !== "signed" ? (
+        <View className="gap-3 rounded-card border border-border bg-surface p-4">
+          <Text className="font-body text-md text-soft">{t.vip.signIn}</Text>
+          <Link href="/account" asChild>
+            <Pressable accessibilityRole="button" className="min-h-12 items-center justify-center rounded-pill bg-primary">
+              <Text className="font-body-bold text-base text-on-primary">{t.vip.signInButton}</Text>
+            </Pressable>
+          </Link>
+        </View>
+      ) : load.state === "loading" ? (
+        <SkeletonCard lines={3} />
+      ) : load.state === "error" ? (
+        <Text className="font-body text-md text-warning">{t.vip.error}</Text>
+      ) : plans.length === 0 ? (
+        <Text className="font-body text-md text-muted">{t.vip.noOffer}</Text>
+      ) : (
+        <View className="gap-3" accessibilityRole="radiogroup">
+          {plans.map((p) => {
+            const active = p.type === selected;
+            return (
+              <Pressable
+                key={p.type}
+                onPress={() => setSelected(p.type)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: active }}
+                className={`min-h-16 flex-row items-center justify-between rounded-card border px-4 py-3 ${
+                  active ? "border-primary bg-primary-selected" : "border-border bg-surface"
+                }`}
+              >
+                <View>
+                  <Text className="font-body-semibold text-base text-foreground">{t.vip.plans[p.type].name}</Text>
+                  <Text className="font-body text-sm text-muted">{t.vip.plans[p.type].note}</Text>
+                </View>
+                <Text className="font-display-semibold text-lg text-foreground">
+                  {p.price} {t.vip.plans[p.type].period}
+                </Text>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            onPress={buy}
+            disabled={busy || !plan}
+            accessibilityRole="button"
+            accessibilityState={{ busy }}
+            className={`min-h-13 items-center justify-center rounded-pill bg-primary ${busy ? "opacity-60" : "active:opacity-80"}`}
+          >
+            <Text className="font-body-bold text-base text-on-primary">
+              {fill(t.vip.continue, { plan: t.vip.plans[selected].name })}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
+      {message ? (
+        <Text accessibilityLiveRegion="polite" className="font-body text-md text-soft">
+          {message}
+        </Text>
+      ) : null}
+      <View className="flex-row flex-wrap justify-center gap-x-6">
+        {configured && status === "signed" && !me?.vip ? (
+          <Pressable onPress={restoreAll} disabled={busy} accessibilityRole="button" className="min-h-11 justify-center">
+            <Text className="font-body-semibold text-md text-soft">{t.vip.restore}</Text>
+          </Pressable>
+        ) : null}
+        <Link href="/track-record" asChild>
+          <Pressable accessibilityRole="link" className="min-h-11 justify-center">
+            <Text className="font-body-semibold text-md text-primary">{t.vip.trackRecord}</Text>
+          </Pressable>
+        </Link>
+      </View>
+      <Text className="font-body text-xs text-faint">{t.vip.legal}</Text>
     </Screen>
   );
 }

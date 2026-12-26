@@ -1,14 +1,258 @@
-import { Text } from "react-native";
+// Track record (maquette `TrackRecord`) : deux vues bien séparées, « En conditions réelles »
+// (pronostics publiés avant match et réglés) et « Backtest du prototype » (saisons passées).
+// Les chiffres sont affichés tels quels, y compris défavorables (DESIGN.md).
+import * as WebBrowser from "expo-web-browser";
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { colors } from "@statpulse/ui-tokens";
+import { Segmented } from "@/components/chips";
+import { LockIcon } from "@/components/icons";
+import { widthClass } from "@/components/probability-bar";
 import { Screen } from "@/components/screen";
-import { useMessages } from "@/stores/locale";
+import { EmptyState, ErrorState, SkeletonList } from "@/components/states";
+import { decimal, percent, shortHash } from "@/lib/format";
+import { competitionName, dayDate } from "@/lib/matches";
+import { fill } from "@/lib/messages";
+import { useBacktest, useLedgerDays, useTrackRecord } from "@/lib/queries";
+import { useLocale, useMessages } from "@/stores/locale";
+import { useMetaStore } from "@/stores/meta";
+
+type View_ = "live" | "backtest";
+type LiveRecord = NonNullable<ReturnType<typeof useTrackRecord>["data"]>["data"];
+type BacktestData = NonNullable<ReturnType<typeof useBacktest>["data"]>["data"];
 
 export default function TrackRecordScreen() {
   const t = useMessages();
+  const [view, setView] = useState<View_>("live");
+  const live = useTrackRecord();
+  const backtest = useBacktest();
+  const days = useLedgerDays();
+  const refresh = () => {
+    live.refetch();
+    backtest.refetch();
+    days.refetch();
+  };
   return (
-    <Screen>
-      <Text accessibilityRole="header" className="font-display text-3xl text-foreground">
-        {t.trackRecord.title}
-      </Text>
+    <Screen refreshing={live.isRefetching || backtest.isRefetching} onRefresh={refresh}>
+      <View>
+        <Text accessibilityRole="header" className="font-display text-3xl text-foreground">
+          {t.trackRecord.title}
+        </Text>
+        <Text className="mt-2 font-body text-base text-soft">{t.trackRecord.intro}</Text>
+      </View>
+      <Segmented
+        options={[
+          { value: "live", label: t.trackRecord.views.live },
+          { value: "backtest", label: t.trackRecord.views.backtest },
+        ]}
+        selected={view}
+        onSelect={setView}
+      />
+      {view === "live" ? (
+        live.isPending ? (
+          <SkeletonList count={2} />
+        ) : live.isError && !live.data ? (
+          <ErrorState error={live.error} onRetry={() => live.refetch()} />
+        ) : live.data ? (
+          <Live record={live.data.data} />
+        ) : null
+      ) : backtest.isPending ? (
+        <SkeletonList count={2} />
+      ) : backtest.isError && !backtest.data ? (
+        <ErrorState error={backtest.error} onRetry={() => backtest.refetch()} />
+      ) : backtest.data ? (
+        <Backtest data={backtest.data.data} />
+      ) : null}
+      <SealedDays query={days} />
     </Screen>
+  );
+}
+
+function Stat({ label, value, note, testID }: { label: string; value: string; note: string; testID?: string }) {
+  return (
+    <View testID={testID} className="flex-1 gap-1 rounded-card border border-border bg-surface p-4" accessible accessibilityLabel={`${label} ${value}, ${note}`}>
+      <Text className="font-body text-sm text-muted">{label}</Text>
+      <Text className="font-display text-3xl text-foreground">{value}</Text>
+      <Text className="font-body text-xs text-faint">{note}</Text>
+    </View>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View className="gap-3 rounded-card border border-border bg-surface p-4">
+      <Text accessibilityRole="header" className="font-body-semibold text-base text-foreground">
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+const LEFTS = Array.from({ length: 101 }, (_, i) => `left-[${i}%]`);
+const leftClass = (p: number) => LEFTS[Math.max(0, Math.min(100, Math.round(p * 100)))];
+
+type Bin = { range: number[]; mean_predicted: number; observed_rate: number };
+
+export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
+  const t = useMessages();
+  const locale = useLocale();
+  return (
+    <Card title={t.trackRecord.calibrationTitle}>
+      <Text className="font-body text-sm text-muted">
+        {t.trackRecord.calibrationIntro}
+        {gap !== undefined ? ` ${fill(t.trackRecord.calibrationGap, { gap: decimal(gap, locale, 1) })}` : ""}
+      </Text>
+      {bins.map((b) => {
+        const bin = `${Math.round(b.range[0] * 100)}-${percent(b.range[1], locale)}`;
+        return (
+          <View
+            key={bin}
+            className="flex-row items-center gap-3"
+            accessible
+            accessibilityLabel={fill(t.trackRecord.calibrationRow, {
+              bin,
+              predicted: percent(b.mean_predicted, locale),
+              observed: percent(b.observed_rate, locale),
+            })}
+          >
+            <Text className="w-16 font-body text-sm text-muted">{bin}</Text>
+            <View className="h-2.5 flex-1 justify-center rounded-bar bg-border">
+              <View className={`absolute bottom-0 left-0 top-0 rounded-bar bg-primary ${widthClass(b.observed_rate)}`} />
+              <View className={`absolute -bottom-1 -top-1 w-0.5 bg-foreground ${leftClass(b.mean_predicted)}`} />
+            </View>
+            <Text className="w-11 text-right font-body-bold text-sm text-foreground">{percent(b.observed_rate, locale)}</Text>
+          </View>
+        );
+      })}
+      <Text className="font-body text-xs text-faint">{t.trackRecord.calibrationLegend}</Text>
+    </Card>
+  );
+}
+
+function Live({ record }: { record: LiveRecord }) {
+  const t = useMessages();
+  const locale = useLocale();
+  if (record.settled === 0) return <EmptyState message={t.trackRecord.live.empty} />;
+  return (
+    <View className="gap-4" testID="track-live">
+      {!record.enough_data ? (
+        <Text accessibilityRole="alert" className="rounded-md border border-warning px-3 py-2 font-body text-md text-warning">
+          {fill(t.trackRecord.live.notEnough, { settled: record.settled, min: record.min_settled })}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-3">
+        {record.favourite_win_rate != null ? (
+          <Stat
+            label={t.trackRecord.favourite}
+            value={percent(record.favourite_win_rate, locale)}
+            note={fill(t.trackRecord.live.settled, { n: record.settled })}
+          />
+        ) : null}
+        {record.log_loss != null ? (
+          <Stat label={t.trackRecord.logLoss} value={decimal(record.log_loss, locale, 3)} note={t.trackRecord.logLossNote} />
+        ) : null}
+      </View>
+      {record.calibration.length ? <Calibration bins={record.calibration} /> : null}
+      {record.by_competition.length ? (
+        <Card title={t.trackRecord.byCompetition}>
+          {record.by_competition.map((c) => (
+            <View key={c.competition_id} className="flex-row justify-between border-t border-border pt-2">
+              <Text className="font-body text-md text-soft">
+                {competitionName(c.competition ?? String(c.competition_id), locale)} · {c.settled}
+              </Text>
+              <Text className="font-body-bold text-md text-foreground">
+                {c.favourite_win_rate != null ? percent(c.favourite_win_rate, locale) : "–"}
+              </Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+      {record.replays_excluded > 0 ? (
+        <Text className="font-body text-xs text-faint">{fill(t.trackRecord.live.replays, { n: record.replays_excluded })}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Backtest({ data }: { data: BacktestData }) {
+  const t = useMessages();
+  const locale = useLocale();
+  return (
+    <View className="gap-4" testID="track-backtest">
+      <View className="flex-row items-center gap-2">
+        <Text className="rounded-sm border border-border-strong px-2 py-0.5 font-body-semibold text-xs text-soft">
+          {t.trackRecord.backtest.badge}
+        </Text>
+        <Text className="flex-1 font-body text-md text-muted">
+          {fill(t.trackRecord.backtest.subtitle, { period: data.period, n: data.all_matches.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })}
+        </Text>
+      </View>
+      <View className="flex-row gap-3">
+        <Stat testID="bt-favourite" label={t.trackRecord.favourite} value={percent(data.favourite_win_rate, locale)} note={t.trackRecord.favouriteNote} />
+        <Stat
+          label={fill(t.trackRecord.highConfidence, { p: percent(data.high_confidence.threshold, locale) })}
+          value={percent(data.high_confidence.favourite_win_rate, locale)}
+          note={fill(t.trackRecord.highConfidenceNote, { n: data.high_confidence.matches.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })}
+        />
+      </View>
+      <Calibration bins={data.calibration} gap={data.calibration_gap_points} />
+      <Card title={t.trackRecord.byCompetition}>
+        {data.by_competition.map((c) => (
+          <View key={c.api_sports_id} className="flex-row justify-between border-t border-border pt-2">
+            <Text className="font-body text-md text-soft">{locale === "fr" ? c.name_fr : c.name_en}</Text>
+            <Text className="font-body-bold text-md text-foreground">{percent(c.favourite_win_rate, locale)}</Text>
+          </View>
+        ))}
+      </Card>
+      <View className="gap-2 rounded-card border border-border p-4" testID="market">
+        <Text className="font-body-semibold text-base text-foreground">{t.trackRecord.market.title}</Text>
+        <Text className="font-body text-sm text-muted">
+          {fill(t.trackRecord.market.body, {
+            market: percent(data.market.market_favourite_win_rate, locale),
+            model: percent(data.market.model_favourite_win_rate, locale),
+          })}
+        </Text>
+      </View>
+      <Text className="font-body text-xs text-faint">{locale === "fr" ? data.note_fr : data.note_en}</Text>
+    </View>
+  );
+}
+
+function SealedDays({ query }: { query: ReturnType<typeof useLedgerDays> }) {
+  const t = useMessages();
+  const locale = useLocale();
+  const data = query.data?.data;
+  const demo = useMetaStore((s) => s.mode === "demo");
+  const fmt = new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
+  return (
+    <View className="gap-3 rounded-card border border-dashed border-border-strong p-4" testID="sealed-days">
+      <View className="flex-row items-center gap-2">
+        <LockIcon size={18} color={colors.muted} />
+        <Text accessibilityRole="header" className="font-body-semibold text-base text-foreground">
+          {t.trackRecord.sealed.title}
+        </Text>
+      </View>
+      <Text className="font-body text-sm text-muted">{t.trackRecord.sealed.intro}</Text>
+      {!data ? null : data.days.length === 0 ? (
+        <Text className="font-body text-sm text-faint">{t.trackRecord.sealed.empty}</Text>
+      ) : (
+        data.days.map((d) => (
+          <View key={d.day} className="gap-1 border-t border-border pt-2">
+            <Text className="font-body text-sm text-soft">
+              {fill(t.trackRecord.sealed.day, { day: fmt.format(dayDate(d.day)), n: d.entries, hash: d.last_hash ? shortHash(d.last_hash) : "–" })}
+            </Text>
+            {d.published ? (
+              <Pressable accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(d.published!.url)} className="min-h-11 justify-center">
+                <Text className="font-body-semibold text-sm text-primary">{t.trackRecord.sealed.open}</Text>
+              </Pressable>
+            ) : data.repository ? (
+              <Text className="font-body text-xs text-faint">{t.trackRecord.sealed.notPublished}</Text>
+            ) : null}
+          </View>
+        ))
+      )}
+      {demo ? <Text className="font-body text-xs text-faint">{t.trackRecord.sealed.demo}</Text> : null}
+    </View>
   );
 }

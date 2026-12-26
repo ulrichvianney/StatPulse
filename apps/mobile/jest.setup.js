@@ -29,3 +29,4 @@ jest.mock("expo-device", () => ({ isDevice: true }));
 jest.mock("expo-apple-authentication", () => ({ isAvailableAsync: jest.fn(async () => false) }));
 jest.mock("expo-auth-session/providers/google", () => ({ useIdTokenAuthRequest: () => [null, null, jest.fn()] }));
 jest.mock("expo-web-browser", () => ({ maybeCompleteAuthSession: jest.fn(), openBrowserAsync: jest.fn() }));
+jest.mock("react-native-purchases", () => ({ __esModule: true, default: { configure: jest.fn(), logIn: jest.fn(), logOut: jest.fn(async () => ({})), getOfferings: jest.fn(), purchasePackage: jest.fn(), restorePurchases: jest.fn() } }));
