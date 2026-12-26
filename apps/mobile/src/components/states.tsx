@@ -1,0 +1,77 @@
+// États explicites des écrans : chargement (squelettes), vide, erreur réseau, hors ligne.
+import { useNetInfo } from "@react-native-community/netinfo";
+import { Pressable, Text, View } from "react-native";
+import { colors } from "@statpulse/ui-tokens";
+import { ApiError } from "@/lib/api";
+import { useMessages } from "@/stores/locale";
+import { OfflineIcon } from "./icons";
+
+/** Carte grisée à la place d'un contenu en cours de chargement. */
+export function SkeletonCard({ lines = 3 }: { lines?: number }) {
+  return (
+    <View
+      className="gap-3 rounded-card border border-border bg-surface p-4"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View className="h-3 w-2/5 rounded-sm bg-raised" />
+      {Array.from({ length: lines }, (_, i) => (
+        <View key={i} className={`h-4 rounded-sm bg-raised ${i % 2 ? "w-3/4" : "w-full"}`} />
+      ))}
+    </View>
+  );
+}
+
+export function SkeletonList({ count = 3 }: { count?: number }) {
+  const t = useMessages();
+  return (
+    <View className="gap-4" accessible accessibilityLabel={t.common.loading} accessibilityRole="progressbar">
+      {Array.from({ length: count }, (_, i) => (
+        <SkeletonCard key={i} />
+      ))}
+    </View>
+  );
+}
+
+export function EmptyState({ message }: { message: string }) {
+  return (
+    <Text className="rounded-card border border-dashed border-border px-4 py-8 text-center font-body text-base text-muted">
+      {message}
+    </Text>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const t = useMessages();
+  const server = error instanceof ApiError && error.status >= 500;
+  return (
+    <View className="items-center gap-3 rounded-card border border-border bg-surface px-4 py-6" accessibilityLiveRegion="polite">
+      <Text className="text-center font-body text-base text-soft">
+        {server ? t.common.serverError : t.common.networkError}
+      </Text>
+      <Pressable
+        onPress={onRetry}
+        accessibilityRole="button"
+        className="min-h-11 items-center justify-center rounded-pill bg-primary px-5 active:opacity-80"
+      >
+        <Text className="font-body-bold text-md text-on-primary">{t.common.retry}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** Bandeau discret quand l'appareil est hors ligne (les données du cache restent affichées). */
+export function OfflineNotice() {
+  const t = useMessages();
+  const { isConnected } = useNetInfo();
+  if (isConnected !== false) return null;
+  return (
+    <View
+      className="flex-row items-center gap-2 rounded-md border border-border bg-surface px-3 py-2"
+      accessibilityRole="alert"
+    >
+      <OfflineIcon size={16} color={colors.muted} />
+      <Text className="flex-1 font-body text-sm text-muted">{t.common.offline}</Text>
+    </View>
+  );
+}

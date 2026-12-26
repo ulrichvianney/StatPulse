@@ -1,3 +1,7 @@
 @import "tailwindcss";
 @import "uniwind";
 @import "@statpulse/ui-tokens/theme.css";
+
+/* Largeurs des barres de probabilité (classes calculées : w-[0%] à w-[100%]) */
+@source inline("w-[{0..100}%]");
+@source inline("left-[{0..100}%]");

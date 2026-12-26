@@ -1,24 +1,51 @@
 import "../global.css";
 
-import { Stack } from "expo-router";
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  useFonts,
+} from "@expo-google-fonts/inter";
+import { SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from "@expo-google-fonts/space-grotesk";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { SplashScreen, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { colors } from "@statpulse/ui-tokens";
-import { useMessages } from "@/stores/locale";
+import { persistOptions, queryClient, wireQueryManagers } from "@/lib/query";
+
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+wireQueryManagers();
 
 export default function RootLayout() {
-  const t = useMessages();
+  const [loaded, failed] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    SpaceGrotesk_600SemiBold,
+    SpaceGrotesk_700Bold,
+  });
+
+  useEffect(() => {
+    if (loaded || failed) SplashScreen.hideAsync().catch(() => undefined);
+  }, [loaded, failed]);
+
+  if (!loaded && !failed) return null; // l'écran de démarrage reste affiché
 
   return (
-    <>
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          title: t.title,
-          headerStyle: { backgroundColor: colors.surface },
-          headerTintColor: colors.foreground,
+          headerShown: false,
           contentStyle: { backgroundColor: colors.background },
         }}
-      />
-    </>
+      >
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="vip" options={{ presentation: "modal" }} />
+      </Stack>
+    </PersistQueryClientProvider>
   );
 }
