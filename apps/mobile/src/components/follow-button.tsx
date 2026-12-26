@@ -53,7 +53,7 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
         testID="follow"
         className={`min-h-11 flex-row items-center justify-center gap-2 rounded-pill border px-4 ${
           following ? "border-primary bg-primary-soft" : "border-border-strong bg-surface"
-        } ${busy ? "opacity-60" : "active:opacity-80"}`}
+        } ${busy ? "opacity-80" : "active:opacity-80"}`}
       >
         {busy ? (
           <ActivityIndicator size="small" color={following ? colors.primary : colors.soft} />

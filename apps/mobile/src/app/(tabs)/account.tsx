@@ -437,7 +437,10 @@ function NotificationSettings() {
           />
         </>
       ) : (
-        <SkeletonCard lines={2} />
+        <View className="gap-3">
+          <LoadingNote />
+          <SkeletonCard lines={2} />
+        </View>
       )}
       {message ? <Text className="font-body text-sm text-warning">{message}</Text> : null}
     </View>
@@ -514,7 +517,10 @@ function ResponsibleGaming() {
           </View>
         </>
       ) : (
-        <SkeletonCard lines={2} />
+        <View className="gap-3">
+          <LoadingNote />
+          <SkeletonCard lines={2} />
+        </View>
       )}
       {error ? <Text accessibilityRole="alert" className="font-body text-sm text-warning">{error}</Text> : null}
       <Text className="font-body text-sm text-soft">{r.help}</Text>

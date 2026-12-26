@@ -7,7 +7,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { CheckIcon, CloseIcon, StarIcon } from "@/components/icons";
 import { Screen } from "@/components/screen";
-import { SkeletonCard } from "@/components/states";
+import { LoadingNote, SkeletonCard } from "@/components/states";
 import { fill } from "@/lib/messages";
 import { ensureConfigured, loadPlans, type Plan, type PlanType, purchase, restore, revenueCatKey } from "@/lib/purchases";
 import { useSessionStore } from "@/lib/session";
@@ -130,7 +130,10 @@ export default function VipScreen() {
         // session reprise hors ligne : compte pas encore relu
         <Text className="font-body text-md text-warning">{t.vip.loadError}</Text>
       ) : load.state === "loading" ? (
-        <SkeletonCard lines={3} />
+        <View className="gap-3">
+          <LoadingNote />
+          <SkeletonCard lines={3} />
+        </View>
       ) : load.state === "error" ? (
         <Text className="font-body text-md text-warning">{t.vip.loadError}</Text>
       ) : plans.length === 0 ? (
@@ -163,7 +166,7 @@ export default function VipScreen() {
             onPress={buy}
             disabled={busy || !plan}
             accessibilityRole="button"
-            accessibilityState={{ busy }}
+            accessibilityState={{ busy, disabled: busy || !plan }}
             className={`min-h-13 flex-row items-center justify-center gap-2 rounded-pill bg-primary ${busy ? "opacity-80" : "active:opacity-80"}`}
           >
             {busy ? <ActivityIndicator size="small" color={colors.onPrimary} /> : null}

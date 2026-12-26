@@ -51,11 +51,20 @@ async function rememberMeta(response: Response) {
 
 // au-delà, une requête est abandonnée : l'écran passe à « Réessayer » au lieu de charger sans fin
 export const REQUEST_TIMEOUT_MS = 15_000;
+// une écriture abandonnée a pu aboutir côté serveur : on lui laisse plus de temps
+export const WRITE_TIMEOUT_MS = 30_000;
+// renouvellement du jeton : l'abandonner après rotation côté serveur ferait renvoyer l'ancien
+// jeton, vu comme une réutilisation (famille révoquée, déconnexion) ; délai large
+export const REFRESH_TIMEOUT_MS = 60_000;
+
+export function timeoutFor(request: Request): number {
+  if (new URL(request.url).pathname === "/v1/auth/refresh") return REFRESH_TIMEOUT_MS;
+  return request.method === "GET" ? REQUEST_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+}
 
 async function fetchWithTimeout(request: Request): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  request.signal?.addEventListener?.("abort", () => controller.abort());
+  const timer = setTimeout(() => controller.abort(), timeoutFor(request));
   try {
     return await globalThis.fetch(new Request(request, { signal: controller.signal }));
   } finally {
@@ -83,7 +92,7 @@ api.use({
       if (fresh && request.method === "GET") {
         const retry = new Request(request, { headers: new Headers(request.headers) });
         retry.headers.set("Authorization", `Bearer ${fresh}`);
-        const replayed = await globalThis.fetch(retry);
+        const replayed = await fetchWithTimeout(retry);
         await rememberMeta(replayed);
         return asResponse(replayed);
       }

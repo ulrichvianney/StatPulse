@@ -1,7 +1,7 @@
 // États explicites des écrans : chargement (squelettes), vide, erreur réseau, hors ligne.
 import { useNetInfo } from "@react-native-community/netinfo";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { ApiError } from "@/lib/api";
 import { useMessages } from "@/stores/locale";
@@ -31,9 +31,13 @@ export function LoadingNote() {
   const t = useMessages();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    const timer = setTimeout(() => {
+      setSlow(true);
+      // la région live n'existe que sur Android : annonce explicite pour iOS
+      AccessibilityInfo.announceForAccessibility(t.common.slow);
+    }, SLOW_AFTER_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [t.common.slow]);
   const label = slow ? t.common.slow : t.common.loading;
   return (
     <View
