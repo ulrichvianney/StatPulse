@@ -2,6 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "StatPulse API",
+    "description": "Analyse statistique de matchs de football : probabilités, facteurs explicatifs et track record vérifiable. Toutes les dates sont en UTC.",
     "version": "0.0.0"
   },
   "paths": {
@@ -11,7 +12,7 @@
           "system"
         ],
         "summary": "Health",
-        "description": "Version de l'API et état de la connexion à la base de données.",
+        "description": "Version de l'API, mode (normal ou démo) et état de la connexion à la base.",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -26,10 +27,930 @@
           }
         }
       }
+    },
+    "/v1/competitions": {
+      "get": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "List Competitions",
+        "description": "Compétitions couvertes.",
+        "operationId": "listCompetitions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_Competition__"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fixtures": {
+      "get": {
+        "tags": [
+          "matchs"
+        ],
+        "summary": "List Fixtures",
+        "description": "Matchs d'un jour, avec le résumé du pronostic publié (s'il existe).",
+        "operationId": "listFixtures",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jour (AAAA-MM-JJ) dans le fuseau `tz` ; défaut : aujourd'hui",
+              "title": "Date"
+            },
+            "description": "Jour (AAAA-MM-JJ) dans le fuseau `tz` ; défaut : aujourd'hui"
+          },
+          {
+            "name": "competition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Identifiant de compétition",
+              "title": "Competition"
+            },
+            "description": "Identifiant de compétition"
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Fuseau IANA de l'utilisateur, ex. Europe/Paris",
+              "default": "UTC",
+              "title": "Tz"
+            },
+            "description": "Fuseau IANA de l'utilisateur, ex. Europe/Paris"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedEnvelope_FixtureSummary_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fixtures/{fixture_id}": {
+      "get": {
+        "tags": [
+          "matchs"
+        ],
+        "summary": "Get Fixture",
+        "description": "Fiche d'un match : forme des deux équipes et absences connues à l'heure de l'app.",
+        "operationId": "getFixture",
+        "parameters": [
+          {
+            "name": "fixture_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Fixture Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_FixtureDetail_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Introuvable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fixtures/{fixture_id}/prediction": {
+      "get": {
+        "tags": [
+          "matchs"
+        ],
+        "summary": "Get Prediction",
+        "description": "Dernier pronostic publié dans le journal pour ce match (404 s'il n'y en a pas).",
+        "operationId": "getFixturePrediction",
+        "parameters": [
+          {
+            "name": "fixture_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Fixture Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Prediction_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Introuvable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/track-record": {
+      "get": {
+        "tags": [
+          "track record"
+        ],
+        "summary": "Get Track Record",
+        "description": "Résultats des pronostics publiés avant match et réglés (rejeux exclus).",
+        "operationId": "getTrackRecord",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TrackRecord_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/track-record/backtest": {
+      "get": {
+        "tags": [
+          "track record"
+        ],
+        "summary": "Get Backtest",
+        "description": "Chiffres du backtest du prototype, distincts du track record réel.",
+        "operationId": "getBacktest",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Backtest_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ledger/days/{day}": {
+      "get": {
+        "tags": [
+          "journal"
+        ],
+        "summary": "Get Ledger Day",
+        "description": "Hash de clôture d'un jour (UTC) du journal, et nombre de lignes écrites ce jour-là.",
+        "operationId": "getLedgerDay",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerDay_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Introuvable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AbsenceItem": {
+        "properties": {
+          "player_id": {
+            "type": "integer",
+            "title": "Player Id"
+          },
+          "player": {
+            "type": "string",
+            "title": "Player"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "description": "Missing Fixture (absent) ou Questionable (incertain)"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "estimated"
+            ],
+            "title": "Availability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "player",
+          "type",
+          "reason",
+          "availability"
+        ],
+        "title": "AbsenceItem"
+      },
+      "Backtest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "backtest",
+            "title": "Kind",
+            "default": "backtest"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "matches": {
+            "type": "integer",
+            "title": "Matches"
+          },
+          "log_loss_1x2": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Log Loss 1X2"
+          },
+          "calibration_gap_points": {
+            "type": "number",
+            "title": "Calibration Gap Points"
+          },
+          "note_fr": {
+            "type": "string",
+            "title": "Note Fr"
+          },
+          "note_en": {
+            "type": "string",
+            "title": "Note En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "period",
+          "matches",
+          "log_loss_1x2",
+          "calibration_gap_points",
+          "note_fr",
+          "note_en"
+        ],
+        "title": "Backtest"
+      },
+      "CalibrationBucket": {
+        "properties": {
+          "range": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Range"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "mean_predicted": {
+            "type": "number",
+            "title": "Mean Predicted"
+          },
+          "observed_rate": {
+            "type": "number",
+            "title": "Observed Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "range",
+          "count",
+          "mean_predicted",
+          "observed_rate"
+        ],
+        "title": "CalibrationBucket"
+      },
+      "Competition": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "league",
+              "cup"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "country",
+          "kind"
+        ],
+        "title": "Competition"
+      },
+      "CompetitionRecord": {
+        "properties": {
+          "competition_id": {
+            "type": "integer",
+            "title": "Competition Id"
+          },
+          "competition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competition"
+          },
+          "settled": {
+            "type": "integer",
+            "title": "Settled"
+          },
+          "favourite_win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite Win Rate"
+          },
+          "log_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Loss"
+          },
+          "brier": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competition_id",
+          "competition",
+          "settled",
+          "favourite_win_rate",
+          "log_loss",
+          "brier"
+        ],
+        "title": "CompetitionRecord"
+      },
+      "Envelope_Backtest_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Backtest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[Backtest]"
+      },
+      "Envelope_FixtureDetail_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FixtureDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[FixtureDetail]"
+      },
+      "Envelope_LedgerDay_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LedgerDay"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[LedgerDay]"
+      },
+      "Envelope_Prediction_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Prediction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[Prediction]"
+      },
+      "Envelope_TrackRecord_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TrackRecord"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[TrackRecord]"
+      },
+      "Envelope_list_Competition__": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Competition"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[list[Competition]]"
+      },
+      "Factor": {
+        "properties": {
+          "factor": {
+            "type": "string",
+            "title": "Factor"
+          },
+          "label_fr": {
+            "type": "string",
+            "title": "Label Fr"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "points": {
+            "type": "number",
+            "title": "Points",
+            "description": "Points de probabilité de victoire à domicile."
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/FactorPlayer"
+            },
+            "type": "array",
+            "title": "Players"
+          }
+        },
+        "type": "object",
+        "required": [
+          "factor",
+          "label_fr",
+          "label_en",
+          "points"
+        ],
+        "title": "Factor"
+      },
+      "FactorPlayer": {
+        "properties": {
+          "player_id": {
+            "type": "integer",
+            "title": "Player Id"
+          },
+          "label_fr": {
+            "type": "string",
+            "title": "Label Fr"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "points": {
+            "type": "number",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "label_fr",
+          "label_en",
+          "points"
+        ],
+        "title": "FactorPlayer"
+      },
+      "FixtureDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kickoff_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Kickoff At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "NS, LIVE, FT, AET, PEN, PST... (vu à l'heure de l'app)"
+          },
+          "competition": {
+            "$ref": "#/components/schemas/Competition"
+          },
+          "home": {
+            "$ref": "#/components/schemas/Team"
+          },
+          "away": {
+            "$ref": "#/components/schemas/Team"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Score"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PredictionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "round": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round"
+          },
+          "home_detail": {
+            "$ref": "#/components/schemas/SideDetail"
+          },
+          "away_detail": {
+            "$ref": "#/components/schemas/SideDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kickoff_at",
+          "status",
+          "competition",
+          "home",
+          "away",
+          "score",
+          "prediction",
+          "round",
+          "home_detail",
+          "away_detail"
+        ],
+        "title": "FixtureDetail"
+      },
+      "FixtureSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kickoff_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Kickoff At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "NS, LIVE, FT, AET, PEN, PST... (vu à l'heure de l'app)"
+          },
+          "competition": {
+            "$ref": "#/components/schemas/Competition"
+          },
+          "home": {
+            "$ref": "#/components/schemas/Team"
+          },
+          "away": {
+            "$ref": "#/components/schemas/Team"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Score"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PredictionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kickoff_at",
+          "status",
+          "competition",
+          "home",
+          "away",
+          "score",
+          "prediction"
+        ],
+        "title": "FixtureSummary"
+      },
+      "FormItem": {
+        "properties": {
+          "fixture_id": {
+            "type": "integer",
+            "title": "Fixture Id"
+          },
+          "kickoff_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Kickoff At"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/Team"
+          },
+          "venue": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Venue"
+          },
+          "goals_for": {
+            "type": "integer",
+            "title": "Goals For"
+          },
+          "goals_against": {
+            "type": "integer",
+            "title": "Goals Against"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "W",
+              "D",
+              "L"
+            ],
+            "title": "Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_id",
+          "kickoff_at",
+          "opponent",
+          "venue",
+          "goals_for",
+          "goals_against",
+          "result"
+        ],
+        "title": "FormItem"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
       "HealthResponse": {
         "properties": {
           "version": {
@@ -52,15 +973,583 @@
               "unconfigured"
             ],
             "title": "Database"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "demo"
+            ],
+            "title": "Mode"
           }
         },
         "type": "object",
         "required": [
           "version",
           "status",
-          "database"
+          "database",
+          "mode"
         ],
         "title": "HealthResponse"
+      },
+      "LedgerDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "sealed": {
+            "type": "boolean",
+            "title": "Sealed"
+          },
+          "last_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seq"
+          },
+          "last_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Hash"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "sealed",
+          "last_seq",
+          "last_hash",
+          "entries"
+        ],
+        "title": "LedgerDay"
+      },
+      "Meta": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "demo"
+            ],
+            "title": "Mode",
+            "description": "`demo` : données rejouées, à signaler par un bandeau."
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now",
+            "description": "Heure de l'application (simulée en mode démo)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "now"
+        ],
+        "title": "Meta"
+      },
+      "MostLikelyScore": {
+        "properties": {
+          "home": {
+            "type": "integer",
+            "title": "Home"
+          },
+          "away": {
+            "type": "integer",
+            "title": "Away"
+          },
+          "probability": {
+            "type": "number",
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home",
+          "away",
+          "probability"
+        ],
+        "title": "MostLikelyScore"
+      },
+      "Page": {
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset",
+          "limit",
+          "total",
+          "next_offset"
+        ],
+        "title": "Page"
+      },
+      "PagedEnvelope_FixtureSummary_": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/FixtureSummary"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "page",
+          "data"
+        ],
+        "title": "PagedEnvelope[FixtureSummary]"
+      },
+      "Prediction": {
+        "properties": {
+          "fixture_id": {
+            "type": "integer",
+            "title": "Fixture Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "provisional",
+              "final"
+            ],
+            "title": "Status"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "ledger_seq": {
+            "type": "integer",
+            "title": "Ledger Seq"
+          },
+          "ledger_hash": {
+            "type": "string",
+            "title": "Ledger Hash"
+          },
+          "replay": {
+            "type": "boolean",
+            "title": "Replay",
+            "description": "Rejeu d'un match passé : hors track record."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "discovery",
+              "vip"
+            ],
+            "title": "Access"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Confidence"
+          },
+          "confidence_rule": {
+            "type": "string",
+            "title": "Confidence Rule"
+          },
+          "probabilities": {
+            "$ref": "#/components/schemas/Probabilities"
+          },
+          "double_chance": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "home_or_draw",
+                "draw_or_away",
+                "home_or_away"
+              ]
+            },
+            "type": "object",
+            "title": "Double Chance"
+          },
+          "over_25": {
+            "type": "number",
+            "title": "Over 25"
+          },
+          "under_25": {
+            "type": "number",
+            "title": "Under 25"
+          },
+          "btts": {
+            "type": "number",
+            "title": "Btts"
+          },
+          "most_likely_score": {
+            "$ref": "#/components/schemas/MostLikelyScore"
+          },
+          "expected_goals": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "home",
+                "away"
+              ]
+            },
+            "type": "object",
+            "title": "Expected Goals"
+          },
+          "data_quality": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data Quality"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/Factor"
+            },
+            "type": "array",
+            "title": "Factors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_id",
+          "status",
+          "published_at",
+          "as_of",
+          "model_version",
+          "ledger_seq",
+          "ledger_hash",
+          "replay",
+          "access",
+          "confidence",
+          "confidence_rule",
+          "probabilities",
+          "double_chance",
+          "over_25",
+          "under_25",
+          "btts",
+          "most_likely_score",
+          "expected_goals",
+          "data_quality",
+          "factors"
+        ],
+        "title": "Prediction",
+        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée)."
+      },
+      "PredictionSummary": {
+        "properties": {
+          "probabilities": {
+            "$ref": "#/components/schemas/Probabilities"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "provisional",
+              "final"
+            ],
+            "title": "Status"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "discovery",
+              "vip"
+            ],
+            "title": "Access",
+            "description": "`discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés."
+          }
+        },
+        "type": "object",
+        "required": [
+          "probabilities",
+          "confidence",
+          "status",
+          "published_at",
+          "access"
+        ],
+        "title": "PredictionSummary"
+      },
+      "Probabilities": {
+        "properties": {
+          "home": {
+            "type": "number",
+            "title": "Home"
+          },
+          "draw": {
+            "type": "number",
+            "title": "Draw"
+          },
+          "away": {
+            "type": "number",
+            "title": "Away"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home",
+          "draw",
+          "away"
+        ],
+        "title": "Probabilities"
+      },
+      "Score": {
+        "properties": {
+          "home": {
+            "type": "integer",
+            "title": "Home"
+          },
+          "away": {
+            "type": "integer",
+            "title": "Away"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home",
+          "away"
+        ],
+        "title": "Score",
+        "description": "Score à 90 minutes."
+      },
+      "SideDetail": {
+        "properties": {
+          "form": {
+            "items": {
+              "$ref": "#/components/schemas/FormItem"
+            },
+            "type": "array",
+            "title": "Form"
+          },
+          "absences": {
+            "items": {
+              "$ref": "#/components/schemas/AbsenceItem"
+            },
+            "type": "array",
+            "title": "Absences"
+          }
+        },
+        "type": "object",
+        "required": [
+          "form",
+          "absences"
+        ],
+        "title": "SideDetail"
+      },
+      "Team": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "Team"
+      },
+      "TrackRecord": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "live",
+            "title": "Kind",
+            "default": "live"
+          },
+          "settled": {
+            "type": "integer",
+            "title": "Settled"
+          },
+          "min_settled": {
+            "type": "integer",
+            "title": "Min Settled",
+            "description": "Seuil de matchs réglés pour des chiffres significatifs."
+          },
+          "enough_data": {
+            "type": "boolean",
+            "title": "Enough Data"
+          },
+          "favourite_win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite Win Rate"
+          },
+          "log_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Loss"
+          },
+          "brier": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier"
+          },
+          "calibration": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationBucket"
+            },
+            "type": "array",
+            "title": "Calibration"
+          },
+          "by_competition": {
+            "items": {
+              "$ref": "#/components/schemas/CompetitionRecord"
+            },
+            "type": "array",
+            "title": "By Competition"
+          },
+          "replays_excluded": {
+            "type": "integer",
+            "title": "Replays Excluded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settled",
+          "min_settled",
+          "enough_data",
+          "favourite_win_rate",
+          "log_loss",
+          "brier",
+          "calibration",
+          "by_competition",
+          "replays_excluded"
+        ],
+        "title": "TrackRecord"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     }
   }

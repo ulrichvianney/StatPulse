@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     statpulse_mode: Literal["normal", "demo"] = "normal"
     statpulse_demo_start: datetime | None = None  # ex. 2025-01-15T08:00:00Z
     statpulse_demo_speed: float = 0.0  # 24 = 1 jour simulé par heure réelle ; 0 = manuel
+    # API publique : requêtes par minute et par client (IP, puis compte à l'étape 2), durée
+    # du cache des réponses, et confiance dans X-Forwarded-For (derrière Caddy uniquement).
+    api_rate_limit_per_minute: int = 120
+    api_cache_ttl_seconds: int = 30
+    api_trust_proxy: bool = False
 
 
 @lru_cache

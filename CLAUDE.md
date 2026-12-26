@@ -62,6 +62,8 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `pnpm lint` · `pnpm typecheck` · `pnpm test`
 - `uv run ruff check .` · `uv run mypy packages services` · `uv run pytest`
 - `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
+- `uv run uvicorn statpulse_api.main:app --reload` : API publique `/v1` (enveloppe `meta.mode`,
+  cache Redis, limite de débit, voir `docs/adr/0007-api-publique-v1.md`)
 - `uv run statpulse ingest backfill -c 39 -s 2024` · `uv run statpulse data-report` :
   ingestion et contrôle qualité des données (`seed teams`, `seed team-aliases`,
   `provider status`, `unmatched list|adopt|map`) ; les tests qui touchent PostgreSQL exigent

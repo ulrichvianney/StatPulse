@@ -896,7 +896,9 @@ source = { editable = "services/api" }
 dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "redis" },
     { name = "statpulse-core" },
+    { name = "statpulse-engine" },
     { name = "uvicorn" },
 ]
 
@@ -904,7 +906,9 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "redis", specifier = ">=8.2.1" },
     { name = "statpulse-core", editable = "packages/py/core" },
+    { name = "statpulse-engine", editable = "packages/py/engine" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 

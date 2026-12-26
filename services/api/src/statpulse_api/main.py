@@ -8,38 +8,71 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from statpulse_api import __version__
+from statpulse_api.routes import router
+from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
+from statpulse_core.clock import Mode
 from statpulse_core.db import check_database, create_engine
-from statpulse_core.settings import get_settings
+from statpulse_core.settings import Settings, get_settings
 
 
 class HealthResponse(BaseModel):
     version: str
     status: Literal["ok", "degraded"]
     database: Literal["ok", "error", "unconfigured"]
+    mode: Mode
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
-    app.state.engine = create_engine() if get_settings().database_url else None
-    yield
-    if app.state.engine is not None:
-        await app.state.engine.dispose()
+def create_app(
+    *,
+    engine: AsyncEngine | None = None,
+    mode: Mode | None = None,
+    store: Store | None = None,
+    settings: Settings | None = None,
+) -> FastAPI:
+    """Construit l'API. Les tests passent un moteur, un mode et un stockage ; sinon `.env`."""
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
+        conf = settings or get_settings()
+        chosen: Mode = mode or conf.statpulse_mode
+        own_engine = engine is None and bool(conf.database_url)
+        db = create_engine(conf, mode=chosen) if own_engine else engine
+        st = store or await make_store(conf)
+        app.state.runtime = Runtime(engine=db, mode=chosen, store=st, settings=conf)
+        yield
+        if own_engine and db is not None:
+            await db.dispose()
+        if store is None and isinstance(st, RedisStore):
+            await st.close()
 
-app = FastAPI(title="StatPulse API", version=__version__, lifespan=lifespan)
-
-
-@app.get("/health", response_model=HealthResponse, tags=["system"], operation_id="getHealth")
-async def health() -> HealthResponse:
-    """Version de l'API et état de la connexion à la base de données."""
-    engine: AsyncEngine | None = getattr(app.state, "engine", None)
-    database: Literal["ok", "error", "unconfigured"]
-    if engine is None:
-        database = "unconfigured"
-    else:
-        database = "ok" if await check_database(engine) else "error"
-    return HealthResponse(
+    app = FastAPI(
+        title="StatPulse API",
         version=__version__,
-        status="ok" if database == "ok" else "degraded",
-        database=database,
+        description=(
+            "Analyse statistique de matchs de football : probabilités, facteurs explicatifs et "
+            "track record vérifiable. Toutes les dates sont en UTC."
+        ),
+        lifespan=lifespan,
     )
+
+    @app.get("/health", response_model=HealthResponse, tags=["system"], operation_id="getHealth")
+    async def health() -> HealthResponse:
+        """Version de l'API, mode (normal ou démo) et état de la connexion à la base."""
+        rt: Runtime = app.state.runtime
+        database: Literal["ok", "error", "unconfigured"]
+        if rt.engine is None:
+            database = "unconfigured"
+        else:
+            database = "ok" if await check_database(rt.engine) else "error"
+        return HealthResponse(
+            version=__version__,
+            status="ok" if database == "ok" else "degraded",
+            database=database,
+            mode=rt.mode,
+        )
+
+    app.include_router(router)
+    return app
+
+
+app = create_app()

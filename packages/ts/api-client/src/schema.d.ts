@@ -13,9 +13,149 @@ export interface paths {
         };
         /**
          * Health
-         * @description Version de l'API et état de la connexion à la base de données.
+         * @description Version de l'API, mode (normal ou démo) et état de la connexion à la base.
          */
         get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/competitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Competitions
+         * @description Compétitions couvertes.
+         */
+        get: operations["listCompetitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/fixtures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Fixtures
+         * @description Matchs d'un jour, avec le résumé du pronostic publié (s'il existe).
+         */
+        get: operations["listFixtures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/fixtures/{fixture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fixture
+         * @description Fiche d'un match : forme des deux équipes et absences connues à l'heure de l'app.
+         */
+        get: operations["getFixture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/fixtures/{fixture_id}/prediction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Prediction
+         * @description Dernier pronostic publié dans le journal pour ce match (404 s'il n'y en a pas).
+         */
+        get: operations["getFixturePrediction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/track-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Record
+         * @description Résultats des pronostics publiés avant match et réglés (rejeux exclus).
+         */
+        get: operations["getTrackRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/track-record/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backtest
+         * @description Chiffres du backtest du prototype, distincts du track record réel.
+         */
+        get: operations["getBacktest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ledger Day
+         * @description Hash de clôture d'un jour (UTC) du journal, et nombre de lignes écrites ce jour-là.
+         */
+        get: operations["getLedgerDay"];
         put?: never;
         post?: never;
         delete?: never;
@@ -28,6 +168,225 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AbsenceItem */
+        AbsenceItem: {
+            /** Player Id */
+            player_id: number;
+            /** Player */
+            player: string;
+            /**
+             * Type
+             * @description Missing Fixture (absent) ou Questionable (incertain)
+             */
+            type: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "observed" | "estimated";
+        };
+        /** Backtest */
+        Backtest: {
+            /**
+             * Kind
+             * @default backtest
+             * @constant
+             */
+            kind: "backtest";
+            /** Source */
+            source: string;
+            /** Period */
+            period: string;
+            /** Matches */
+            matches: number;
+            /** Log Loss 1X2 */
+            log_loss_1x2: {
+                [key: string]: number;
+            };
+            /** Calibration Gap Points */
+            calibration_gap_points: number;
+            /** Note Fr */
+            note_fr: string;
+            /** Note En */
+            note_en: string;
+        };
+        /** CalibrationBucket */
+        CalibrationBucket: {
+            /** Range */
+            range: [
+                number,
+                number
+            ];
+            /** Count */
+            count: number;
+            /** Mean Predicted */
+            mean_predicted: number;
+            /** Observed Rate */
+            observed_rate: number;
+        };
+        /** Competition */
+        Competition: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Country */
+            country: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "league" | "cup";
+        };
+        /** CompetitionRecord */
+        CompetitionRecord: {
+            /** Competition Id */
+            competition_id: number;
+            /** Competition */
+            competition: string | null;
+            /** Settled */
+            settled: number;
+            /** Favourite Win Rate */
+            favourite_win_rate: number | null;
+            /** Log Loss */
+            log_loss: number | null;
+            /** Brier */
+            brier: number | null;
+        };
+        /** Envelope[Backtest] */
+        Envelope_Backtest_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["Backtest"];
+        };
+        /** Envelope[FixtureDetail] */
+        Envelope_FixtureDetail_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["FixtureDetail"];
+        };
+        /** Envelope[LedgerDay] */
+        Envelope_LedgerDay_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["LedgerDay"];
+        };
+        /** Envelope[Prediction] */
+        Envelope_Prediction_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["Prediction"];
+        };
+        /** Envelope[TrackRecord] */
+        Envelope_TrackRecord_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["TrackRecord"];
+        };
+        /** Envelope[list[Competition]] */
+        Envelope_list_Competition__: {
+            meta: components["schemas"]["Meta"];
+            /** Data */
+            data: components["schemas"]["Competition"][];
+        };
+        /** Factor */
+        Factor: {
+            /** Factor */
+            factor: string;
+            /** Label Fr */
+            label_fr: string;
+            /** Label En */
+            label_en: string;
+            /**
+             * Points
+             * @description Points de probabilité de victoire à domicile.
+             */
+            points: number;
+            /** Players */
+            players?: components["schemas"]["FactorPlayer"][];
+        };
+        /** FactorPlayer */
+        FactorPlayer: {
+            /** Player Id */
+            player_id: number;
+            /** Label Fr */
+            label_fr: string;
+            /** Label En */
+            label_en: string;
+            /** Points */
+            points: number;
+        };
+        /** FixtureDetail */
+        FixtureDetail: {
+            /** Id */
+            id: number;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
+            /**
+             * Status
+             * @description NS, LIVE, FT, AET, PEN, PST... (vu à l'heure de l'app)
+             */
+            status: string;
+            competition: components["schemas"]["Competition"];
+            home: components["schemas"]["Team"];
+            away: components["schemas"]["Team"];
+            score: components["schemas"]["Score"] | null;
+            prediction: components["schemas"]["PredictionSummary"] | null;
+            /** Round */
+            round: string | null;
+            home_detail: components["schemas"]["SideDetail"];
+            away_detail: components["schemas"]["SideDetail"];
+        };
+        /** FixtureSummary */
+        FixtureSummary: {
+            /** Id */
+            id: number;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
+            /**
+             * Status
+             * @description NS, LIVE, FT, AET, PEN, PST... (vu à l'heure de l'app)
+             */
+            status: string;
+            competition: components["schemas"]["Competition"];
+            home: components["schemas"]["Team"];
+            away: components["schemas"]["Team"];
+            score: components["schemas"]["Score"] | null;
+            prediction: components["schemas"]["PredictionSummary"] | null;
+        };
+        /** FormItem */
+        FormItem: {
+            /** Fixture Id */
+            fixture_id: number;
+            /**
+             * Kickoff At
+             * Format: date-time
+             */
+            kickoff_at: string;
+            opponent: components["schemas"]["Team"];
+            /**
+             * Venue
+             * @enum {string}
+             */
+            venue: "home" | "away";
+            /** Goals For */
+            goals_for: number;
+            /** Goals Against */
+            goals_against: number;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "W" | "D" | "L";
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Version */
@@ -42,6 +401,238 @@ export interface components {
              * @enum {string}
              */
             database: "ok" | "error" | "unconfigured";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "normal" | "demo";
+        };
+        /** LedgerDay */
+        LedgerDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Sealed */
+            sealed: boolean;
+            /** Last Seq */
+            last_seq: number | null;
+            /** Last Hash */
+            last_hash: string | null;
+            /** Entries */
+            entries: number;
+        };
+        /** Meta */
+        Meta: {
+            /**
+             * Mode
+             * @description `demo` : données rejouées, à signaler par un bandeau.
+             * @enum {string}
+             */
+            mode: "normal" | "demo";
+            /**
+             * Now
+             * Format: date-time
+             * @description Heure de l'application (simulée en mode démo).
+             */
+            now: string;
+        };
+        /** MostLikelyScore */
+        MostLikelyScore: {
+            /** Home */
+            home: number;
+            /** Away */
+            away: number;
+            /** Probability */
+            probability: number;
+        };
+        /** Page */
+        Page: {
+            /** Offset */
+            offset: number;
+            /** Limit */
+            limit: number;
+            /** Total */
+            total: number;
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** PagedEnvelope[FixtureSummary] */
+        PagedEnvelope_FixtureSummary_: {
+            meta: components["schemas"]["Meta"];
+            page: components["schemas"]["Page"];
+            /** Data */
+            data: components["schemas"]["FixtureSummary"][];
+        };
+        /**
+         * Prediction
+         * @description Dernier pronostic publié dans le journal (jamais un calcul à la volée).
+         */
+        Prediction: {
+            /** Fixture Id */
+            fixture_id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "provisional" | "final";
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Model Version */
+            model_version: string;
+            /** Ledger Seq */
+            ledger_seq: number;
+            /** Ledger Hash */
+            ledger_hash: string;
+            /**
+             * Replay
+             * @description Rejeu d'un match passé : hors track record.
+             */
+            replay: boolean;
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "discovery" | "vip";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "low" | "medium" | "high";
+            /** Confidence Rule */
+            confidence_rule: string;
+            probabilities: components["schemas"]["Probabilities"];
+            /** Double Chance */
+            double_chance: {
+                [key: string]: number;
+            };
+            /** Over 25 */
+            over_25: number;
+            /** Under 25 */
+            under_25: number;
+            /** Btts */
+            btts: number;
+            most_likely_score: components["schemas"]["MostLikelyScore"];
+            /** Expected Goals */
+            expected_goals: {
+                [key: string]: number;
+            };
+            /** Data Quality */
+            data_quality: {
+                [key: string]: unknown;
+            };
+            /** Factors */
+            factors: components["schemas"]["Factor"][];
+        };
+        /** PredictionSummary */
+        PredictionSummary: {
+            probabilities: components["schemas"]["Probabilities"];
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "low" | "medium" | "high";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "provisional" | "final";
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Access
+             * @description `discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés.
+             * @enum {string}
+             */
+            access: "discovery" | "vip";
+        };
+        /** Probabilities */
+        Probabilities: {
+            /** Home */
+            home: number;
+            /** Draw */
+            draw: number;
+            /** Away */
+            away: number;
+        };
+        /**
+         * Score
+         * @description Score à 90 minutes.
+         */
+        Score: {
+            /** Home */
+            home: number;
+            /** Away */
+            away: number;
+        };
+        /** SideDetail */
+        SideDetail: {
+            /** Form */
+            form: components["schemas"]["FormItem"][];
+            /** Absences */
+            absences: components["schemas"]["AbsenceItem"][];
+        };
+        /** Team */
+        Team: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
+        /** TrackRecord */
+        TrackRecord: {
+            /**
+             * Kind
+             * @default live
+             * @constant
+             */
+            kind: "live";
+            /** Settled */
+            settled: number;
+            /**
+             * Min Settled
+             * @description Seuil de matchs réglés pour des chiffres significatifs.
+             */
+            min_settled: number;
+            /** Enough Data */
+            enough_data: boolean;
+            /** Favourite Win Rate */
+            favourite_win_rate: number | null;
+            /** Log Loss */
+            log_loss: number | null;
+            /** Brier */
+            brier: number | null;
+            /** Calibration */
+            calibration: components["schemas"]["CalibrationBucket"][];
+            /** By Competition */
+            by_competition: components["schemas"]["CompetitionRecord"][];
+            /** Replays Excluded */
+            replays_excluded: number;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -68,6 +659,218 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    listCompetitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_Competition__"];
+                };
+            };
+        };
+    };
+    listFixtures: {
+        parameters: {
+            query?: {
+                /** @description Jour (AAAA-MM-JJ) dans le fuseau `tz` ; défaut : aujourd'hui */
+                date?: string | null;
+                /** @description Identifiant de compétition */
+                competition?: number | null;
+                /** @description Fuseau IANA de l'utilisateur, ex. Europe/Paris */
+                tz?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedEnvelope_FixtureSummary_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getFixture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fixture_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FixtureDetail_"];
+                };
+            };
+            /** @description Introuvable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getFixturePrediction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fixture_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Prediction_"];
+                };
+            };
+            /** @description Introuvable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getTrackRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TrackRecord_"];
+                };
+            };
+        };
+    };
+    getBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Backtest_"];
+                };
+            };
+        };
+    };
+    getLedgerDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerDay_"];
+                };
+            };
+            /** @description Introuvable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
