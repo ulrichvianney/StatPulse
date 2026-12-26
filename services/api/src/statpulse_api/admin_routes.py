@@ -33,7 +33,7 @@ from statpulse_api.admin_auth import (
     logout,
 )
 from statpulse_api.runtime import app_time, runtime, session_dep
-from statpulse_core import clock
+from statpulse_core import admin_security, clock
 from statpulse_core.models import (
     AccountDeletion,
     AuditLog,
@@ -579,7 +579,8 @@ async def admin_delete_user(
         ctx,
         "user_delete",
         target_type="user",
-        target_id=user_id,
+        # même empreinte que la trace `account_deletions`, jamais l'identifiant en clair
+        target_id=admin_security.user_ref(user_id),
         # avant : rien de personnel au-delà de ce qui est supprimé (pas d'e-mail dans l'audit)
         before={
             "vip": before.vip,

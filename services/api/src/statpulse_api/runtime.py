@@ -234,13 +234,17 @@ def _token_subject(request: Request, settings: Settings) -> str | None:
     return str(sub) if sub and claims.get("typ") == "access" else None
 
 
-async def _limit(rt: Runtime, key: str, limit: int) -> None:
+async def _limit(rt: Runtime, key: str, limit: int, *, fail_closed: bool = False) -> None:
+    """Compteur par minute. Compteur indisponible : laisse passer, sauf `fail_closed` (connexion
+    au back-office), où la requête est refusée plutôt que de perdre la limitation."""
     if limit <= 0:
         return
     window = int(time.time() // 60)
     try:
         count = await rt.store.incr(f"{key}:{window}", 60)
-    except Exception:
+    except Exception as exc:
+        if fail_closed:
+            raise HTTPException(503, "limitation des tentatives indisponible") from exc
         return
     if count > limit:
         raise HTTPException(

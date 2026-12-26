@@ -47,10 +47,14 @@ def new_enrollment(email: str) -> Enrollment:
     return Enrollment(secret, admin_security.provisioning_uri(secret, email))
 
 
-def confirm_code(enrollment: Enrollment, code: str) -> None:
-    """Le code saisi doit venir de l'application : le secret est bien enregistré là-bas."""
-    if admin_security.match_totp(enrollment.secret, code, 0) is None:
+def confirm_code(enrollment: Enrollment, code: str) -> int:
+    """Le code saisi doit venir de l'application : le secret est bien enregistré là-bas.
+    Renvoie son pas, enregistré comme dernier pas utilisé : ce code (affiché dans le terminal)
+    ne peut donc pas ouvrir de session ensuite."""
+    step = admin_security.match_totp(enrollment.secret, code, 0)
+    if step is None:
         raise AdminAccountError("code TOTP invalide : vérifier l'heure du téléphone et réessayer")
+    return step
 
 
 def _audit(session: AsyncSession, action: str, admin: AdminUser, after: dict[str, object]) -> None:
@@ -82,6 +86,7 @@ async def create(
     role: str,
     enrollment: Enrollment,
     key: str | None,
+    confirmed_step: int = 0,
 ) -> AdminUser:
     email = email.strip().lower()
     if not EMAIL.match(email):
@@ -96,7 +101,7 @@ async def create(
         password_hash=_hasher.hash(password),
         role=role,
         totp_secret=admin_security.seal_secret(enrollment.secret, key),
-        totp_last_step=0,
+        totp_last_step=confirmed_step,
         disabled=False,
         failed_logins=0,
     )
@@ -144,11 +149,15 @@ async def unlock(session: AsyncSession, email: str) -> AdminUser:
 
 
 async def reset_totp(
-    session: AsyncSession, email: str, enrollment: Enrollment, key: str | None
+    session: AsyncSession,
+    email: str,
+    enrollment: Enrollment,
+    key: str | None,
+    confirmed_step: int = 0,
 ) -> AdminUser:
     admin = await find(session, email)
     admin.totp_secret = admin_security.seal_secret(enrollment.secret, key)
-    admin.totp_last_step = 0
+    admin.totp_last_step = confirmed_step
     await _revoke_sessions(session, admin)
     _audit(session, "admin_reset_totp", admin, {})
     return admin

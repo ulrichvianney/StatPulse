@@ -6,6 +6,7 @@ test ; données synthétiques uniquement.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -184,8 +185,20 @@ async def test_account_is_locked_after_repeated_failures(admin_api: Any) -> None
     make, engine, admins = admin_api
     await admins.create("lock@example.org", "viewer")
     client = await make(admin_max_failed_logins=3)
-    for _ in range(3):
+    # un inconnu qui ne connaît que l'e-mail ne verrouille pas le compte
+    for _ in range(4):
         body = {"email": "lock@example.org", "password": "mauvais", "code": "000000"}
+        assert (await client.post("/v1/admin/auth/login", json=body)).status_code == 401
+    async with AsyncSession(engine) as session:
+        admin = await admin_accounts.find(session, "lock@example.org")
+        assert admin.locked_until is None and admin.failed_logins == 0
+    # mot de passe correct, second facteur faux à répétition : verrouillé
+    for _ in range(3):
+        body = {
+            "email": "lock@example.org",
+            "password": PASSWORD,
+            "code": admins.wrong("lock@example.org"),
+        }
         assert (await client.post("/v1/admin/auth/login", json=body)).status_code == 401
     good = {
         "email": "lock@example.org",
@@ -197,6 +210,53 @@ async def test_account_is_locked_after_repeated_failures(admin_api: Any) -> None
         await admin_accounts.unlock(session, "lock@example.org")
     good["code"] = admins.code("lock@example.org")
     assert (await client.post("/v1/admin/auth/login", json=good)).status_code == 200
+
+
+async def test_same_code_in_parallel_opens_a_single_session(admin_api: Any) -> None:
+    """Anti-rejeu sous concurrence (code relayé par un proxy d'hameçonnage) : ligne verrouillée."""
+    make, engine, admins = admin_api
+    await admins.create("race@example.org", "viewer")
+    a, b = await make(), await make()
+    body = {
+        "email": "race@example.org",
+        "password": PASSWORD,
+        "code": admins.code("race@example.org"),
+    }
+    results = await asyncio.gather(
+        a.post("/v1/admin/auth/login", json=body), b.post("/v1/admin/auth/login", json=body)
+    )
+    assert sorted(r.status_code for r in results) == [200, 401]
+    async with AsyncSession(engine) as session:
+        assert await session.scalar(select(func.count()).select_from(AdminSession)) == 1
+
+
+async def test_enrollment_code_cannot_open_a_session() -> None:
+    """Le code tapé dans la CLI à l'enrôlement est déjà consommé."""
+    enrollment = admin_accounts.new_enrollment("cli@example.org")
+    code = admin_security.totp_at(enrollment.secret, admin_security.current_step())
+    step = admin_accounts.confirm_code(enrollment, code)
+    assert admin_security.match_totp(enrollment.secret, code, step) is None
+
+
+async def test_unknown_account_and_unavailable_limiter(admin_api: Any) -> None:
+    make, engine, _ = admin_api
+    client = await make()
+    typed = {"email": "pas-un-compte@example.org", "password": PASSWORD, "code": "123456"}
+    assert (await client.post("/v1/admin/auth/login", json=typed)).status_code == 401
+    [row] = await _audit(engine, "login_failed")
+    assert row.admin_email is None and "pas-un-compte" not in (row.target_id or "")
+
+    class Down(MemoryStore):
+        async def incr(self, key: str, ttl: int) -> int:
+            raise ConnectionError("redis indisponible")
+
+    app = create_app(engine=engine, mode="normal", settings=settings(), store=Down())
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as down,
+    ):
+        r = await down.post("/v1/admin/auth/login", json=typed)
+        assert r.status_code == 503  # jamais de connexion sans limitation des tentatives
 
 
 async def test_roles_csrf_and_short_sessions(admin_api: Any) -> None:
@@ -242,7 +302,13 @@ async def test_roles_csrf_and_short_sessions(admin_api: Any) -> None:
 
 async def test_ip_allowlist_and_missing_key(admin_api: Any) -> None:
     make, _, admins = admin_api
-    for name in ("a", "b", "c"):  # un compte par connexion : chaque code TOTP ne sert qu'une fois
+    for name in (
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+    ):  # un compte par connexion : chaque code ne sert qu'une fois
         await admins.create(f"ip-{name}@example.org", "viewer")
 
     def body(name: str) -> dict[str, str]:
@@ -261,8 +327,34 @@ async def test_ip_allowlist_and_missing_key(admin_api: Any) -> None:
     spoofed = {"X-Forwarded-For": "10.1.2.3, 203.0.113.9"}
     r = await proxied.post("/v1/admin/auth/login", json=body("c"), headers=spoofed)
     assert r.status_code == 403
+
+    # relais du site : seule une adresse signée avec ADMIN_RELAY_SECRET est crue
+    relay_secret = "r" * 40
+    relayed = await make(admin_ip_allowlist="10.0.0.0/8", admin_relay_secret=relay_secret)
+    signed = {
+        "X-Admin-Client-IP": "10.4.5.6",
+        "X-Admin-Relay-Signature": admin_security.relay_signature(relay_secret, "10.4.5.6"),
+    }
+    assert (
+        await relayed.post("/v1/admin/auth/login", json=body("d"), headers=signed)
+    ).status_code == 200
+    forged = {
+        "X-Admin-Client-IP": "10.4.5.6",
+        "X-Admin-Relay-Signature": admin_security.relay_signature("x" * 40, "10.4.5.6"),
+    }
+    assert (
+        await relayed.post("/v1/admin/auth/login", json=body("e"), headers=forged)
+    ).status_code == 403
+    unsigned = {"X-Admin-Client-IP": "10.4.5.6"}
+    assert (
+        await relayed.post("/v1/admin/auth/login", json=body("e"), headers=unsigned)
+    ).status_code == 403
+
+    # sans clé : 503, mais une adresse hors liste reçoit 403 sans rien apprendre de plus
     unconfigured = await make(admin_secret_key=None)
     assert (await unconfigured.get("/v1/admin/me")).status_code == 503
+    hidden = await make(admin_secret_key=None, admin_ip_allowlist="10.0.0.0/8")
+    assert (await hidden.get("/v1/admin/me")).status_code == 403
 
 
 async def test_operator_adopts_an_unmatched_team_with_audit(admin_api: Any) -> None:
@@ -421,6 +513,8 @@ async def test_users_search_and_deletion_on_request(admin_api: Any) -> None:
     [row] = await _audit(engine, "user_delete")
     assert row.reason == "Demande par e-mail au support"
     assert "client_1" not in str(row.before)  # pas d'e-mail dans l'audit
+    # même empreinte que la trace de suppression, jamais l'identifiant en clair
+    assert row.target_id == admin_security.user_ref(user_id) and str(user_id) not in str(row)
     async with AsyncSession(engine) as session:
         assert await session.get(User, user_id) is None
         assert await session.scalar(select(func.count()).select_from(AccountDeletion)) == 1

@@ -1,7 +1,7 @@
 // Relais du back-office vers l'API : le navigateur parle au site (même origine, cookie de session
 // HttpOnly SameSite=Strict), le serveur du site parle à l'API. Seules les routes /v1/admin/*
-// passent ; l'adresse de l'API est lue à l'exécution. En production, Caddy peut aussi router
-// /admin/api/* directement vers l'API (docs/adr/0013-back-office.md).
+// passent ; l'adresse de l'API est lue à l'exécution (docs/adr/0013-back-office.md).
+import { createHmac } from "node:crypto";
 import { connection, type NextRequest } from "next/server";
 
 const FORWARDED_REQUEST = ["content-type", "cookie", "x-csrf-token", "user-agent", "accept"];
@@ -20,10 +20,16 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  // adresse du visiteur vue par le proxy de tête (Caddy), sinon rien : l'API ne fait confiance à
-  // X-Forwarded-For que si API_TRUST_PROXY=true
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) headers.set("x-forwarded-for", forwarded);
+  // Adresse du visiteur : dernier élément de X-Forwarded-For, celui ajouté par le proxy de tête
+  // (Caddy remplace l'en-tête envoyé par le client). Elle est signée pour l'API (HMAC avec
+  // ADMIN_RELAY_SECRET) ; l'en-tête du client n'est jamais recopié. Le site ne doit être
+  // joignable que par Caddy (docs/adr/0013-back-office.md).
+  const ip = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  const secret = process.env.ADMIN_RELAY_SECRET ?? "";
+  if (ip && secret.length >= 32) {
+    headers.set("x-admin-client-ip", ip);
+    headers.set("x-admin-relay-signature", createHmac("sha256", secret).update(`statpulse:admin-relay:${ip}`).digest("hex"));
+  }
   const method = request.method;
   let upstream: Response;
   try {

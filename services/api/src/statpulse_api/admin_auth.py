@@ -6,8 +6,14 @@
 - Session courte : cookie HttpOnly, SameSite=Strict, Secure ; seul le hash du jeton est stocké.
   Expire après `ADMIN_SESSION_IDLE_MINUTES` d'inactivité et au plus `ADMIN_SESSION_MAX_HOURS`.
 - Toute action qui modifie exige l'en-tête `X-CSRF-Token` de la session.
-- Essais limités par IP et par e-mail ; compte verrouillé après N échecs ; liste d'IP autorisées
-  facultative. Connexions réussies et échouées inscrites au journal d'audit.
+- Essais limités par IP et par couple (e-mail, IP), compteur indisponible = refus ; compte
+  verrouillé après N échecs du second facteur (mot de passe correct, code faux) : un inconnu qui
+  ne connaît que l'e-mail ne peut pas verrouiller le compte. Liste d'IP autorisées facultative.
+- Adresse du visiteur : celle que le relais du site signe (`X-Admin-Client-IP`, HMAC avec
+  `ADMIN_RELAY_SECRET`), sinon celle de la connexion (`client_key`). Un en-tête non signé ou mal
+  signé est ignoré.
+- Connexions réussies et échouées inscrites au journal d'audit (jamais l'e-mail saisi pour un
+  compte inconnu : seulement une empreinte tronquée).
 """
 
 from __future__ import annotations
@@ -40,7 +46,22 @@ GENERIC_LOGIN_ERROR = "identifiants invalides ou compte verrouillé"
 Session = Annotated[AsyncSession, Depends(session_dep)]
 
 
+RELAY_IP_HEADER = "x-admin-client-ip"
+RELAY_SIGNATURE_HEADER = "x-admin-relay-signature"
+
+
 def client_ip(request: Request, settings: Settings) -> str:
+    """Adresse du visiteur : signée par le relais du site, sinon celle de la connexion."""
+    relayed = request.headers.get(RELAY_IP_HEADER, "").strip()
+    signature = request.headers.get(RELAY_SIGNATURE_HEADER, "")
+    secret = settings.admin_relay_secret.get_secret_value() if settings.admin_relay_secret else ""
+    if relayed and signature and len(secret) >= admin_security.MIN_KEY_LENGTH:
+        expected = admin_security.relay_signature(secret, relayed)
+        if hmac.compare_digest(signature, expected):
+            try:
+                return str(ipaddress.ip_address(relayed))
+            except ValueError:
+                pass
     return client_key(request, settings).removeprefix("ip:")
 
 
@@ -65,10 +86,11 @@ def ip_allowed(ip: str, allowlist: str) -> bool:
 async def admin_guard(request: Request, response: Response) -> None:
     """Toutes les routes /v1/admin : configuré, IP autorisée, jamais mis en cache ni indexé."""
     rt = runtime(request)
-    secret_key(rt.settings)
+    # l'adresse d'abord : hors liste, rien n'est révélé, pas même l'état de la configuration
     ip = client_ip(request, rt.settings)
     if not ip_allowed(ip, rt.settings.admin_ip_allowlist):
         raise HTTPException(403, "adresse non autorisée")
+    secret_key(rt.settings)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
 
@@ -132,13 +154,17 @@ async def login(
     ip = client_ip(request, settings)
     email = email.strip().lower()
     limit = settings.admin_login_rate_limit_per_minute
-    await _limit(rt, f"rl-admin-ip:{ip}", limit)
-    digest = hashlib.sha256(email.encode()).hexdigest()[:32]
-    await _limit(rt, f"rl-admin-login:{digest}", limit)
+    digest = hashlib.sha256(email.encode()).hexdigest()
+    await _limit(rt, f"rl-admin-ip:{ip}", limit, fail_closed=True)
+    # par couple (e-mail, IP) : un tiers ne peut pas bloquer le vrai administrateur par ce biais
+    pair = hashlib.sha256(f"{digest}|{ip}".encode()).hexdigest()[:32]
+    await _limit(rt, f"rl-admin-login:{pair}", limit, fail_closed=True)
 
     now = real_now()
+    # ligne verrouillée jusqu'au commit : deux connexions simultanées avec le même code ne
+    # peuvent pas réussir toutes les deux, et chaque échec est bien compté
     admin = (
-        await db.execute(select(AdminUser).where(AdminUser.email == email))
+        await db.execute(select(AdminUser).where(AdminUser.email == email).with_for_update())
     ).scalar_one_or_none()
     if admin is None:
         await auth.verify_password(None, password)  # même durée qu'un mauvais mot de passe
@@ -147,9 +173,9 @@ async def login(
             None,
             "login_failed",
             target_type="admin",
+            target_id=f"email:{digest[:12]}",  # jamais l'e-mail saisi (donnée libre)
             reason="compte inconnu",
             ip=ip,
-            email=email,
         )
         await db.commit()
         raise HTTPException(401, GENERIC_LOGIN_ERROR)
@@ -169,7 +195,9 @@ async def login(
             if not password_ok
             else "code TOTP"
         )
-        if not locked and not admin.disabled:
+        # seuls les échecs du second facteur comptent : verrouiller sur un mauvais mot de passe
+        # permettrait à quiconque connaît l'e-mail de bloquer le compte
+        if password_ok and not locked and not admin.disabled:
             admin.failed_logins += 1
             if admin.failed_logins >= settings.admin_max_failed_logins:
                 admin.locked_until = now + timedelta(minutes=settings.admin_lock_minutes)

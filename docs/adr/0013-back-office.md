@@ -37,7 +37,8 @@ doit jamais toucher la base directement.
 
 - Mot de passe (argon2, 12 caractères au moins) **et** code TOTP (RFC 6238, SHA-1, 30 s,
   6 chiffres, ±1 pas) à chaque connexion ; pas de connexion sans 2FA. Un code déjà utilisé est
-  refusé (`totp_last_step`).
+  refusé (`totp_last_step`), y compris sous concurrence (ligne du compte verrouillée pendant la
+  connexion), et le code tapé dans la CLI à l'enrôlement est déjà consommé.
 - Le secret TOTP est chiffré en base (AES-GCM, clé dérivée de `ADMIN_SECRET_KEY`). Sans cette
   clé, `/v1/admin/*` répond 503 et la CLI refuse de créer un compte.
 - Session : jeton aléatoire dont seul le hash est stocké (`admin_sessions`), cookie `sp_admin`
@@ -45,9 +46,24 @@ doit jamais toucher la base directement.
   après 30 minutes d'inactivité et 8 heures au plus.
 - CSRF : jeton par session, renvoyé par `/me`, exigé dans l'en-tête `X-CSRF-Token` pour toute
   écriture (comparaison à temps constant).
-- Tentatives : limite par IP et par e-mail et par minute, réponse 401 générique, verrouillage
-  du compte après 5 échecs pendant 15 minutes. Connexions réussies et échouées sont auditées.
-- `ADMIN_IP_ALLOWLIST` (adresses ou réseaux) : hors liste, 403 avant toute autre vérification.
+- Tentatives : limite par minute par IP et par couple (e-mail, IP), réponse 401 générique ; si
+  le compteur (Redis) est indisponible, la connexion est refusée (503) plutôt que non limitée.
+  Verrouillage du compte pendant 15 minutes après 5 échecs **du second facteur** (mot de passe
+  correct, code faux) : un mauvais mot de passe ne compte pas, sinon quiconque connaît l'e-mail
+  d'un administrateur pourrait le bloquer indéfiniment. Deviner le mot de passe seul ne sert à
+  rien sans le TOTP ; la limite par IP freine ces essais.
+- Connexions réussies et échouées sont auditées ; pour un compte inconnu, l'e-mail saisi n'est
+  jamais enregistré (empreinte tronquée seulement).
+- `ADMIN_IP_ALLOWLIST` (adresses ou réseaux) : hors liste, 403 avant toute autre vérification
+  (même la présence de la clé n'est pas révélée).
+- Adresse du visiteur : le relais du site prend le dernier élément de `X-Forwarded-For` (celui
+  que pose Caddy, qui ignore l'en-tête envoyé par le client) et le transmet signé
+  (`X-Admin-Client-IP` + HMAC-SHA256 avec `ADMIN_RELAY_SECRET`, secret partagé par le site et
+  l'API). L'en-tête du client n'est jamais recopié ; une adresse non signée ou mal signée est
+  ignorée et l'API retombe sur l'adresse de la connexion. Conditions : le site n'est joignable
+  que par Caddy (jamais de port Next exposé), et `ADMIN_RELAY_SECRET` est défini des deux côtés,
+  sinon l'API voit l'adresse du serveur du site pour tous (liste d'IP et limites par IP
+  inopérantes).
 - Les durées de sécurité (session, verrou, TOTP) utilisent l'heure réelle, jamais l'horloge
   simulée du mode démo.
 
@@ -62,7 +78,7 @@ dans l'écran « Audit ».
 - Le back-office est une partie de `apps/web` sous `/admin`, avec sa propre mise en page racine
   (pas de site public autour). Il n'appelle que `/v1/admin/*` via un relais
   `/admin/api/[...path]` du serveur Next, qui ne transmet que ce préfixe ; le cookie reste sur
-  l'origine du site. En production, Caddy peut aussi router `/admin/api` directement vers l'API.
+  l'origine du site.
 - Jamais indexé : `X-Robots-Tag: noindex` (API et pages), `robots.txt` (`Disallow: /admin`),
   métadonnées `robots: noindex`, `Cache-Control: no-store`, `X-Frame-Options: DENY`.
 - Santé : base, cache, quota API-Sports lu par `QuotaGuard` (aucun appel réseau), dernière
@@ -79,8 +95,10 @@ dans l'écran « Audit ».
   passe, aucune usurpation d'identité.
 - Demandes de suppression : il n'existe pas de table de demandes. L'utilisateur supprime son
   compte depuis l'app (`DELETE /v1/me`) ; une demande reçue par un autre canal est exécutée par
-  un admin. Les deux cas laissent une trace `account_deletions` (référence non réversible,
-  source `self` ou `admin`), en ajout seul.
+  un admin. Les deux cas laissent une trace `account_deletions` (empreinte de l'identifiant,
+  source `self` ou `admin`), en ajout seul ; l'audit d'une suppression par un admin porte la même
+  empreinte, jamais l'identifiant en clair. L'empreinte n'est reliable qu'avec l'identifiant
+  d'origine, qui n'existe plus en base après la suppression.
 
 ## Conséquences
 

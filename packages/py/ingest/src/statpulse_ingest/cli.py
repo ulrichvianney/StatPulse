@@ -609,7 +609,7 @@ def _ask_password() -> str:
     return password
 
 
-def _enroll(email: str) -> admin_accounts.Enrollment:
+def _enroll(email: str) -> tuple[admin_accounts.Enrollment, int]:
     """Montre le secret TOTP une seule fois, puis exige un code de l'application."""
     enrollment = admin_accounts.new_enrollment(email)
     typer.echo("Ajouter ce compte dans l'application d'authentification (Google Authenticator,")
@@ -619,11 +619,11 @@ def _enroll(email: str) -> admin_accounts.Enrollment:
     typer.echo("Cette clé n'est plus affichée ensuite.")
     code: str = typer.prompt("Code à 6 chiffres affiché par l'application")
     try:
-        admin_accounts.confirm_code(enrollment, code)
+        step = admin_accounts.confirm_code(enrollment, code)
     except admin_accounts.AdminAccountError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-    return enrollment
+    return enrollment, step
 
 
 @admin_app.command("create")
@@ -637,10 +637,16 @@ def admin_create(
         typer.echo("--role doit valoir viewer, operator ou admin.", err=True)
         raise typer.Exit(2)
     password = _ask_password()
-    enrollment = _enroll(email)
+    enrollment, step = _enroll(email)
     admin = _admin_job(
         lambda s: admin_accounts.create(
-            s, email=email, password=password, role=role, enrollment=enrollment, key=key
+            s,
+            email=email,
+            password=password,
+            role=role,
+            enrollment=enrollment,
+            key=key,
+            confirmed_step=step,
         )
     )
     typer.echo(f"Compte {admin.email} ({admin.role}) créé. Connexion : /admin du site.")
@@ -689,8 +695,8 @@ def admin_unlock(email: Annotated[str, typer.Option("--email")]) -> None:
 def admin_reset_totp(email: Annotated[str, typer.Option("--email")]) -> None:
     """Nouveau secret TOTP (téléphone perdu) ; les sessions ouvertes sont fermées."""
     key = _admin_key()
-    enrollment = _enroll(email)
-    _admin_job(lambda s: admin_accounts.reset_totp(s, email, enrollment, key))
+    enrollment, step = _enroll(email)
+    _admin_job(lambda s: admin_accounts.reset_totp(s, email, enrollment, key, step))
     typer.echo(f"Compte {email} : nouveau TOTP enregistré.")
 
 

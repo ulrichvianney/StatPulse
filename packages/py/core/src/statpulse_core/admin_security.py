@@ -91,6 +91,11 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def relay_signature(secret: str, ip: str) -> str:
+    """Signature de l'adresse du visiteur transmise par le relais du site (HMAC-SHA256)."""
+    return hmac.new(secret.encode(), f"statpulse:admin-relay:{ip}".encode(), "sha256").hexdigest()
+
+
 def user_ref(user_id: object) -> str:
     """Empreinte d'un identifiant de compte supprimé (aucune donnée personnelle)."""
     return hashlib.sha256(f"statpulse:deleted:{user_id}".encode()).hexdigest()

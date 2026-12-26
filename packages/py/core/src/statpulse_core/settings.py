@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     admin_lock_minutes: int = 15
     admin_ip_allowlist: str = ""
     admin_cookie_secure: bool = True
+    # Secret partagé avec le serveur du site (relais /admin/api) : il signe l'adresse du
+    # visiteur transmise à l'API (`X-Admin-Client-IP`). Sans lui, l'API voit l'adresse du
+    # serveur du site pour tous les administrateurs (liste d'IP et limites par IP inopérantes).
+    admin_relay_secret: SecretStr | None = None
 
 
 @lru_cache
