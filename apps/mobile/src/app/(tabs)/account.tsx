@@ -210,7 +210,10 @@ function AuthForm() {
       if (result.data) {
         setPending(null);
         await signIn(result.data);
-      } else setError(t.account.errors.generic);
+      } else
+        setError(authError(new ApiError(result.response.status, String((result.error as { detail?: unknown })?.detail ?? "")), t.account.errors, "register"));
+    } catch {
+      setError(t.common.networkError);
     } finally {
       setBusy(false);
     }
@@ -296,7 +299,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
   const remove = async () => {
     setBusy(true);
     setError(null);
-    await unregisterDevice();
+    // les appareils du compte sont supprimés par le serveur avec lui
     const ok = await deleteAccount().catch(() => false);
     setBusy(false);
     if (ok) onDeleted();
@@ -394,8 +397,13 @@ function NotificationSettings() {
       const result = await enablePush(locale);
       setMessage(result === "registered" ? null : t.account.notifications[PUSH_MESSAGE[result]]);
     }
-    const { data } = await api.PUT("/v1/me/notifications", { body: next });
-    if (data) queryClient.setQueryData(["me", "notifications"], data);
+    try {
+      const { data } = await api.PUT("/v1/me/notifications", { body: next });
+      if (data) queryClient.setQueryData(["me", "notifications"], data);
+      else setMessage(t.account.errors.generic);
+    } catch {
+      setMessage(t.common.networkError);
+    }
   };
 
   return (
@@ -441,9 +449,13 @@ function ResponsibleGaming() {
 
   const save = async (body: { daily_notification_cap: number; paused_until?: string | null }) => {
     setError(null);
-    const { data, response } = await api.PUT("/v1/me/responsible-gaming", { body });
-    if (data) queryClient.setQueryData(["me", "responsible-gaming"], data);
-    else setError(response.status === 409 ? r.pauseNote : t.account.errors.generic);
+    try {
+      const { data, response } = await api.PUT("/v1/me/responsible-gaming", { body });
+      if (data) queryClient.setQueryData(["me", "responsible-gaming"], data);
+      else setError(response.status === 409 ? r.pauseNote : t.account.errors.generic);
+    } catch {
+      setError(t.common.networkError);
+    }
   };
 
   const cap = rg.data?.daily_notification_cap ?? 0;

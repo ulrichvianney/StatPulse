@@ -25,7 +25,7 @@ describe("client API", () => {
       return json(401, { detail: "jeton révoqué" });
     });
     const refresh = jest.fn(async () => "neuf");
-    api.setTokenSource({ access: () => "ancien", refresh });
+    api.setTokenSource({ access: async () => "ancien", refresh });
     const { response } = await api.api.POST("/v1/auth/refresh", { body: { refresh_token: "r" } });
     expect(response.status).toBe(401);
     expect(seen).toEqual([null]);
@@ -44,7 +44,7 @@ describe("client API", () => {
       current = "neuf";
       return current;
     });
-    api.setTokenSource({ access: () => current, refresh });
+    api.setTokenSource({ access: async () => current, refresh });
     const results = await Promise.all([
       api.api.GET("/v1/competitions"),
       api.api.GET("/v1/track-record"),
@@ -62,11 +62,46 @@ describe("client API", () => {
       calls += 1;
       return json(401, { detail: "expiré" });
     });
-    api.setTokenSource({ access: () => "ancien", refresh: async () => "neuf" });
+    api.setTokenSource({ access: async () => "ancien", refresh: async () => "neuf" });
     const { response } = await api.api.PUT("/v1/me/notifications", {
       body: { followed_updates: true, new_predictions: false },
     });
     expect(response.status).toBe(401);
     expect(calls).toBe(1);
+  });
+
+  it("accepte une réponse native qui n'est pas une instance du Response global (fetch d'Expo)", async () => {
+    const api = load(async () => {
+      const real = json(200, { meta: { mode: "normal", now: "2026-12-26T12:00:00Z" }, data: [] });
+      // objet « réponse » d'un autre type, comme celui du fetch natif d'Expo
+      return {
+        ok: real.ok,
+        status: real.status,
+        statusText: real.statusText,
+        headers: real.headers,
+        clone: () => real.clone(),
+        json: () => real.json(),
+        text: () => real.text(),
+        body: real.body,
+      } as unknown as Response;
+    });
+    const { data, error, response } = await api.api.GET("/v1/competitions");
+    expect(error).toBeUndefined();
+    expect(response.status).toBe(200);
+    expect(data).toEqual({ meta: { mode: "normal", now: "2026-12-26T12:00:00Z" }, data: [] });
+  });
+
+  it("attend le jeton fourni de façon asynchrone avant d'envoyer une écriture", async () => {
+    const seen: (string | null)[] = [];
+    const api = load(async (req) => {
+      seen.push(req.headers.get("Authorization"));
+      return json(200, { followed_updates: true, new_predictions: false });
+    });
+    api.setTokenSource({
+      access: () => new Promise((r) => setTimeout(() => r("renouvelé"), 10)),
+      refresh: async () => null,
+    });
+    await api.api.PUT("/v1/me/notifications", { body: { followed_updates: true, new_predictions: false } });
+    expect(seen).toEqual(["Bearer renouvelé"]);
   });
 });

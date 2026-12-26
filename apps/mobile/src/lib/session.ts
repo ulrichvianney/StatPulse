@@ -2,6 +2,7 @@
 // mémoire seulement. Le serveur reste la seule source de vérité pour les droits VIP (règle 4) :
 // l'app relit `/v1/me` après chaque connexion ou achat.
 import * as SecureStore from "expo-secure-store";
+import { onlineManager } from "@tanstack/react-query";
 import { create } from "zustand";
 import { setViewer } from "@/stores/viewer";
 import { api, refreshOnce, setTokenSource, type Schemas } from "./api";
@@ -24,6 +25,9 @@ export const useSessionStore = create<SessionState>()(() => ({
 }));
 
 let access: { token: string; expiresAt: number } | null = null;
+// génération de session : un renouvellement lancé avant une déconnexion (ou une nouvelle
+// connexion) ne doit pas réécrire de jeton à son retour
+let generation = 0;
 
 async function store(tokens: Schemas["Tokens"]) {
   access = { token: tokens.access_token, expiresAt: Date.now() + tokens.expires_in * 1000 };
@@ -31,6 +35,7 @@ async function store(tokens: Schemas["Tokens"]) {
 }
 
 async function clear() {
+  generation += 1;
   access = null;
   await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => undefined);
   queryClient.removeQueries({ queryKey: ["me"] });
@@ -40,13 +45,18 @@ async function clear() {
 
 /** Renouvelle le jeton d'accès (appelé une seule fois à la fois, via `refreshOnce`). */
 async function renew(): Promise<string | null> {
+  const started = generation;
   try {
     const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY);
     if (!refreshToken) return null;
     // route d'authentification : le middleware n'y ajoute pas de jeton et ne la rejoue pas
     const { data, response } = await api.POST("/v1/auth/refresh", { body: { refresh_token: refreshToken } });
+    if (started !== generation) return null; // déconnecté ou reconnecté entre-temps
     if (data) {
       await store(data);
+      // session reprise après un démarrage hors ligne : relire le compte
+      const session = useSessionStore.getState();
+      if (session.status === "signed" && !session.me) void reloadMe();
       return data.access_token;
     }
     if (response.status === 401) await clear(); // jeton révoqué ou expiré : déconnecté
@@ -57,11 +67,19 @@ async function renew(): Promise<string | null> {
 }
 
 setTokenSource({
-  access: () => {
-    if (access && access.expiresAt - EARLY_REFRESH_MS < Date.now()) void refreshOnce();
-    return access?.token ?? null;
+  access: async () => {
+    if (useSessionStore.getState().status === "anonymous") return null;
+    // jeton absent (démarrage hors ligne) ou bientôt expiré : renouvelé avant d'envoyer
+    if (!access || access.expiresAt - EARLY_REFRESH_MS < Date.now()) return (await refreshOnce()) ?? access?.token ?? null;
+    return access.token;
   },
   refresh: renew,
+});
+
+// retour du réseau avec une session reprise hors ligne : renouvelle le jeton et relit le compte
+onlineManager.subscribe((online) => {
+  const { status, me } = useSessionStore.getState();
+  if (online && status === "signed" && !me) void refreshOnce();
 });
 
 /** Relit le compte et ses droits depuis le serveur. */
@@ -96,6 +114,7 @@ export async function restoreSession() {
 
 /** Après connexion ou inscription réussie. */
 export async function signIn(tokens: Schemas["Tokens"]) {
+  generation += 1;
   await store(tokens);
   await reloadMe();
 }
@@ -117,6 +136,7 @@ export async function deleteAccount(): Promise<boolean> {
 
 /** Pour les tests. */
 export function __resetSession() {
+  generation += 1;
   access = null;
   useSessionStore.setState({ status: "loading", me: null });
   setViewer("anon");

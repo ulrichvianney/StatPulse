@@ -74,15 +74,6 @@ export function useLedgerDays(limit = 14) {
 
 const useSigned = () => useSessionStore((s) => s.status === "signed");
 
-export function useMe() {
-  const signed = useSigned();
-  return useQuery({
-    queryKey: ["me"],
-    enabled: signed,
-    queryFn: async () => unwrap(await api.GET("/v1/me")),
-  });
-}
-
 export function useNotificationPreferences() {
   const signed = useSigned();
   return useQuery({

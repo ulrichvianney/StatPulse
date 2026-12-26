@@ -4,7 +4,7 @@
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
+import { router, useRootNavigationState } from "expo-router";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import { api } from "./api";
@@ -82,13 +82,21 @@ export function fixtureFromData(data: unknown): number | null {
 }
 
 /** Toucher une notification (app ouverte ou lancée par elle) ouvre la fiche du match. */
+// notification déjà traitée (la dernière réponse reste disponible après coup)
+let handled: string | null = null;
+
 export function useNotificationRouting() {
   const response = Notifications.useLastNotificationResponse();
+  // app lancée par la notification : attendre que la navigation soit montée
+  const ready = Boolean(useRootNavigationState()?.key);
   useEffect(() => {
-    if (!response) return;
+    if (!response || !ready) return;
+    const key = response.notification.request.identifier;
+    if (key === handled) return;
+    handled = key;
     const id = fixtureFromData(response.notification.request.content.data);
     if (id !== null) router.push({ pathname: "/match/[id]", params: { id: String(id) } });
-  }, [response]);
+  }, [response, ready]);
 }
 
 Notifications.setNotificationHandler({

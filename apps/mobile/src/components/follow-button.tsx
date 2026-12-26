@@ -24,18 +24,23 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
     if (!signed) return setMessage(t.follow.signIn);
     setBusy(true);
     setMessage(null);
-    const params = { params: { path: { fixture_id: fixtureId } } };
-    const { response } = following
-      ? await api.DELETE("/v1/me/follows/{fixture_id}", params)
-      : await api.PUT("/v1/me/follows/{fixture_id}", params);
-    if (response.ok) {
-      if (!following) {
-        const push = await enablePush(locale);
-        if (push === "denied") setMessage(t.account.notifications.denied);
-      }
-      await queryClient.invalidateQueries({ queryKey: ["me", "follows"] });
-    } else setMessage(t.follow.error);
-    setBusy(false);
+    try {
+      const params = { params: { path: { fixture_id: fixtureId } } };
+      const { response } = following
+        ? await api.DELETE("/v1/me/follows/{fixture_id}", params)
+        : await api.PUT("/v1/me/follows/{fixture_id}", params);
+      if (response.ok) {
+        if (!following) {
+          const push = await enablePush(locale);
+          if (push === "denied") setMessage(t.account.notifications.denied);
+        }
+        await queryClient.invalidateQueries({ queryKey: ["me", "follows"] });
+      } else setMessage(t.follow.error);
+    } catch {
+      setMessage(t.follow.error);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
