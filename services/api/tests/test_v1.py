@@ -226,10 +226,16 @@ async def test_cache_etag_and_demo_advance_invalidation(
     started = time.perf_counter()
     again = await client.get("/v1/fixtures", params={"date": "2024-11-16"})
     assert (time.perf_counter() - started) < 0.2  # liste servie depuis le cache
-    assert again.json() == first.json()
+    assert again.json()["data"] == first.json()["data"]
+    # un paramètre inconnu ne crée pas d'entrée de cache (clé = paramètres validés)
+    extra = await client.get("/v1/fixtures", params={"date": "2024-11-16", "x": "1"})
+    assert extra.headers["etag"] == etag
+    assert "private" in first.headers["cache-control"]
     assert (
         await client.get(
-            "/v1/fixtures", params={"date": "2024-11-16"}, headers={"If-None-Match": etag}
+            "/v1/fixtures",
+            params={"date": "2024-11-16"},
+            headers={"If-None-Match": f'"other", {etag.removeprefix("W/")}'},
         )
     ).status_code == 304
 
@@ -252,6 +258,8 @@ async def test_normal_mode_never_reads_the_demo_chain(
     body = (await client.get("/v1/fixtures", params={"date": "2024-11-09"})).json()
     assert body["meta"]["mode"] == "normal"
     assert body["data"] and all(m["prediction"] is None for m in body["data"])
+    # mode normal : la base fait foi, score et statut final sans délai d'affichage
+    assert all(m["status"] == "FT" and m["score"] for m in body["data"])
     assert (await client.get("/v1/track-record")).json()["data"]["settled"] == 0
     async with AsyncSession(engine) as session:
         fid = (await session.execute(select(Fixture.id).limit(1))).scalar_one()

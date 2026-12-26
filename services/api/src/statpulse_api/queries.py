@@ -48,16 +48,27 @@ def day_bounds(day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
     return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
 
 
-def result_known(kickoff: datetime, now: datetime) -> bool:
-    return kickoff + SETTLE_DELAY <= now
+# statuts d'un match qui ne se joue pas (ou plus) à sa date : jamais « découverte »
+NOT_PLAYED = ("PST", "CANC", "ABD", "AWD", "WO", "SUSP", "INT")
 
 
-def displayed_status(fixture: Fixture, now: datetime) -> str:
-    """Statut tel qu'on le connaissait à `now` (aucun effet en mode normal)."""
+def result_delay(mode: Mode) -> timedelta:
+    """Délai avant qu'un résultat soit « connu » : en démo, la base contient déjà le futur."""
+    return SETTLE_DELAY if mode == "demo" else timedelta(0)
+
+
+def result_known(kickoff: datetime, now: datetime, mode: Mode) -> bool:
+    return mode != "demo" or kickoff + SETTLE_DELAY <= now
+
+
+def displayed_status(fixture: Fixture, now: datetime, mode: Mode) -> str:
+    """Statut tel qu'on le connaissait à `now`. En mode normal : le statut en base."""
+    if mode != "demo":
+        return fixture.status
     if fixture.kickoff_at > now:
         return "NS"
-    if not result_known(fixture.kickoff_at, now) and fixture.status in FINISHED:
-        return "LIVE"
+    if not result_known(fixture.kickoff_at, now, mode):
+        return "LIVE"  # quel que soit le statut final (FT, ABD...) : pas encore connu
     return fixture.status
 
 
@@ -93,28 +104,23 @@ async def alive_predictions(
     return out
 
 
-async def discovery_ids(session: AsyncSession, days: Iterable[date], now: datetime) -> set[int]:
-    """Matchs « découverte » : par jour UTC, les 2 premiers coups d'envoi ayant un pronostic.
+async def discovery_ids(session: AsyncSession, days: Iterable[date]) -> set[int]:
+    """Matchs « découverte » : par jour UTC, les 2 premiers coups d'envoi du calendrier.
 
-    Choisis par le serveur, identiques pour tous ; le fuseau de l'utilisateur n'y change rien.
+    Choisis par le serveur, identiques pour tous et stables dans la journée : ils ne dépendent
+    ni de l'heure de lecture ni de l'ordre de publication des pronostics (un match vu en
+    découverte le matin le reste le soir). Le fuseau de l'utilisateur n'y change rien.
     """
     chosen: set[int] = set()
     for day in sorted(set(days)):
         start, end = day_bounds(day, ZoneInfo("UTC"))
-        stmt = (
-            _alive_stmt(now)
-            .join(Fixture, Fixture.id == Prediction.fixture_id)
-            .where(Fixture.kickoff_at >= start, Fixture.kickoff_at < end)
-            .with_only_columns(Fixture.id)
-            .distinct()
-            .order_by(Fixture.id)
-        )
-        ids = list((await session.execute(stmt)).scalars())
-        if not ids:
-            continue
         kick = await session.execute(
             select(Fixture.id)
-            .where(Fixture.id.in_(ids))
+            .where(
+                Fixture.kickoff_at >= start,
+                Fixture.kickoff_at < end,
+                Fixture.status.not_in(NOT_PLAYED),
+            )
             .order_by(Fixture.kickoff_at, Fixture.id)
             .limit(DISCOVERY_PER_DAY)
         )
@@ -161,7 +167,10 @@ class FixturePage:
 
 
 async def _summaries(
-    session: AsyncSession, rows: Sequence[tuple[Fixture, FixtureResult | None]], now: datetime
+    session: AsyncSession,
+    rows: Sequence[tuple[Fixture, FixtureResult | None]],
+    now: datetime,
+    mode: Mode,
 ) -> list[schemas.FixtureSummary]:
     fixtures = [f for f, _ in rows]
     teams = await _teams(session, [t for f in fixtures for t in (f.home_team_id, f.away_team_id)])
@@ -175,7 +184,7 @@ async def _summaries(
     }
     alive = await alive_predictions(session, (f.id for f in fixtures), now)
     days = {f.kickoff_at.astimezone(UTC).date() for f in fixtures if f.id in alive}
-    discovery = await discovery_ids(session, days, now)
+    discovery = await discovery_ids(session, days)
     out: list[schemas.FixtureSummary] = []
     for f, result in rows:
         score = None
@@ -183,7 +192,7 @@ async def _summaries(
             result is not None
             and result.ft_home is not None
             and result.ft_away is not None
-            and result_known(f.kickoff_at, now)
+            and result_known(f.kickoff_at, now, mode)
         ):
             score = schemas.Score(home=result.ft_home, away=result.ft_away)
         summary = None
@@ -200,7 +209,7 @@ async def _summaries(
             schemas.FixtureSummary(
                 id=f.id,
                 kickoff_at=f.kickoff_at,
-                status=displayed_status(f, now),
+                status=displayed_status(f, now, mode),
                 competition=competition_out(comps[f.competition_id]),
                 home=_team(teams.get(f.home_team_id), f.home_team_id),
                 away=_team(teams.get(f.away_team_id), f.away_team_id),
@@ -214,6 +223,7 @@ async def _summaries(
 async def fixtures(
     session: AsyncSession,
     now: datetime,
+    mode: Mode,
     *,
     day: date,
     tz: ZoneInfo,
@@ -235,10 +245,12 @@ async def fixtures(
         .limit(limit)
     )
     rows = list((await session.execute(stmt)).all())
-    return FixturePage(await _summaries(session, rows, now), int(total))
+    return FixturePage(await _summaries(session, rows, now, mode), int(total))
 
 
-async def _form(session: AsyncSession, team_id: int, before: datetime) -> list[schemas.FormItem]:
+async def _form(
+    session: AsyncSession, team_id: int, before: datetime, mode: Mode
+) -> list[schemas.FormItem]:
     """Derniers résultats connus avant le match affiché et avant `now`."""
     stmt = (
         select(Fixture, FixtureResult)
@@ -246,7 +258,7 @@ async def _form(session: AsyncSession, team_id: int, before: datetime) -> list[s
         .where(
             or_(Fixture.home_team_id == team_id, Fixture.away_team_id == team_id),
             Fixture.status.in_(FINISHED),
-            Fixture.kickoff_at + SETTLE_DELAY <= before,
+            Fixture.kickoff_at + result_delay(mode) <= before,
             FixtureResult.ft_home.is_not(None),
             FixtureResult.ft_away.is_not(None),
         )
@@ -323,12 +335,12 @@ async def fixture_detail(
     if row is None:
         return None
     fixture, result = row
-    (summary,) = await _summaries(session, [(fixture, result)], now)
+    (summary,) = await _summaries(session, [(fixture, result)], now, mode)
     before = min(now, fixture.kickoff_at)
     absences = await _absences(session, fixture.id, now, mode)
     sides = {
         team_id: schemas.SideDetail(
-            form=await _form(session, team_id, before), absences=absences.get(team_id, [])
+            form=await _form(session, team_id, before, mode), absences=absences.get(team_id, [])
         )
         for team_id in (fixture.home_team_id, fixture.away_team_id)
     }
@@ -371,7 +383,7 @@ async def prediction(
     entry, p, model = alive[fixture_id]
     fixture = await session.get(Fixture, fixture_id)
     assert fixture is not None
-    discovery = await discovery_ids(session, [fixture.kickoff_at.astimezone(UTC).date()], now)
+    discovery = await discovery_ids(session, [fixture.kickoff_at.astimezone(UTC).date()])
     out = p.output["prediction"]
     score = out["most_likely_score"]
     return schemas.Prediction(
@@ -407,14 +419,19 @@ async def prediction(
 # --------------------------------------------------------------------------- journal du jour
 
 
-async def ledger_day(session: AsyncSession, day: date) -> schemas.LedgerDay:
+async def ledger_day(session: AsyncSession, day: date, now: datetime) -> schemas.LedgerDay:
+    """État d'un jour vu à `now` : lignes écrites avant `now`, scellé seulement s'il est fini."""
     start, end = day_bounds(day, ZoneInfo("UTC"))
-    sealed = await session.get(LedgerDailyHash, day)
+    sealed = await session.get(LedgerDailyHash, day) if end <= now else None
     entries = (
         await session.execute(
             select(func.count())
             .select_from(LedgerEntry)
-            .where(LedgerEntry.created_at >= start, LedgerEntry.created_at < end)
+            .where(
+                LedgerEntry.created_at >= start,
+                LedgerEntry.created_at < end,
+                LedgerEntry.created_at <= now,
+            )
         )
     ).scalar_one()
     return schemas.LedgerDay(

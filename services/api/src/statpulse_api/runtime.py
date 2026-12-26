@@ -42,11 +42,17 @@ class MemoryStore:
     items: dict[str, tuple[float, bytes]] = field(default_factory=dict)
     counters: dict[str, tuple[float, int]] = field(default_factory=dict)
 
+    max_entries: int = 10_000
+
     def _purge(self, now: float) -> None:
-        if len(self.items) > 10_000:
-            self.items = {k: v for k, v in self.items.items() if v[0] > now}
-        if len(self.counters) > 10_000:
-            self.counters = {k: v for k, v in self.counters.items() if v[0] > now}
+        """Retire les entrées expirées, puis les plus anciennes au-delà du plafond."""
+        for table in (self.items, self.counters):
+            if len(table) < self.max_entries:
+                continue
+            for key in [k for k, v in table.items() if v[0] <= now]:
+                del table[key]
+            while len(table) >= self.max_entries:
+                del table[next(iter(table))]
 
     async def get(self, key: str) -> bytes | None:
         hit = self.items.get(key)
@@ -152,7 +158,10 @@ async def app_time(session: AsyncSession, mode: Mode) -> AppTime:
     if state is None:
         raise HTTPException(503, "mode démo : horloge non démarrée (statpulse demo start)")
     clock = demo.clock_of(state)
-    return AppTime(clock.now(), f"{clock.sim_anchor.isoformat()}x{clock.speed}")
+    # real_anchor change aussi après `demo reset` + `start` à la même date : pas de cache servi
+    # d'une démo à la suivante
+    epoch = f"{clock.sim_anchor.isoformat()}|{clock.real_anchor.isoformat()}|{clock.speed}"
+    return AppTime(clock.now(), epoch)
 
 
 def client_key(request: Request, settings: Settings) -> str:
@@ -160,7 +169,8 @@ def client_key(request: Request, settings: Settings) -> str:
     if settings.api_trust_proxy:
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
-            return "ip:" + forwarded.split(",")[0].strip()
+            # dernier élément : celui ajouté par notre proxy, pas un en-tête forgé par le client
+            return "ip:" + forwarded.split(",")[-1].strip()
     return "ip:" + (request.client.host if request.client else "unknown")
 
 
@@ -182,15 +192,20 @@ async def rate_limit(request: Request, response: Response) -> None:
         raise HTTPException(
             429,
             "trop de requêtes : réessayer plus tard",
-            headers={"Retry-After": str(retry), "X-RateLimit-Limit": str(limit)},
+            headers={
+                "Retry-After": str(retry),
+                "X-RateLimit-Limit": str(limit),
+                "X-RateLimit-Remaining": "0",
+            },
         )
     response.headers["X-RateLimit-Limit"] = str(limit)
     response.headers["X-RateLimit-Remaining"] = str(limit - count)
 
 
-def cache_key(mode: Mode, epoch: str, request: Request) -> str:
-    query = "&".join(f"{k}={v}" for k, v in sorted(request.query_params.multi_items()))
-    raw = f"{mode}|{epoch}|{request.url.path}|{query}"
+def cache_key(mode: Mode, epoch: str, path: str, params: dict[str, Any]) -> str:
+    """Clé faite des seuls paramètres validés : un paramètre inconnu ne contourne pas le cache."""
+    query = "&".join(f"{k}={params[k]}" for k in sorted(params))
+    raw = f"{mode}|{epoch}|{path}|{query}"
     return "resp:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -214,7 +229,18 @@ def json_response(
 ) -> Response:
     """Réponse JSON avec ETag faible (calculé sur `etag_of`) et Cache-Control ; 304 si connu."""
     etag = 'W/"' + hashlib.sha256(etag_of).hexdigest()[:32] + '"'
-    out = {"ETag": etag, "Cache-Control": f"public, max-age={max_age}", **headers}
-    if request.headers.get("if-none-match") == etag:
+    # private : la réponse porte les compteurs de débit du client (et, étape 2, ses droits)
+    out = {"ETag": etag, "Cache-Control": f"private, max-age={max_age}", **headers}
+    if _matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=out)
     return Response(body, media_type="application/json", headers=out)
+
+
+def _matches(header: str | None, etag: str) -> bool:
+    """If-None-Match : liste de valeurs, `*`, comparaison faible (avec ou sans `W/`)."""
+    if not header:
+        return False
+    if header.strip() == "*":
+        return True
+    bare = etag.removeprefix("W/")
+    return any(tag.strip().removeprefix("W/") == bare for tag in header.split(","))

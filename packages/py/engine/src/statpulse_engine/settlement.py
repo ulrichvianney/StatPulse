@@ -129,9 +129,12 @@ def _summary(rows: list[PredictionSettlement]) -> dict[str, Any]:
     }
 
 
-async def track_record(session: AsyncSession) -> TrackRecord:
-    """Métriques sur les seuls pronostics publiés en temps réel et réglés."""
-    rows = list((await session.execute(select(PredictionSettlement))).scalars())
+async def track_record(session: AsyncSession, until: datetime | None = None) -> TrackRecord:
+    """Métriques sur les seuls pronostics publiés en temps réel et réglés (avant `until`)."""
+    stmt = select(PredictionSettlement)
+    if until is not None:
+        stmt = stmt.where(PredictionSettlement.settled_at <= until)
+    rows = list((await session.execute(stmt)).scalars())
     live = [r for r in rows if not r.replay]
     total = _summary(live)
     # calibration : chaque issue de chaque match, par tranche de 10 points de probabilité

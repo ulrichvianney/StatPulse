@@ -53,20 +53,29 @@ async def serve(
     session: AsyncSession,
     produce: Callable[[datetime], Awaitable[dict[str, Any]]],
     *,
+    params: dict[str, Any] | Callable[[datetime], dict[str, Any]] | None = None,
     ttl: int | None = None,
 ) -> Response:
-    """Calcule (ou relit du cache) `data`, ajoute `meta`, pose ETag et Cache-Control."""
+    """Calcule (ou relit du cache) `data`, ajoute `meta`, pose ETag et Cache-Control.
+
+    `params` : paramètres validés (ou fonction de l'heure de l'app) qui forment la clé de cache.
+    `ttl` : durée propre à la route ; `API_CACHE_TTL_SECONDS=0` coupe le cache partout.
+    """
     rt = runtime(request)
     t = await app_time(session, rt.mode)
-    ttl = rt.settings.api_cache_ttl_seconds if ttl is None else ttl
-    key = cache_key(rt.mode, t.epoch, request)
+    default = rt.settings.api_cache_ttl_seconds
+    ttl = 0 if default <= 0 else default if ttl is None else ttl
+    resolved = params(t.now) if callable(params) else params or {}
+    key = cache_key(rt.mode, t.epoch, request.url.path, resolved)
     cached = await cache_get(rt.store, key) if ttl > 0 else None
     if cached is not None:  # « <ttl>|<json de data/page> »
         raw_ttl, _, fragment = cached.partition(b"|")
         ttl = int(raw_ttl)
     else:
         parts = await produce(t.now)
-        ttl = int(parts.pop("_ttl", ttl))
+        if ttl > 0:
+            ttl = int(parts.pop("_ttl", ttl))
+        parts.pop("_ttl", None)
         fragment = json.dumps(
             {k: _dump(v) for k, v in parts.items()}, ensure_ascii=False, separators=(",", ":")
         ).encode()
@@ -95,9 +104,9 @@ async def list_competitions(request: Request, response: Response, session: Sessi
     """Compétitions couvertes."""
 
     async def produce(now: datetime) -> dict[str, Any]:
-        return {"data": await queries.competitions(session), "_ttl": LONG_TTL}
+        return {"data": await queries.competitions(session)}
 
-    return await serve(request, response, session, produce)
+    return await serve(request, response, session, produce, ttl=LONG_TTL)
 
 
 @router.get(
@@ -124,12 +133,24 @@ async def list_fixtures(
     """Matchs d'un jour, avec le résumé du pronostic publié (s'il existe)."""
     zone = _tz(tz)
 
+    def wanted(now: datetime) -> date:
+        return day or now.astimezone(zone).date()
+
+    def params(now: datetime) -> dict[str, Any]:
+        return {
+            "date": wanted(now).isoformat(),
+            "competition": competition,
+            "tz": tz,
+            "offset": offset,
+            "limit": limit,
+        }
+
     async def produce(now: datetime) -> dict[str, Any]:
-        wanted = day or now.astimezone(zone).date()
         page = await queries.fixtures(
             session,
             now,
-            day=wanted,
+            runtime(request).mode,
+            day=wanted(now),
             tz=zone,
             competition_id=competition,
             offset=offset,
@@ -146,7 +167,7 @@ async def list_fixtures(
             "data": page.items,
         }
 
-    return await serve(request, response, session, produce)
+    return await serve(request, response, session, produce, params=params)
 
 
 FixtureId = Annotated[int, Path(ge=1)]
@@ -205,7 +226,7 @@ async def get_track_record(request: Request, response: Response, session: Sessio
     """Résultats des pronostics publiés avant match et réglés (rejeux exclus)."""
 
     async def produce(now: datetime) -> dict[str, Any]:
-        record = await settlement.track_record(session)
+        record = await settlement.track_record(session, until=now)
         return {
             "data": schemas.TrackRecord(
                 settled=record.settled,
@@ -218,10 +239,9 @@ async def get_track_record(request: Request, response: Response, session: Sessio
                 by_competition=[schemas.CompetitionRecord(**c) for c in record.by_competition],
                 replays_excluded=record.replays_excluded,
             ),
-            "_ttl": 300,
         }
 
-    return await serve(request, response, session, produce)
+    return await serve(request, response, session, produce, ttl=300)
 
 
 @router.get(
@@ -247,10 +267,9 @@ async def get_backtest(request: Request, response: Response, session: Session) -
                     "Closing market odds remain more accurate than the model."
                 ),
             ),
-            "_ttl": LONG_TTL,
         }
 
-    return await serve(request, response, session, produce)
+    return await serve(request, response, session, produce, ttl=LONG_TTL)
 
 
 @router.get(
@@ -268,7 +287,7 @@ async def get_ledger_day(
     async def produce(now: datetime) -> dict[str, Any]:
         if day > now.astimezone(UTC).date():
             raise HTTPException(404, "jour dans le futur")
-        found = await queries.ledger_day(session, day)
+        found = await queries.ledger_day(session, day, now)
         return {"data": found, "_ttl": LONG_TTL if found.sealed else 30}
 
     return await serve(request, response, session, produce)
