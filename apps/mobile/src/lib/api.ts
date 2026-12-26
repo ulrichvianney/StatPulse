@@ -46,7 +46,8 @@ async function rememberMeta(response: Response) {
   }
 }
 
-export const api = createApiClient(API_URL);
+// `fetch` résolu à chaque appel (et non capturé au chargement) : remplaçable dans les tests
+export const api = createApiClient(API_URL, (request) => globalThis.fetch(request));
 
 api.use({
   onRequest({ request }) {

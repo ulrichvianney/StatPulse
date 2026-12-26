@@ -11,7 +11,11 @@ jest.mock("expo-router", () => ({
   router: { back: jest.fn(), canGoBack: () => true, replace: jest.fn() },
   useLocalSearchParams: () => ({ id: "7" }),
 }));
-jest.mock("@/lib/queries", () => ({ useFixture: jest.fn(), usePrediction: jest.fn() }));
+jest.mock("@/lib/queries", () => ({
+  useFixture: jest.fn(),
+  usePrediction: jest.fn(),
+  useFollows: () => ({ data: undefined }),
+}));
 
 const base: FixtureSummary = {
   id: 7,

@@ -13,10 +13,13 @@ import { SplashScreen, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { colors } from "@statpulse/ui-tokens";
+import { useNotificationRouting } from "@/lib/notifications";
 import { persistOptions, queryClient, wireQueryManagers } from "@/lib/query";
+import { restoreSession } from "@/lib/session";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 wireQueryManagers();
+void restoreSession();
 
 export default function RootLayout() {
   const [loaded, failed] = useFonts({
@@ -27,6 +30,8 @@ export default function RootLayout() {
     SpaceGrotesk_600SemiBold,
     SpaceGrotesk_700Bold,
   });
+
+  useNotificationRouting();
 
   useEffect(() => {
     if (loaded || failed) SplashScreen.hideAsync().catch(() => undefined);
@@ -46,6 +51,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="match/[id]" />
+        <Stack.Screen name="info/[page]" />
         <Stack.Screen name="vip" options={{ presentation: "modal" }} />
       </Stack>
     </PersistQueryClientProvider>

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
 import { useViewer } from "@/stores/viewer";
+import { useSessionStore } from "./session";
 import { deviceTimeZone } from "./format";
 
 export function useFixtures(date: string, enabled = true) {
@@ -65,5 +66,46 @@ export function useLedgerDays(limit = 14) {
   return useQuery({
     queryKey: ["ledger-days", limit],
     queryFn: async () => unwrap(await api.GET("/v1/ledger/days", { params: { query: { limit } } })),
+  });
+}
+
+// --------------------------------------------------------------------------- compte
+// Jamais persisté hors ligne (racines absentes de PERSISTED_ROOTS).
+
+const useSigned = () => useSessionStore((s) => s.status === "signed");
+
+export function useMe() {
+  const signed = useSigned();
+  return useQuery({
+    queryKey: ["me"],
+    enabled: signed,
+    queryFn: async () => unwrap(await api.GET("/v1/me")),
+  });
+}
+
+export function useNotificationPreferences() {
+  const signed = useSigned();
+  return useQuery({
+    queryKey: ["me", "notifications"],
+    enabled: signed,
+    queryFn: async () => unwrap(await api.GET("/v1/me/notifications")),
+  });
+}
+
+export function useResponsibleGaming() {
+  const signed = useSigned();
+  return useQuery({
+    queryKey: ["me", "responsible-gaming"],
+    enabled: signed,
+    queryFn: async () => unwrap(await api.GET("/v1/me/responsible-gaming")),
+  });
+}
+
+export function useFollows() {
+  const signed = useSigned();
+  return useQuery({
+    queryKey: ["me", "follows"],
+    enabled: signed,
+    queryFn: async () => unwrap(await api.GET("/v1/me/follows")),
   });
 }
