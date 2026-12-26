@@ -23,17 +23,19 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
 from statpulse_core.models import Fixture, JobRun, Prediction
-from statpulse_engine import schedule, settlement
+from statpulse_engine import ledger, schedule, settlement
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, ProviderError, QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
+from statpulse_providers.expo_push import ExpoPushClient
 from statpulse_providers.github_ledger import GitHubLedgerPublisher, LedgerPublishConflict
+from statpulse_worker import notifications
 
 Sessions = async_sessionmaker[AsyncSession]
 log = logging.getLogger("statpulse.worker")
@@ -252,6 +254,59 @@ async def publish_hashes(
             info["error"] = str(exc)
 
     return await locked(sessions, "publish_hashes", body)
+
+
+# --------------------------------------------------------------------------- notifications
+
+
+async def send_notifications(
+    sessions: Sessions, client: ExpoPushClient | None, *, now: datetime | None = None
+) -> dict[str, Any]:
+    """Toutes les 5 min (démo : chaque minute, horloge simulée) ; ADR 0011."""
+    if client is None:
+        return {"status": "disabled"}
+
+    async with sessions() as session:
+        mode = await ledger.chain_mode(session)
+
+    async def body(info: dict[str, Any]) -> None:
+        try:
+            info.update(await notifications.run(sessions, client, now=now))
+        except ProviderError as exc:
+            info["status"] = "paused"  # Expo indisponible : tout reste en attente
+            info["error"] = str(exc)
+
+    return await locked(sessions, f"send_notifications:{mode}", body)
+
+
+# --------------------------------------------------------------------------- rattrapage
+
+
+async def catch_up(
+    sessions: Sessions, provider: ApiSportsProvider | None, *, now: datetime | None = None
+) -> dict[str, Any]:
+    """Au démarrage du worker : règlement et scellement de tout ce qui est dû (idempotents).
+
+    Une échéance manquée pendant un arrêt est ainsi rattrapée sans attendre la suivante ; la
+    ligne `job_runs` « catch_up » garde la date du dernier succès de chacune.
+    """
+
+    async def body(info: dict[str, Any]) -> None:
+        async with sessions() as session:
+            rows = await session.execute(
+                select(JobRun.job_name, func.max(JobRun.finished_at))
+                .where(JobRun.job_name.in_(("settle", "seal")), JobRun.status == "success")
+                .group_by(JobRun.job_name)
+            )
+            last: dict[str, datetime | None] = {name: at for name, at in rows.all()}
+        info["last_success"] = {
+            name: (at.isoformat() if (at := last.get(name)) else None)
+            for name in ("settle", "seal")
+        }
+        info["settle"] = await settle(sessions, provider, now=now)
+        info["seal"] = await seal(sessions, now=now)
+
+    return await locked(sessions, "catch_up", body)
 
 
 # --------------------------------------------------------------------------- réentraînement

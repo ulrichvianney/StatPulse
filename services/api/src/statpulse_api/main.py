@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from statpulse_api import __version__
 from statpulse_api.accounts import router as accounts_router
 from statpulse_api.auth import IdTokenVerifier
+from statpulse_api.me import router as me_router
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
 from statpulse_core.clock import Mode
@@ -78,6 +79,7 @@ def create_app(
 
     app.include_router(router)
     app.include_router(accounts_router)
+    app.include_router(me_router)
     return app
 
 

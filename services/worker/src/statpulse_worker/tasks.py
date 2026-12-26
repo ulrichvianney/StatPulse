@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Any
 
+from celery.signals import worker_ready
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import demo
@@ -16,6 +17,7 @@ from statpulse_engine import demo_ops, service
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, build_api_sports
+from statpulse_providers.expo_push import ExpoPushClient
 from statpulse_worker import scheduled
 from statpulse_worker.app import app
 
@@ -196,3 +198,52 @@ def publish_hashes() -> dict[str, Any]:
             await publisher.aclose()
 
     return run_scheduled(job)
+
+
+@app.task(name="statpulse.send_notifications", soft_time_limit=240, time_limit=280)
+def send_notifications() -> dict[str, Any]:
+    """Notifications du mode configuré (démo : horloge simulée) ; NOTIFICATIONS_ENABLED requis."""
+    settings = get_settings()
+
+    async def main() -> dict[str, Any]:
+        engine = create_engine()
+        sessions = create_session_factory(engine)
+        client = None
+        if settings.notifications_enabled:
+            token = settings.expo_access_token
+            client = ExpoPushClient(token.get_secret_value() if token else None)
+        try:
+            try:
+                async with sessions() as session:  # horloge du mode (démo : simulée)
+                    await demo.load_clock(session)
+            except demo.DemoNotStarted:
+                return {"status": "demo_not_started"}
+            return await scheduled.send_notifications(sessions, client)
+        finally:
+            if client is not None:
+                await client.aclose()
+            set_clock(SystemClock())
+            await engine.dispose()
+
+    return asyncio.run(main())
+
+
+@app.task(name="statpulse.catch_up", soft_time_limit=900, time_limit=960)
+def catch_up() -> dict[str, Any]:
+    """Rattrapage au démarrage : règlement et scellement dus (production, heure réelle)."""
+    set_clock(SystemClock())
+    return run(lambda s, p: scheduled.catch_up(s, p))
+
+
+def should_catch_up(settings: Any) -> bool:
+    return bool(settings.statpulse_beat_enabled) and settings.statpulse_mode == "normal"
+
+
+@worker_ready.connect
+def _catch_up_on_start(**_: Any) -> None:
+    """Le worker (re)démarre : rattrape les tâches idempotentes manquées pendant l'arrêt.
+
+    En démo, le tick rattrape déjà tout jusqu'à l'heure simulée.
+    """
+    if should_catch_up(get_settings()):
+        catch_up.delay()

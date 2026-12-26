@@ -12,7 +12,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock, demo
@@ -20,6 +20,7 @@ from statpulse_core.models import (
     DemoClockState,
     LedgerDailyHash,
     LedgerEntry,
+    Notification,
     Prediction,
     PredictionSettlement,
 )
@@ -191,4 +192,6 @@ async def reset(sessions: Sessions) -> str:
         state = await session.get(DemoClockState, demo.ROW_ID)
         if state is not None:
             await session.delete(state)
+        # notifications démo : leurs clés (`update:<seq>`) renverraient à l'ancienne chaîne
+        await session.execute(delete(Notification).where(Notification.mode == "demo"))
     return schema

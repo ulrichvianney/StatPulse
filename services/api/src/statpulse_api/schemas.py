@@ -215,6 +215,53 @@ class Me(BaseModel):
     entitlements: list[EntitlementOut]
 
 
+class DeviceIn(BaseModel):
+    expo_token: str = Field(min_length=10, max_length=255, description="Jeton Expo Push.")
+    platform: Literal["ios", "android"]
+    locale: Literal["fr", "en"]
+    timezone: str = Field(min_length=1, max_length=64, description="Fuseau IANA (Europe/Paris).")
+
+
+class DeviceRef(BaseModel):
+    expo_token: str = Field(min_length=10, max_length=255)
+
+
+class DeviceOut(BaseModel):
+    expo_token: str
+    platform: Literal["ios", "android"]
+    locale: Literal["fr", "en"]
+    timezone: str
+    updated_at: datetime
+
+
+class NotificationPreferences(BaseModel):
+    followed_updates: bool = Field(
+        description="Alerte quand l'analyse d'un match suivi est recalculée avant le coup d'envoi."
+    )
+    new_predictions: bool = Field(description="Alerte quand les analyses du lendemain paraissent.")
+
+
+class Follows(BaseModel):
+    fixture_ids: list[int]
+
+
+class ResponsibleGamingIn(BaseModel):
+    daily_notification_cap: int = Field(
+        ge=0, le=10, description="Notifications au plus par 24 h glissantes (0 : aucune)."
+    )
+    paused_until: datetime | None = Field(
+        default=None,
+        description="Pause jusqu'à cette date (UTC) : aucune notification. Ne peut qu'être "
+        "prolongée tant qu'elle est en cours.",
+    )
+
+
+class ResponsibleGamingOut(BaseModel):
+    daily_notification_cap: int
+    paused_until: datetime | None
+    paused: bool = Field(description="Une pause est en cours (heure réelle du serveur).")
+
+
 class WebhookAck(BaseModel):
     status: Literal["applied", "ignored", "stale", "duplicate"]
 

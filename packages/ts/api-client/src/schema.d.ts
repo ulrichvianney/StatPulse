@@ -308,6 +308,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Device
+         * @description Enregistre (ou met à jour) l'appareil qui reçoit les notifications de ce compte.
+         *
+         *     Un jeton déjà connu passe à ce compte : un téléphone ne reçoit que les notifications du
+         *     dernier compte connecté.
+         */
+        post: operations["registerDevice"];
+        /**
+         * Unregister Device
+         * @description Oublie l'appareil (déconnexion, notifications coupées dans l'app). Sans effet s'il est
+         *     inconnu.
+         */
+        delete: operations["unregisterDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Notifications
+         * @description Préférences de notification (par défaut : matchs suivis oui, nouveaux pronostics non).
+         */
+        get: operations["getNotificationPreferences"];
+        /** Put Notifications */
+        put: operations["putNotificationPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/follows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Follows
+         * @description Matchs suivis (leurs recalculs avant le coup d'envoi déclenchent une alerte).
+         */
+        get: operations["getFollows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/follows/{fixture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Follow */
+        put: operations["followFixture"];
+        post?: never;
+        /** Unfollow */
+        delete: operations["unfollowFixture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/responsible-gaming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Responsible Gaming
+         * @description Plafond de notifications et pause en cours, appliqués par le serveur.
+         */
+        get: operations["getResponsibleGaming"];
+        /**
+         * Put Responsible Gaming
+         * @description Règle le plafond et la pause. Une pause en cours peut être prolongée, jamais raccourcie
+         *     ni levée : c'est le principe d'une pause de jeu responsable.
+         */
+        put: operations["putResponsibleGaming"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -398,6 +510,56 @@ export interface components {
             log_loss: number | null;
             /** Brier */
             brier: number | null;
+        };
+        /** DeviceIn */
+        DeviceIn: {
+            /**
+             * Expo Token
+             * @description Jeton Expo Push.
+             */
+            expo_token: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+            /**
+             * Locale
+             * @enum {string}
+             */
+            locale: "fr" | "en";
+            /**
+             * Timezone
+             * @description Fuseau IANA (Europe/Paris).
+             */
+            timezone: string;
+        };
+        /** DeviceOut */
+        DeviceOut: {
+            /** Expo Token */
+            expo_token: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+            /**
+             * Locale
+             * @enum {string}
+             */
+            locale: "fr" | "en";
+            /** Timezone */
+            timezone: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** DeviceRef */
+        DeviceRef: {
+            /** Expo Token */
+            expo_token: string;
         };
         /** EntitlementOut */
         EntitlementOut: {
@@ -525,6 +687,11 @@ export interface components {
             score: components["schemas"]["Score"] | null;
             prediction: components["schemas"]["PredictionSummary"] | null;
         };
+        /** Follows */
+        Follows: {
+            /** Fixture Ids */
+            fixture_ids: number[];
+        };
         /** FormItem */
         FormItem: {
             /** Fixture Id */
@@ -644,6 +811,19 @@ export interface components {
             away: number;
             /** Probability */
             probability: number;
+        };
+        /** NotificationPreferences */
+        NotificationPreferences: {
+            /**
+             * Followed Updates
+             * @description Alerte quand l'analyse d'un match suivi est recalculée avant le coup d'envoi.
+             */
+            followed_updates: boolean;
+            /**
+             * New Predictions
+             * @description Alerte quand les analyses du lendemain paraissent.
+             */
+            new_predictions: boolean;
         };
         /** Page */
         Page: {
@@ -804,6 +984,31 @@ export interface components {
              * @enum {string}
              */
             locale: "fr" | "en";
+        };
+        /** ResponsibleGamingIn */
+        ResponsibleGamingIn: {
+            /**
+             * Daily Notification Cap
+             * @description Notifications au plus par 24 h glissantes (0 : aucune).
+             */
+            daily_notification_cap: number;
+            /**
+             * Paused Until
+             * @description Pause jusqu'à cette date (UTC) : aucune notification. Ne peut qu'être prolongée tant qu'elle est en cours.
+             */
+            paused_until?: string | null;
+        };
+        /** ResponsibleGamingOut */
+        ResponsibleGamingOut: {
+            /** Daily Notification Cap */
+            daily_notification_cap: number;
+            /** Paused Until */
+            paused_until: string | null;
+            /**
+             * Paused
+             * @description Une pause est en cours (heure réelle du serveur).
+             */
+            paused: boolean;
         };
         /**
          * Score
@@ -1415,6 +1620,340 @@ export interface operations {
             };
             /** @description Non authentifié */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    registerDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceOut"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unregisterDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getFollows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Follows"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    followFixture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fixture_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Match inconnu */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unfollowFixture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fixture_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getResponsibleGaming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponsibleGamingOut"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putResponsibleGaming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResponsibleGamingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponsibleGamingOut"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Pause en cours : elle ne peut pas être raccourcie */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

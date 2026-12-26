@@ -16,8 +16,8 @@ app.conf.timezone = "UTC"
 app.conf.enable_utc = True
 
 # Planification de production (heures UTC). Chaque tâche est idempotente et prend un verrou : deux
-# déclenchements ne produisent jamais deux effets. Une échéance manquée (worker arrêté) n'est
-# pas rattrapée : la suivante reprend (J-1 manqué = publication tardive au recalcul H-45).
+# déclenchements ne produisent jamais deux effets. Au démarrage du worker, `statpulse.catch_up`
+# rattrape règlement et scellement (ADR 0011) ; un J-1 manqué part au recalcul H-45 (en retard).
 # Beat est intégré au worker (-B) : UNE seule réplique du conteneur worker (docs/adr/0009).
 PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
     "night-sync": {"task": "statpulse.night_sync", "schedule": crontab(hour=3, minute=0)},
@@ -25,6 +25,11 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
     "near-kickoff": {"task": "statpulse.near_kickoff", "schedule": crontab(minute="*/5")},
     "settle": {"task": "statpulse.settle", "schedule": crontab(minute="*/15")},
     "seal": {"task": "statpulse.seal", "schedule": crontab(hour=0, minute=5)},
+    "send-notifications": {
+        "task": "statpulse.send_notifications",
+        "schedule": crontab(minute="*/5"),
+        "options": {"expires": 280},
+    },
     "publish-hashes": {"task": "statpulse.publish_hashes", "schedule": crontab(hour=0, minute=20)},
     "weekly-retrain": {
         "task": "statpulse.weekly_retrain",
@@ -35,6 +40,11 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
 # démo n'est pas démarrée. Aucune tâche de production.
 DEMO_SCHEDULE: dict[str, dict[str, Any]] = {
     "demo-tick": {"task": "statpulse.demo_tick", "schedule": 60.0, "options": {"expires": 55}},
+    "demo-notifications": {
+        "task": "statpulse.send_notifications",
+        "schedule": 60.0,
+        "options": {"expires": 55},
+    },
 }
 EXAMPLE_BEAT_SCHEDULE = {
     "ping-every-minute": {"task": "statpulse.ping", "schedule": 60.0},

@@ -637,6 +637,294 @@
           }
         }
       }
+    },
+    "/v1/me/devices": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Register Device",
+        "description": "Enregistre (ou met à jour) l'appareil qui reçoit les notifications de ce compte.\n\nUn jeton déjà connu passe à ce compte : un téléphone ne reçoit que les notifications du\ndernier compte connecté.",
+        "operationId": "registerDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Unregister Device",
+        "description": "Oublie l'appareil (déconnexion, notifications coupées dans l'app). Sans effet s'il est\ninconnu.",
+        "operationId": "unregisterDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      }
+    },
+    "/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Get Notifications",
+        "description": "Préférences de notification (par défaut : matchs suivis oui, nouveaux pronostics non).",
+        "operationId": "getNotificationPreferences",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Put Notifications",
+        "operationId": "putNotificationPreferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      }
+    },
+    "/v1/me/follows": {
+      "get": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Get Follows",
+        "description": "Matchs suivis (leurs recalculs avant le coup d'envoi déclenchent une alerte).",
+        "operationId": "getFollows",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follows"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      }
+    },
+    "/v1/me/follows/{fixture_id}": {
+      "put": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Follow",
+        "operationId": "followFixture",
+        "parameters": [
+          {
+            "name": "fixture_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fixture Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          },
+          "404": {
+            "description": "Match inconnu"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Unfollow",
+        "operationId": "unfollowFixture",
+        "parameters": [
+          {
+            "name": "fixture_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Fixture Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      }
+    },
+    "/v1/me/responsible-gaming": {
+      "get": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Get Responsible Gaming",
+        "description": "Plafond de notifications et pause en cours, appliqués par le serveur.",
+        "operationId": "getResponsibleGaming",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponsibleGamingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Put Responsible Gaming",
+        "description": "Règle le plafond et la pause. Une pause en cours peut être prolongée, jamais raccourcie\nni levée : c'est le principe d'une pause de jeu responsable.",
+        "operationId": "putResponsibleGaming",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponsibleGamingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponsibleGamingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée"
+          },
+          "409": {
+            "description": "Pause en cours : elle ne peut pas être raccourcie"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -880,6 +1168,105 @@
           "brier"
         ],
         "title": "CompetitionRecord"
+      },
+      "DeviceIn": {
+        "properties": {
+          "expo_token": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 10,
+            "title": "Expo Token",
+            "description": "Jeton Expo Push."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone",
+            "description": "Fuseau IANA (Europe/Paris)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "expo_token",
+          "platform",
+          "locale",
+          "timezone"
+        ],
+        "title": "DeviceIn"
+      },
+      "DeviceOut": {
+        "properties": {
+          "expo_token": {
+            "type": "string",
+            "title": "Expo Token"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Locale"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expo_token",
+          "platform",
+          "locale",
+          "timezone",
+          "updated_at"
+        ],
+        "title": "DeviceOut"
+      },
+      "DeviceRef": {
+        "properties": {
+          "expo_token": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 10,
+            "title": "Expo Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expo_token"
+        ],
+        "title": "DeviceRef"
       },
       "EntitlementOut": {
         "properties": {
@@ -1246,6 +1633,22 @@
         ],
         "title": "FixtureSummary"
       },
+      "Follows": {
+        "properties": {
+          "fixture_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Fixture Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_ids"
+        ],
+        "title": "Follows"
+      },
       "FormItem": {
         "properties": {
           "fixture_id": {
@@ -1544,6 +1947,26 @@
           "probability"
         ],
         "title": "MostLikelyScore"
+      },
+      "NotificationPreferences": {
+        "properties": {
+          "followed_updates": {
+            "type": "boolean",
+            "title": "Followed Updates",
+            "description": "Alerte quand l'analyse d'un match suivi est recalculée avant le coup d'envoi."
+          },
+          "new_predictions": {
+            "type": "boolean",
+            "title": "New Predictions",
+            "description": "Alerte quand les analyses du lendemain paraissent."
+          }
+        },
+        "type": "object",
+        "required": [
+          "followed_updates",
+          "new_predictions"
+        ],
+        "title": "NotificationPreferences"
       },
       "Page": {
         "properties": {
@@ -1962,6 +2385,67 @@
           "country"
         ],
         "title": "RegisterRequest"
+      },
+      "ResponsibleGamingIn": {
+        "properties": {
+          "daily_notification_cap": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Daily Notification Cap",
+            "description": "Notifications au plus par 24 h glissantes (0 : aucune)."
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until",
+            "description": "Pause jusqu'à cette date (UTC) : aucune notification. Ne peut qu'être prolongée tant qu'elle est en cours."
+          }
+        },
+        "type": "object",
+        "required": [
+          "daily_notification_cap"
+        ],
+        "title": "ResponsibleGamingIn"
+      },
+      "ResponsibleGamingOut": {
+        "properties": {
+          "daily_notification_cap": {
+            "type": "integer",
+            "title": "Daily Notification Cap"
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused",
+            "description": "Une pause est en cours (heure réelle du serveur)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "daily_notification_cap",
+          "paused_until",
+          "paused"
+        ],
+        "title": "ResponsibleGamingOut"
       },
       "Score": {
         "properties": {

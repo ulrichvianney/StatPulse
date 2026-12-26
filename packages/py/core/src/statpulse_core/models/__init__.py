@@ -28,6 +28,13 @@ from statpulse_core.models.matches import (
     PlayerMatchStat,
     PlayerSeasonStat,
 )
+from statpulse_core.models.notifications import (
+    Device,
+    FollowedFixture,
+    Notification,
+    NotificationPreference,
+    ResponsibleGaming,
+)
 from statpulse_core.models.ops import (
     FeatureFlag,
     JobRun,
@@ -45,6 +52,11 @@ from statpulse_core.models.reference import (
 )
 
 __all__ = [
+    "Device",
+    "FollowedFixture",
+    "Notification",
+    "NotificationPreference",
+    "ResponsibleGaming",
     "ANY",
     "Absence",
     "AuthIdentity",
