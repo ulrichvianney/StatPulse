@@ -340,6 +340,303 @@
           }
         }
       }
+    },
+    "/v1/auth/register": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Register",
+        "description": "Crée un compte e-mail + mot de passe (18 ans et plus, déclaratif ; date non conservée).",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Login",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/apple": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Login Apple",
+        "description": "Sign in with Apple : jeton d'identité vérifié (signature, émetteur, audience).",
+        "operationId": "loginWithApple",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/google": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Login Google",
+        "description": "Google Sign-In : jeton d'identité vérifié (signature, émetteur, audience).",
+        "operationId": "loginWithGoogle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Refresh",
+        "description": "Échange le jeton de rafraîchissement contre une nouvelle paire (l'ancien est révoqué).",
+        "operationId": "refreshTokens",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Logout",
+        "description": "Révoque la session (le jeton de rafraîchissement et toute sa famille).",
+        "operationId": "logout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Me",
+        "description": "Profil et droits du compte (lus côté serveur, jamais fournis par l'app).",
+        "operationId": "getMe",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Delete Me",
+        "description": "Supprime le compte et ses données personnelles (e-mail, connexions, jetons, droits).\n\nLe journal des webhooks garde les identifiants d'événements (idempotence), vidés de leur\ncontenu. L'abonnement lui-même se résilie dans l'App Store ou Google Play.",
+        "operationId": "deleteMe",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Non authentifié"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -583,6 +880,37 @@
           "brier"
         ],
         "title": "CompetitionRecord"
+      },
+      "EntitlementOut": {
+        "properties": {
+          "entitlement": {
+            "type": "string",
+            "title": "Entitlement"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entitlement",
+          "expires_at",
+          "active"
+        ],
+        "title": "EntitlementOut"
       },
       "Envelope_Backtest_": {
         "properties": {
@@ -1040,6 +1368,93 @@
         ],
         "title": "LedgerDay"
       },
+      "LoginRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest"
+      },
+      "Me": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "locale": {
+            "type": "string",
+            "title": "Locale"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "providers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "apple",
+                "google"
+              ]
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "vip": {
+            "type": "boolean",
+            "title": "Vip"
+          },
+          "entitlements": {
+            "items": {
+              "$ref": "#/components/schemas/EntitlementOut"
+            },
+            "type": "array",
+            "title": "Entitlements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "country",
+          "locale",
+          "created_at",
+          "providers",
+          "vip",
+          "entitlements"
+        ],
+        "title": "Me"
+      },
       "Meta": {
         "properties": {
           "mode": {
@@ -1196,74 +1611,149 @@
             ],
             "title": "Access"
           },
-          "confidence": {
-            "type": "string",
-            "enum": [
-              "low",
-              "medium",
-              "high"
-            ],
-            "title": "Confidence"
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "default": false
           },
           "confidence_rule": {
             "type": "string",
             "title": "Confidence Rule"
           },
           "probabilities": {
-            "$ref": "#/components/schemas/Probabilities"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Probabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
           },
           "double_chance": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "propertyNames": {
-              "enum": [
-                "home_or_draw",
-                "draw_or_away",
-                "home_or_away"
-              ]
-            },
-            "type": "object",
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "home_or_draw",
+                    "draw_or_away",
+                    "home_or_away"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Double Chance"
           },
           "over_25": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Over 25"
           },
           "under_25": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Under 25"
           },
           "btts": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Btts"
           },
           "most_likely_score": {
-            "$ref": "#/components/schemas/MostLikelyScore"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MostLikelyScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expected_goals": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "propertyNames": {
-              "enum": [
-                "home",
-                "away"
-              ]
-            },
-            "type": "object",
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "home",
+                    "away"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expected Goals"
           },
           "data_quality": {
-            "additionalProperties": true,
-            "type": "object",
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Data Quality"
           },
           "factors": {
-            "items": {
-              "$ref": "#/components/schemas/Factor"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Factor"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Factors"
           }
         },
@@ -1278,32 +1768,36 @@
           "ledger_hash",
           "replay",
           "access",
-          "confidence",
-          "confidence_rule",
-          "probabilities",
-          "double_chance",
-          "over_25",
-          "under_25",
-          "btts",
-          "most_likely_score",
-          "expected_goals",
-          "data_quality",
-          "factors"
+          "confidence_rule"
         ],
         "title": "Prediction",
-        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée)."
+        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée).\n\nLes champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour\nun lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »)."
       },
       "PredictionSummary": {
         "properties": {
           "probabilities": {
-            "$ref": "#/components/schemas/Probabilities"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Probabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "confidence": {
-            "type": "string",
-            "enum": [
-              "low",
-              "medium",
-              "high"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Confidence"
           },
@@ -1328,17 +1822,22 @@
             ],
             "title": "Access",
             "description": "`discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés."
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "description": "Contenu réservé aux abonnés VIP pour ce lecteur.",
+            "default": false
           }
         },
         "type": "object",
         "required": [
-          "probabilities",
-          "confidence",
           "status",
           "published_at",
           "access"
         ],
-        "title": "PredictionSummary"
+        "title": "PredictionSummary",
+        "description": "Résumé du pronostic. Sans droit VIP et hors « découverte » : `locked`, sans 1N2."
       },
       "Probabilities": {
         "properties": {
@@ -1362,6 +1861,65 @@
           "away"
         ],
         "title": "Probabilities"
+      },
+      "RefreshRequest": {
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Refresh Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RefreshRequest"
+      },
+      "RegisterRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Password"
+          },
+          "birth_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Birth Date",
+            "description": "Déclarative, non conservée : sert au contrôle 18+."
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "title": "Country",
+            "description": "Pays ISO 3166-1 alpha-2"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Locale",
+            "default": "fr"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password",
+          "birth_date",
+          "country"
+        ],
+        "title": "RegisterRequest"
       },
       "Score": {
         "properties": {
@@ -1406,6 +1964,54 @@
         ],
         "title": "SideDetail"
       },
+      "SocialLoginRequest": {
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Id Token"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$",
+                "description": "Pays ISO 3166-1 alpha-2"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Locale",
+            "default": "fr"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id_token"
+        ],
+        "title": "SocialLoginRequest"
+      },
       "Team": {
         "properties": {
           "id": {
@@ -1423,6 +2029,36 @@
           "name"
         ],
         "title": "Team"
+      },
+      "Tokens": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Durée de validité du jeton d'accès, en secondes."
+          },
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in",
+          "refresh_token"
+        ],
+        "title": "Tokens"
       },
       "TrackRecord": {
         "properties": {

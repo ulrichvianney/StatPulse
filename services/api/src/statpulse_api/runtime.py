@@ -120,10 +120,18 @@ class Runtime:
     store: Store
     settings: Settings
     sessions: async_sessionmaker[AsyncSession] | None = None
+    verifier: Any = None  # vérificateur des jetons Apple/Google (tests : un faux)
 
     def __post_init__(self) -> None:
         if self.engine is not None and self.sessions is None:
             self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    def id_verifier(self) -> Any:
+        if self.verifier is None:
+            from statpulse_api.auth import JwksVerifier
+
+            self.verifier = JwksVerifier(self.settings)
+        return self.verifier
 
 
 def runtime(request: Request) -> Runtime:
@@ -181,9 +189,12 @@ async def rate_limit(request: Request, response: Response) -> None:
     if limit <= 0:
         return
     window = int(time.time() // 60)
-    key = f"rl:{client_key(request, rt.settings)}:{window}"
+    identities = [client_key(request, rt.settings)]
+    user = _token_subject(request, rt.settings)
+    if user is not None:  # par IP et par compte : changer d'IP ne contourne pas la limite
+        identities.append("user:" + user)
     try:
-        count = await rt.store.incr(key, 60)
+        count = max([await rt.store.incr(f"rl:{i}:{window}", 60) for i in identities])
     except Exception:
         log.warning("compteur de débit indisponible : requête acceptée")
         return
@@ -200,6 +211,69 @@ async def rate_limit(request: Request, response: Response) -> None:
         )
     response.headers["X-RateLimit-Limit"] = str(limit)
     response.headers["X-RateLimit-Remaining"] = str(limit - count)
+
+
+def _token_subject(request: Request, settings: Settings) -> str | None:
+    """Compte du jeton d'accès s'il est valide (sinon None : le 401 vient plus tard)."""
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token or settings.jwt_secret is None:
+        return None
+    try:
+        import jwt
+
+        claims = jwt.decode(
+            token.strip(),
+            settings.jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+            issuer="statpulse",
+        )
+    except Exception:
+        return None
+    sub = claims.get("sub")
+    return str(sub) if sub and claims.get("typ") == "access" else None
+
+
+async def _limit(rt: Runtime, key: str, limit: int) -> None:
+    if limit <= 0:
+        return
+    window = int(time.time() // 60)
+    try:
+        count = await rt.store.incr(f"{key}:{window}", 60)
+    except Exception:
+        return
+    if count > limit:
+        raise HTTPException(
+            429,
+            "trop de tentatives : réessayer dans une minute",
+            headers={"Retry-After": str(60 - int(time.time() % 60))},
+        )
+
+
+async def auth_rate_limit(request: Request) -> None:
+    """Limite stricte des routes d'inscription et de connexion, par IP."""
+    rt = runtime(request)
+    key = f"rl-auth:{client_key(request, rt.settings)}"
+    await _limit(rt, key, rt.settings.auth_rate_limit_per_minute)
+
+
+async def login_rate_limit(request: Request) -> None:
+    """Par e-mail visé, quelle que soit l'IP : une attaque répartie sur un compte est freinée."""
+    rt = runtime(request)
+    try:
+        email = str((await request.json()).get("email", "")).strip().lower()
+    except Exception:
+        return
+    if email:
+        digest = hashlib.sha256(email.encode()).hexdigest()[:32]
+        await _limit(rt, f"rl-login:{digest}", rt.settings.auth_rate_limit_per_minute)
+
+
+async def refresh_rate_limit(request: Request) -> None:
+    """Rafraîchissement : limite à part et plus large (NAT mobile : beaucoup d'apps par IP)."""
+    rt = runtime(request)
+    key = f"rl-refresh:{client_key(request, rt.settings)}"
+    await _limit(rt, key, rt.settings.api_rate_limit_per_minute)
 
 
 def cache_key(mode: Mode, epoch: str, path: str, params: dict[str, Any]) -> str:
@@ -230,7 +304,12 @@ def json_response(
     """Réponse JSON avec ETag faible (calculé sur `etag_of`) et Cache-Control ; 304 si connu."""
     etag = 'W/"' + hashlib.sha256(etag_of).hexdigest()[:32] + '"'
     # private : la réponse porte les compteurs de débit du client (et, étape 2, ses droits)
-    out = {"ETag": etag, "Cache-Control": f"private, max-age={max_age}", **headers}
+    out = {
+        "ETag": etag,
+        "Cache-Control": f"private, max-age={max_age}",
+        "Vary": "Authorization",
+        **headers,
+    }
     if _matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=out)
     return Response(body, media_type="application/json", headers=out)

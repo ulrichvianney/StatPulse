@@ -6,7 +6,7 @@ Toutes les dates sont en UTC (règle 8) ; l'app les affiche dans le fuseau de l'
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -53,12 +53,17 @@ class Probabilities(BaseModel):
 
 
 class PredictionSummary(BaseModel):
-    probabilities: Probabilities
-    confidence: Confidence
+    """Résumé du pronostic. Sans droit VIP et hors « découverte » : `locked`, sans 1N2."""
+
+    probabilities: Probabilities | None = None
+    confidence: Confidence | None = None
     status: Literal["provisional", "final"]
     published_at: datetime
     access: Access = Field(
         description="`discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés."
+    )
+    locked: bool = Field(
+        default=False, description="Contenu réservé aux abonnés VIP pour ce lecteur."
     )
 
 
@@ -124,7 +129,11 @@ class MostLikelyScore(BaseModel):
 
 
 class Prediction(BaseModel):
-    """Dernier pronostic publié dans le journal (jamais un calcul à la volée)."""
+    """Dernier pronostic publié dans le journal (jamais un calcul à la volée).
+
+    Les champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour
+    un lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »).
+    """
 
     fixture_id: int
     status: Literal["provisional", "final"]
@@ -135,17 +144,79 @@ class Prediction(BaseModel):
     ledger_hash: str
     replay: bool = Field(description="Rejeu d'un match passé : hors track record.")
     access: Access
-    confidence: Confidence
+    locked: bool = False
     confidence_rule: str
-    probabilities: Probabilities
-    double_chance: dict[Literal["home_or_draw", "draw_or_away", "home_or_away"], float]
-    over_25: float
-    under_25: float
-    btts: float
-    most_likely_score: MostLikelyScore
-    expected_goals: dict[Literal["home", "away"], float]
-    data_quality: dict[str, Any]
-    factors: list[Factor]
+    probabilities: Probabilities | None = None
+    confidence: Confidence | None = None
+    double_chance: dict[Literal["home_or_draw", "draw_or_away", "home_or_away"], float] | None = (
+        None
+    )
+    over_25: float | None = None
+    under_25: float | None = None
+    btts: float | None = None
+    most_likely_score: MostLikelyScore | None = None
+    expected_goals: dict[Literal["home", "away"], float] | None = None
+    data_quality: dict[str, Any] | None = None
+    factors: list[Factor] | None = None
+
+
+# --------------------------------------------------------------------------- comptes
+
+Country = Annotated[str, Field(pattern=r"^[A-Z]{2}$", description="Pays ISO 3166-1 alpha-2")]
+Locale = Literal["fr", "en"]
+
+
+class RegisterRequest(BaseModel):
+    email: Annotated[str, Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+    password: Annotated[str, Field(min_length=10, max_length=128)]
+    birth_date: date = Field(description="Déclarative, non conservée : sert au contrôle 18+.")
+    country: Country
+    locale: Locale = "fr"
+
+
+class LoginRequest(BaseModel):
+    email: Annotated[str, Field(max_length=254)]
+    password: Annotated[str, Field(max_length=128)]
+
+
+class SocialLoginRequest(BaseModel):
+    id_token: Annotated[str, Field(max_length=8192)]
+    # obligatoires à la première connexion (création du compte)
+    birth_date: date | None = None
+    country: Country | None = None
+    locale: Locale = "fr"
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: Annotated[str, Field(max_length=200)]
+
+
+class Tokens(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(description="Durée de validité du jeton d'accès, en secondes.")
+    refresh_token: str
+
+
+class EntitlementOut(BaseModel):
+    entitlement: str
+    expires_at: datetime | None
+    active: bool
+
+
+class Me(BaseModel):
+    id: str
+    email: str | None
+    country: str
+    locale: str
+    created_at: datetime
+    providers: list[Literal["password", "apple", "google"]]
+    vip: bool
+    entitlements: list[EntitlementOut]
+
+
+class WebhookAck(BaseModel):
+    status: Literal["applied", "ignored", "stale", "duplicate"]
 
 
 class CalibrationBucket(BaseModel):

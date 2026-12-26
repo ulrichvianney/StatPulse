@@ -164,6 +164,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register
+         * @description Crée un compte e-mail + mot de passe (18 ans et plus, déclaratif ; date non conservée).
+         */
+        post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/apple": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Login Apple
+         * @description Sign in with Apple : jeton d'identité vérifié (signature, émetteur, audience).
+         */
+        post: operations["loginWithApple"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Login Google
+         * @description Google Sign-In : jeton d'identité vérifié (signature, émetteur, audience).
+         */
+        post: operations["loginWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh
+         * @description Échange le jeton de rafraîchissement contre une nouvelle paire (l'ancien est révoqué).
+         */
+        post: operations["refreshTokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout
+         * @description Révoque la session (le jeton de rafraîchissement et toute sa famille).
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me
+         * @description Profil et droits du compte (lus côté serveur, jamais fournis par l'app).
+         */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Me
+         * @description Supprime le compte et ses données personnelles (e-mail, connexions, jetons, droits).
+         *
+         *     Le journal des webhooks garde les identifiants d'événements (idempotence), vidés de leur
+         *     contenu. L'abonnement lui-même se résilie dans l'App Store ou Google Play.
+         */
+        delete: operations["deleteMe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -254,6 +398,15 @@ export interface components {
             log_loss: number | null;
             /** Brier */
             brier: number | null;
+        };
+        /** EntitlementOut */
+        EntitlementOut: {
+            /** Entitlement */
+            entitlement: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Active */
+            active: boolean;
         };
         /** Envelope[Backtest] */
         Envelope_Backtest_: {
@@ -423,6 +576,35 @@ export interface components {
             /** Entries */
             entries: number;
         };
+        /** LoginRequest */
+        LoginRequest: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /** Me */
+        Me: {
+            /** Id */
+            id: string;
+            /** Email */
+            email: string | null;
+            /** Country */
+            country: string;
+            /** Locale */
+            locale: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Providers */
+            providers: ("password" | "apple" | "google")[];
+            /** Vip */
+            vip: boolean;
+            /** Entitlements */
+            entitlements: components["schemas"]["EntitlementOut"][];
+        };
         /** Meta */
         Meta: {
             /**
@@ -468,6 +650,9 @@ export interface components {
         /**
          * Prediction
          * @description Dernier pronostic publié dans le journal (jamais un calcul à la volée).
+         *
+         *     Les champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour
+         *     un lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »).
          */
         Prediction: {
             /** Fixture Id */
@@ -504,43 +689,45 @@ export interface components {
              */
             access: "discovery" | "vip";
             /**
-             * Confidence
-             * @enum {string}
+             * Locked
+             * @default false
              */
-            confidence: "low" | "medium" | "high";
+            locked: boolean;
             /** Confidence Rule */
             confidence_rule: string;
-            probabilities: components["schemas"]["Probabilities"];
+            probabilities?: components["schemas"]["Probabilities"] | null;
+            /** Confidence */
+            confidence?: ("low" | "medium" | "high") | null;
             /** Double Chance */
-            double_chance: {
+            double_chance?: {
                 [key: string]: number;
-            };
+            } | null;
             /** Over 25 */
-            over_25: number;
+            over_25?: number | null;
             /** Under 25 */
-            under_25: number;
+            under_25?: number | null;
             /** Btts */
-            btts: number;
-            most_likely_score: components["schemas"]["MostLikelyScore"];
+            btts?: number | null;
+            most_likely_score?: components["schemas"]["MostLikelyScore"] | null;
             /** Expected Goals */
-            expected_goals: {
+            expected_goals?: {
                 [key: string]: number;
-            };
+            } | null;
             /** Data Quality */
-            data_quality: {
+            data_quality?: {
                 [key: string]: unknown;
-            };
+            } | null;
             /** Factors */
-            factors: components["schemas"]["Factor"][];
+            factors?: components["schemas"]["Factor"][] | null;
         };
-        /** PredictionSummary */
+        /**
+         * PredictionSummary
+         * @description Résumé du pronostic. Sans droit VIP et hors « découverte » : `locked`, sans 1N2.
+         */
         PredictionSummary: {
-            probabilities: components["schemas"]["Probabilities"];
-            /**
-             * Confidence
-             * @enum {string}
-             */
-            confidence: "low" | "medium" | "high";
+            probabilities?: components["schemas"]["Probabilities"] | null;
+            /** Confidence */
+            confidence?: ("low" | "medium" | "high") | null;
             /**
              * Status
              * @enum {string}
@@ -557,6 +744,12 @@ export interface components {
              * @enum {string}
              */
             access: "discovery" | "vip";
+            /**
+             * Locked
+             * @description Contenu réservé aux abonnés VIP pour ce lecteur.
+             * @default false
+             */
+            locked: boolean;
         };
         /** Probabilities */
         Probabilities: {
@@ -566,6 +759,35 @@ export interface components {
             draw: number;
             /** Away */
             away: number;
+        };
+        /** RefreshRequest */
+        RefreshRequest: {
+            /** Refresh Token */
+            refresh_token: string;
+        };
+        /** RegisterRequest */
+        RegisterRequest: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+            /**
+             * Birth Date
+             * Format: date
+             * @description Déclarative, non conservée : sert au contrôle 18+.
+             */
+            birth_date: string;
+            /**
+             * Country
+             * @description Pays ISO 3166-1 alpha-2
+             */
+            country: string;
+            /**
+             * Locale
+             * @default fr
+             * @enum {string}
+             */
+            locale: "fr" | "en";
         };
         /**
          * Score
@@ -584,12 +806,45 @@ export interface components {
             /** Absences */
             absences: components["schemas"]["AbsenceItem"][];
         };
+        /** SocialLoginRequest */
+        SocialLoginRequest: {
+            /** Id Token */
+            id_token: string;
+            /** Birth Date */
+            birth_date?: string | null;
+            /** Country */
+            country?: string | null;
+            /**
+             * Locale
+             * @default fr
+             * @enum {string}
+             */
+            locale: "fr" | "en";
+        };
         /** Team */
         Team: {
             /** Id */
             id: number;
             /** Name */
             name: string;
+        };
+        /** Tokens */
+        Tokens: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            /**
+             * Expires In
+             * @description Durée de validité du jeton d'accès, en secondes.
+             */
+            expires_in: number;
+            /** Refresh Token */
+            refresh_token: string;
         };
         /** TrackRecord */
         TrackRecord: {
@@ -872,6 +1127,282 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tokens"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tokens"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    loginWithApple: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SocialLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tokens"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    loginWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SocialLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tokens"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refreshTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tokens"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
