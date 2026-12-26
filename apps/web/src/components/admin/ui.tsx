@@ -103,7 +103,7 @@ export function Table({ head, children, empty }: { head: readonly string[]; chil
 }
 
 export function Td({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
-  return <td className={`border-b border-border py-2 pr-3 align-top ${mono ? "font-mono text-xs break-all" : ""}`}>{children}</td>;
+  return <td className={`border-b border-border py-2 pr-3 align-top ${mono ? "font-mono text-xs break-words" : ""}`}>{children}</td>;
 }
 
 export function Button({

@@ -336,12 +336,14 @@ def _entry_summary(e: LedgerEntry) -> dict[str, Any]:
     "/ledger/{seq}/cancel", response_model=s.LedgerAction, operation_id="adminLedgerCancel"
 )
 async def admin_ledger_cancel(
-    seq: int, body: s.ReasonRequest, ctx: Operator, db: Session
+    request: Request, seq: int, body: s.ReasonRequest, ctx: Operator, db: Session
 ) -> s.LedgerAction:
-    """Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`)."""
+    """Ajoute une ligne d'annulation motivée (`statpulse ledger cancel`), datée de l'heure de
+    l'application (simulée en mode démo, comme la chaîne qu'elle prolonge)."""
+    now = (await app_time(db, runtime(request).mode)).now
     target = await db.get(LedgerEntry, seq)
     try:
-        entry = await ledger.append_cancel(db, seq, body.reason)
+        entry = await ledger.append_cancel(db, seq, body.reason, now=now)
     except ledger.LedgerError as exc:
         await db.rollback()
         raise HTTPException(409, str(exc)) from exc
@@ -363,7 +365,7 @@ async def admin_ledger_cancel(
     "/ledger/{seq}/supersede", response_model=s.LedgerAction, operation_id="adminLedgerSupersede"
 )
 async def admin_ledger_supersede(
-    seq: int, body: s.ReasonRequest, ctx: Operator, db: Session
+    request: Request, seq: int, body: s.ReasonRequest, ctx: Operator, db: Session
 ) -> s.LedgerAction:
     """Recalcule le pronostic du match maintenant et remplace la ligne (motif obligatoire).
     Mêmes garde-fous que `statpulse predict --publish --supersede` (match pas commencé…)."""
@@ -375,8 +377,11 @@ async def admin_ledger_supersede(
         raise HTTPException(404, "pronostic introuvable")
     before = _entry_summary(target)
     try:
-        computed = await service.compute(db, prediction.fixture_id, clock.now())
-        published = await service.publish(db, computed, supersede_seq=seq, reason=body.reason)
+        now = (await app_time(db, runtime(request).mode)).now
+        computed = await service.compute(db, prediction.fixture_id, now)
+        published = await service.publish(
+            db, computed, supersede_seq=seq, reason=body.reason, now=now
+        )
     except (FeatureError, EngineError, service.PublishConflict, ledger.LedgerError) as exc:
         await db.rollback()
         raise HTTPException(409, str(exc)) from exc
