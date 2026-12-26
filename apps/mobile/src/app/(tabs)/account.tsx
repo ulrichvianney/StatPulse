@@ -15,7 +15,6 @@ import { api, ApiError } from "@/lib/api";
 import { localIsoDay, shortDateTime } from "@/lib/format";
 import { fill } from "@/lib/messages";
 import { enablePush, type PushResult, unregisterDevice } from "@/lib/notifications";
-import { resetPurchasesUser } from "@/lib/purchases";
 import { useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
 import { deleteAccount, signIn, signOut, useSessionStore } from "@/lib/session";
 import { useLocale, useLocaleStore, useMessages } from "@/stores/locale";
@@ -302,7 +301,6 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
     setError(null);
     // les appareils du compte sont supprimés par le serveur avec lui
     const ok = await deleteAccount().catch(() => false);
-    if (ok) await resetPurchasesUser();
     setBusy(false);
     if (ok) onDeleted();
     else setError(t.account.deletion.error);
@@ -338,7 +336,6 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
           onPress={async () => {
             await unregisterDevice();
             await signOut();
-            await resetPurchasesUser();
           }}
         />
       </View>

@@ -26,7 +26,10 @@ const live = {
   favourite_win_rate: 1,
   log_loss: 0.5905,
   brier: 0.3,
-  calibration: [],
+  calibration: [
+    { range: [0.6, 0.7], count: 4, mean_predicted: 0.65, observed_rate: 1 },
+    { range: [0.2, 0.3], count: 40, mean_predicted: 0.25, observed_rate: 0.27 },
+  ],
   by_competition: [],
   replays_excluded: 0,
 };
@@ -65,6 +68,10 @@ describe("track record", () => {
     expect(screen.queryByTestId("track-backtest")).toBeNull();
     expect(screen.getByText(/Chaîne de démonstration/)).toBeTruthy();
     expect(screen.getByText(/14\/01\/2025 · 3 lignes · 4c9e…07b/)).toBeTruthy();
+    // volume de chaque tranche affiché, tranche trop maigre signalée
+    expect(screen.getByText("4 issues")).toBeTruthy();
+    expect(screen.getAllByTestId("calibration-low")).toHaveLength(1);
+    expect(screen.getByText(/moins de 30 issues/)).toBeTruthy();
   });
 
   it("vue backtest : marquée comme telle, marché plus précis affiché", async () => {
@@ -82,5 +89,8 @@ describe("écran VIP", () => {
     expect(screen.getByTestId("vip-unavailable")).toBeTruthy();
     expect(screen.queryByText(/Continuer ·/)).toBeNull();
     expect(screen.getByText(/Réservé aux 18 ans et plus/)).toBeTruthy();
+    // aucune promesse sur une fonction qui n'existe pas
+    expect(screen.queryByText(/remplaçant/)).toBeNull();
+    expect(screen.getByText("Conditions d'utilisation")).toBeTruthy();
   });
 });

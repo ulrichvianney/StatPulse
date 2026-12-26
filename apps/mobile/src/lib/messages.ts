@@ -86,7 +86,7 @@ const fr = {
     whyFootnote: "Impact en points sur la probabilité de victoire de {home}.",
     noFactors: "Aucun facteur marquant pour ce match.",
     absencesFootnote:
-      "Impact en points sur la probabilité de victoire de {home}. Il compare chaque absent à son remplaçant probable, d'après le temps de jeu et les performances de la saison précédente.",
+      "Impact en points sur la probabilité de victoire de {home}. Chaque absent est pondéré par son importance la saison précédente (temps de jeu, buts et passes décisives, poste).",
     noAbsence: "Aucun absent connu",
     absentCount: "{n} absent(s)",
     absenceType: { missing: "Absent", questionable: "Incertain" },
@@ -144,9 +144,11 @@ const fr = {
     calibrationGap: "Écart moyen : {gap} point.",
     calibrationLegend: "Barre verte : fréquence observée · trait blanc : probabilité annoncée",
     calibrationRow: "Tranche {bin} : annoncé {predicted}, observé {observed}",
+    calibrationCount: "{n} issues",
+    calibrationLowVolume: "Tranches pâles : moins de {min} issues, trop peu pour conclure.",
     byCompetition: "Par compétition",
     market: {
-      title: "Face aux bookmakers",
+      title: "Face au marché",
       body: "Les prix du marché à la clôture restent plus précis que notre modèle (sur les mêmes matchs, le favori du marché l’emporte dans {market} des cas, le nôtre dans {model}). Nous le publions parce qu'un track record honnête va dans les deux sens.",
     },
     sealed: {
@@ -165,8 +167,7 @@ const fr = {
     scope: "5 championnats, Ligue des champions et Ligue Europa.",
     perks: {
       all: { title: "Probabilités sur tous les matchs", detail: "1N2, plus/moins de 2,5 buts, les deux équipes marquent, score probable." },
-      absences: { title: "Impact chiffré des absences", detail: "Chaque absent comparé à son remplaçant probable." },
-      alerts: { title: "Alertes sur les matchs suivis", detail: "Une notification quand l'analyse change, 45 min avant le match." },
+      absences: { title: "Impact chiffré des absences", detail: "Chaque absent pondéré par son importance la saison précédente." },
       why: { title: "Le pourquoi de chaque pronostic", detail: "Les facteurs qui font pencher la balance, avec leur poids." },
     },
     plans: {
@@ -186,7 +187,11 @@ const fr = {
     pending: "Achat enregistré. Vérification de l'abonnement par notre serveur…",
     restored: "Achats restaurés.",
     nothingToRestore: "Aucun abonnement actif à restaurer.",
-    error: "L'achat n'a pas abouti. Aucun montant n'a été débité.",
+    error: "L'achat n'a pas pu être confirmé. Si un montant a été débité, utilisez « Restaurer mes achats ».",
+    loadError: "Impossible de charger les formules pour le moment. Réessayez plus tard.",
+    restorePending: "Abonnement retrouvé. Vérification par notre serveur en cours…",
+    terms: "Conditions d'utilisation",
+    privacy: "Confidentialité",
     legal:
       "Abonnement renouvelé automatiquement à la fin de chaque période, sauf résiliation au moins 24 h avant dans les réglages du store. Analyses statistiques à titre informatif, sans garantie de résultat. Réservé aux 18 ans et plus. Le jeu comporte des risques : endettement, dépendance. Appelez le 09 74 75 13 13 (appel non surtaxé).",
   },
@@ -384,7 +389,7 @@ const en: DeepShape<Messages> = {
     whyFootnote: "Impact in points on the probability of a {home} win.",
     noFactors: "No notable factor for this match.",
     absencesFootnote:
-      "Impact in points on the probability of a {home} win. It compares each absent player with their likely replacement, based on playing time and last season's performances.",
+      "Impact in points on the probability of a {home} win. Each absent player is weighted by their importance last season (playing time, goals and assists, position).",
     noAbsence: "No known absence",
     absentCount: "{n} absent",
     absenceType: { missing: "Out", questionable: "Doubtful" },
@@ -442,9 +447,11 @@ const en: DeepShape<Messages> = {
     calibrationGap: "Average gap: {gap} point.",
     calibrationLegend: "Green bar: observed frequency · white mark: stated probability",
     calibrationRow: "Bucket {bin}: stated {predicted}, observed {observed}",
+    calibrationCount: "{n} outcomes",
+    calibrationLowVolume: "Faded buckets: fewer than {min} outcomes, too few to conclude.",
     byCompetition: "By competition",
     market: {
-      title: "Against the bookmakers",
+      title: "Against the market",
       body: "Closing market prices remain more accurate than our model (on the same matches, the market favourite won {market} of the time, ours {model}). We publish it because an honest track record cuts both ways.",
     },
     sealed: {
@@ -463,8 +470,7 @@ const en: DeepShape<Messages> = {
     scope: "5 leagues, Champions League and Europa League.",
     perks: {
       all: { title: "Probabilities on every match", detail: "1X2, over/under 2.5 goals, both teams to score, most likely score." },
-      absences: { title: "Quantified impact of absences", detail: "Each absent player compared with their likely replacement." },
-      alerts: { title: "Alerts on followed matches", detail: "A notification when the analysis changes, 45 min before the match." },
+      absences: { title: "Quantified impact of absences", detail: "Each absent player weighted by their importance last season." },
       why: { title: "The why behind each prediction", detail: "The factors that tip the balance, with their weight." },
     },
     plans: {
@@ -484,7 +490,11 @@ const en: DeepShape<Messages> = {
     pending: "Purchase recorded. Our server is checking the subscription…",
     restored: "Purchases restored.",
     nothingToRestore: "No active subscription to restore.",
-    error: "The purchase failed. You have not been charged.",
+    error: "The purchase could not be confirmed. If you were charged, use “Restore purchases”.",
+    loadError: "The plans cannot be loaded right now. Please try again later.",
+    restorePending: "Subscription found. Our server is checking it…",
+    terms: "Terms of use",
+    privacy: "Privacy",
     legal:
       "The subscription renews automatically at the end of each period unless cancelled at least 24 h before in the store settings. Statistical analysis for information only, with no guaranteed outcome. Adults (18+) only. Gambling involves risks: debt, addiction. In France, call 09 74 75 13 13 (standard rate).",
   },

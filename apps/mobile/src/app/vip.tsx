@@ -13,7 +13,7 @@ import { ensureConfigured, loadPlans, type Plan, type PlanType, purchase, restor
 import { useSessionStore } from "@/lib/session";
 import { useMessages } from "@/stores/locale";
 
-const PERKS = ["all", "absences", "alerts", "why"] as const;
+const PERKS = ["all", "absences", "why"] as const;
 
 type Load = { state: "loading" } | { state: "ready"; plans: Plan[] } | { state: "error" };
 
@@ -21,6 +21,7 @@ export default function VipScreen() {
   const t = useMessages();
   const status = useSessionStore((s) => s.status);
   const me = useSessionStore((s) => s.me);
+  const userId = me?.id ?? null;
   const configured = Boolean(revenueCatKey());
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<PlanType>("MONTHLY");
@@ -28,9 +29,9 @@ export default function VipScreen() {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!configured || !me) return;
+    if (!configured || !userId) return;
     let alive = true;
-    ensureConfigured(me.id)
+    ensureConfigured(userId)
       .then(() => loadPlans())
       .then((plans) => {
         if (!alive) return;
@@ -41,7 +42,7 @@ export default function VipScreen() {
     return () => {
       alive = false;
     };
-  }, [configured, me]);
+  }, [configured, userId]);
 
   const plans = load.state === "ready" ? load.plans : [];
   const plan = plans.find((p) => p.type === selected);
@@ -52,8 +53,8 @@ export default function VipScreen() {
     setMessage(null);
     const outcome = await purchase(plan);
     setBusy(false);
-    if (outcome === "vip") setMessage(t.vip.active);
-    else if (outcome === "pending") setMessage(t.vip.pending);
+    // « vip » : le bloc « abonnement actif » s'affiche déjà
+    if (outcome === "pending") setMessage(t.vip.pending);
     else if (outcome === "error") setMessage(t.vip.error);
   };
 
@@ -62,7 +63,15 @@ export default function VipScreen() {
     setMessage(null);
     const outcome = await restore();
     setBusy(false);
-    setMessage(outcome === "vip" ? t.vip.restored : outcome === "none" ? t.vip.nothingToRestore : t.vip.error);
+    setMessage(
+      outcome === "vip"
+        ? t.vip.restored
+        : outcome === "pending"
+          ? t.vip.restorePending
+          : outcome === "none"
+            ? t.vip.nothingToRestore
+            : t.vip.error,
+    );
   };
 
   return (
@@ -117,10 +126,13 @@ export default function VipScreen() {
             </Pressable>
           </Link>
         </View>
+      ) : !userId ? (
+        // session reprise hors ligne : compte pas encore relu
+        <Text className="font-body text-md text-warning">{t.vip.loadError}</Text>
       ) : load.state === "loading" ? (
         <SkeletonCard lines={3} />
       ) : load.state === "error" ? (
-        <Text className="font-body text-md text-warning">{t.vip.error}</Text>
+        <Text className="font-body text-md text-warning">{t.vip.loadError}</Text>
       ) : plans.length === 0 ? (
         <Text className="font-body text-md text-muted">{t.vip.noOffer}</Text>
       ) : (
@@ -167,7 +179,7 @@ export default function VipScreen() {
         </Text>
       ) : null}
       <View className="flex-row flex-wrap justify-center gap-x-6">
-        {configured && status === "signed" && !me?.vip ? (
+        {configured && status === "signed" && !me?.vip && load.state === "ready" ? (
           <Pressable onPress={restoreAll} disabled={busy} accessibilityRole="button" className="min-h-11 justify-center">
             <Text className="font-body-semibold text-md text-soft">{t.vip.restore}</Text>
           </Pressable>
@@ -179,6 +191,18 @@ export default function VipScreen() {
         </Link>
       </View>
       <Text className="font-body text-xs text-faint">{t.vip.legal}</Text>
+      <View className="flex-row flex-wrap justify-center gap-x-6">
+        <Link href={{ pathname: "/info/[page]", params: { page: "terms" } }} asChild>
+          <Pressable accessibilityRole="link" className="min-h-11 justify-center">
+            <Text className="font-body text-sm text-muted underline">{t.vip.terms}</Text>
+          </Pressable>
+        </Link>
+        <Link href={{ pathname: "/info/[page]", params: { page: "privacy" } }} asChild>
+          <Pressable accessibilityRole="link" className="min-h-11 justify-center">
+            <Text className="font-body text-sm text-muted underline">{t.vip.privacy}</Text>
+          </Pressable>
+        </Link>
+      </View>
     </Screen>
   );
 }

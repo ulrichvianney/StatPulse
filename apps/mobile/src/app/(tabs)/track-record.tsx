@@ -33,12 +33,13 @@ export default function TrackRecordScreen() {
     days.refetch();
   };
   return (
-    <Screen refreshing={live.isRefetching || backtest.isRefetching} onRefresh={refresh}>
+    <Screen refreshing={live.isRefetching || backtest.isRefetching || days.isRefetching} onRefresh={refresh}>
       <View>
         <Text accessibilityRole="header" className="font-display text-3xl text-foreground">
           {t.trackRecord.title}
         </Text>
-        <Text className="mt-2 font-body text-base text-soft">{t.trackRecord.intro}</Text>
+        {/* « enregistrés avant le coup d'envoi » : vrai pour la vue réelle seulement */}
+        {view === "live" ? <Text className="mt-2 font-body text-base text-soft">{t.trackRecord.intro}</Text> : null}
       </View>
       <Segmented
         options={[
@@ -90,9 +91,12 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 
 const LEFTS = Array.from({ length: 101 }, (_, i) => `left-[${i}%]`);
-const leftClass = (p: number) => LEFTS[Math.max(0, Math.min(100, Math.round(p * 100)))];
+const leftClass = (p: number) => LEFTS[Math.max(0, Math.min(99, Math.round(p * 100)))];
 
-type Bin = { range: number[]; mean_predicted: number; observed_rate: number };
+type Bin = { range: number[]; mean_predicted: number; observed_rate: number; count?: number };
+
+// sous ce nombre d'issues, une tranche de la calibration réelle est peu significative
+export const MIN_BIN_COUNT = 30;
 
 export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
   const t = useMessages();
@@ -105,18 +109,24 @@ export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
       </Text>
       {bins.map((b) => {
         const bin = `${Math.round(b.range[0] * 100)}-${percent(b.range[1], locale)}`;
+        const count = b.count !== undefined ? fill(t.trackRecord.calibrationCount, { n: b.count }) : null;
+        const low = b.count !== undefined && b.count < MIN_BIN_COUNT;
         return (
           <View
             key={bin}
-            className="flex-row items-center gap-3"
+            className={`flex-row items-center gap-3 ${low ? "opacity-40" : ""}`}
             accessible
-            accessibilityLabel={fill(t.trackRecord.calibrationRow, {
+            accessibilityLabel={`${fill(t.trackRecord.calibrationRow, {
               bin,
               predicted: percent(b.mean_predicted, locale),
               observed: percent(b.observed_rate, locale),
-            })}
+            })}${count ? ` · ${count}` : ""}`}
+            testID={low ? "calibration-low" : undefined}
           >
-            <Text className="w-16 font-body text-sm text-muted">{bin}</Text>
+            <View className="w-16">
+              <Text className="font-body text-sm text-muted">{bin}</Text>
+              {count ? <Text className="font-body text-xs text-faint">{count}</Text> : null}
+            </View>
             <View className="h-2.5 flex-1 justify-center rounded-bar bg-border">
               <View className={`absolute bottom-0 left-0 top-0 rounded-bar bg-primary ${widthClass(b.observed_rate)}`} />
               <View className={`absolute -bottom-1 -top-1 w-0.5 bg-foreground ${leftClass(b.mean_predicted)}`} />
@@ -126,6 +136,9 @@ export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
         );
       })}
       <Text className="font-body text-xs text-faint">{t.trackRecord.calibrationLegend}</Text>
+      {bins.some((b) => b.count !== undefined && b.count < MIN_BIN_COUNT) ? (
+        <Text className="font-body text-xs text-faint">{fill(t.trackRecord.calibrationLowVolume, { min: MIN_BIN_COUNT })}</Text>
+      ) : null}
     </Card>
   );
 }
