@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     api_rate_limit_per_minute: int = 120
     api_cache_ttl_seconds: int = 30
     api_trust_proxy: bool = False
+    # Worker planifié (docs/adr/0009) : Celery Beat désactivé par défaut ; réentraînement
+    # hebdomadaire préparé mais désactivé (règle 6).
+    statpulse_beat_enabled: bool = False
+    statpulse_retrain_enabled: bool = False
 
 
 @lru_cache

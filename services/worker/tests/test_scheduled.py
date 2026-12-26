@@ -1,0 +1,159 @@
+"""Worker planifié : configuration de Beat, verrou par tâche, idempotence, quota.
+
+Jeu synthétique du moteur (aucune donnée fournisseur réelle). Les tâches reçoivent `now` pour
+s'exécuter « à leur heure » sans dépendre de l'horloge du poste.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import pytest
+from engine_db_support import finish_fixtures, load_fixtures, load_reference
+from engine_support import Synthetic
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from statpulse_core.models import JobRun, LedgerDailyHash, LedgerEntry, PredictionSettlement
+from statpulse_core.settings import Settings
+from statpulse_ingest import sync
+from statpulse_providers import PlanLimitError, QuotaExceeded
+from statpulse_worker import scheduled
+from statpulse_worker.app import DEMO_SCHEDULE, PRODUCTION_SCHEDULE, beat_schedule
+
+DAY = datetime(2024, 11, 9, tzinfo=UTC)  # samedi : matchs synthétiques à 15, 17 et 19 h
+
+
+def _settings(**values: Any) -> Settings:
+    return Settings(_env_file=None, database_url=None, **values)  # type: ignore[call-arg]
+
+
+def test_beat_is_enabled_only_by_configuration() -> None:
+    assert beat_schedule(_settings()) == {}
+    assert beat_schedule(_settings(statpulse_beat_enabled=True)) == PRODUCTION_SCHEDULE
+    assert {e["task"] for e in PRODUCTION_SCHEDULE.values()} == {
+        "statpulse.night_sync",
+        "statpulse.day_before",
+        "statpulse.near_kickoff",
+        "statpulse.settle",
+        "statpulse.seal",
+        "statpulse.weekly_retrain",
+    }
+    demo = _settings(statpulse_beat_enabled=True, statpulse_mode="demo", statpulse_demo_speed=24)
+    assert beat_schedule(demo) == DEMO_SCHEDULE
+    manual = _settings(statpulse_beat_enabled=True, statpulse_mode="demo")
+    assert beat_schedule(manual) == {}
+
+
+def test_tasks_are_registered() -> None:
+    from statpulse_worker.app import app
+
+    for entry in PRODUCTION_SCHEDULE.values():
+        assert entry["task"] in app.tasks
+
+
+def test_season_and_deploy_rule() -> None:
+    assert scheduled.api_sports_season(date(2025, 1, 15)) == 2024
+    assert scheduled.api_sports_season(date(2025, 8, 1)) == 2025
+    ref = scheduled.BacktestMetrics(log_loss=0.9815, calibration_gap_points=0.5, matches=5256)
+    better = scheduled.BacktestMetrics(0.9800, 0.4, 5300)
+    assert scheduled.may_deploy(ref, better)
+    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.9790, 0.6, 5300))
+    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.9830, 0.4, 5300))
+    assert not scheduled.may_deploy(ref, scheduled.BacktestMetrics(0.9700, 0.3, 100))
+
+
+async def _count(engine: AsyncEngine, model: Any) -> int:
+    async with AsyncSession(engine) as session:
+        return int((await session.execute(select(func.count()).select_from(model))).scalar_one())
+
+
+async def test_scheduled_jobs_are_idempotent(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        ref = await load_reference(session, synth)
+        await load_fixtures(session, synth, ref, before=DAY)
+        await load_fixtures(
+            session, synth, ref, after=DAY, before=DAY + timedelta(days=1), unplayed=True
+        )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    evening = DAY - timedelta(hours=6)  # vendredi 18:00 UTC
+    first = await scheduled.day_before(sessions, now=evening)
+    lines = await _count(engine, LedgerEntry)
+    assert first["published"] > 0 and lines == first["published"]
+    second = await scheduled.day_before(sessions, now=evening + timedelta(minutes=1))
+    assert second.get("published", 0) == 0 and await _count(engine, LedgerEntry) == lines
+
+    near = DAY + timedelta(hours=14, minutes=20)  # 40 min avant les matchs de 15 h
+    await scheduled.near_kickoff(sessions, now=near)
+    after_recalc = await _count(engine, LedgerEntry)
+    again = await scheduled.near_kickoff(sessions, now=near + timedelta(minutes=5))
+    assert again.get("superseded", 0) == 0 and again.get("published_late", 0) == 0
+    assert await _count(engine, LedgerEntry) == after_recalc
+
+    async with AsyncSession(engine) as session, session.begin():
+        await finish_fixtures(session, synth, ref, DAY, DAY + timedelta(days=1))
+    night = DAY + timedelta(days=1, hours=3)
+    settled = await scheduled.settle(sessions, None, now=night)
+    assert settled["settled"] > 0
+    assert (await scheduled.settle(sessions, None, now=night))["settled"] == 0
+    assert await _count(engine, PredictionSettlement) == settled["settled"]
+
+    sealed_at = DAY + timedelta(days=1, minutes=5)
+    assert (await scheduled.seal(sessions, now=sealed_at))["sealed"] >= 1
+    assert (await scheduled.seal(sessions, now=sealed_at))["sealed"] == 0
+    days = await _count(engine, LedgerDailyHash)
+
+    async with AsyncSession(engine) as session:
+        runs = (await session.execute(select(JobRun.job_name, JobRun.status))).all()
+    assert {name for name, _ in runs} >= {"day_before", "near_kickoff", "settle", "seal"}
+    assert all(status == "success" for _, status in runs)
+    assert days >= 1
+
+
+async def test_lock_skips_a_concurrent_run(migrated: tuple[AsyncEngine, str]) -> None:
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with scheduled.task_lock(sessions, "seal") as got:
+        assert got
+        busy = await scheduled.seal(sessions, now=DAY)
+    assert busy == {"skipped": "déjà en cours"}
+    assert await _count(engine, JobRun) == 0  # rien n'a tourné
+    assert "sealed" in await scheduled.seal(sessions, now=DAY)  # verrou relâché
+
+
+async def test_quota_pauses_and_plan_limits_are_noted(
+    migrated: tuple[AsyncEngine, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    calls: list[str] = []
+
+    async def fixtures_ok(sessions: Any, provider: Any, day: date) -> dict[str, Any]:
+        calls.append(f"fixtures:{day}")
+        return {}
+
+    async def injuries_refused(sessions: Any, provider: Any, comp: int, season: int) -> None:
+        calls.append(f"injuries:{comp}")
+        raise PlanLimitError("Plan gratuit : saisons 2022 à 2024 seulement")
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", fixtures_ok)
+    monkeypatch.setattr(sync, "sync_injuries", injuries_refused)
+    done = await scheduled.night_sync(sessions, None, now=datetime(2026, 12, 26, 3, tzinfo=UTC))  # type: ignore[arg-type]
+    assert len(calls) == 3 + 7 and len(done["errors"]) == 7
+
+    async def quota(sessions: Any, provider: Any, day: date) -> None:
+        raise QuotaExceeded("réserve atteinte")
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", quota)
+    paused = await scheduled.night_sync(sessions, None, now=DAY)  # type: ignore[arg-type]
+    assert paused["status"] == "paused"
+    async with AsyncSession(engine) as session:
+        statuses = list(
+            (await session.execute(select(JobRun.status).order_by(JobRun.id))).scalars()
+        )
+    assert statuses == ["success", "paused"]

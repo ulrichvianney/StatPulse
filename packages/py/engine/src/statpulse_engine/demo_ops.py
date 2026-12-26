@@ -13,7 +13,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock, demo
 from statpulse_core.models import (
@@ -52,13 +52,20 @@ async def _require_demo(session: AsyncSession) -> str:
 
 @asynccontextmanager
 async def _run_lock(sessions: Sessions) -> AsyncIterator[None]:
-    async with sessions() as guard:
-        await guard.execute(text("SELECT pg_advisory_lock(:k)").bindparams(k=DEMO_RUN_LOCK))
-        await guard.commit()  # verrou de session : pas de transaction ouverte pendant le run
+    """Verrou de session PostgreSQL sur une connexion dédiée, gardée jusqu'à la fin du run.
+
+    La connexion est en autocommit : pas de transaction ouverte pendant le run, et elle ne
+    retourne pas au pool tant que le verrou est tenu (sinon une autre session pourrait le
+    réacquérir sur la même connexion, les verrous de session étant réentrants).
+    """
+    engine: AsyncEngine = sessions.kw["bind"]
+    async with engine.connect() as raw:
+        conn = await raw.execution_options(isolation_level="AUTOCOMMIT")
+        await conn.execute(text("SELECT pg_advisory_lock(:k)").bindparams(k=DEMO_RUN_LOCK))
         try:
             yield
         finally:
-            await guard.execute(text("SELECT pg_advisory_unlock(:k)").bindparams(k=DEMO_RUN_LOCK))
+            await conn.execute(text("SELECT pg_advisory_unlock(:k)").bindparams(k=DEMO_RUN_LOCK))
 
 
 async def last_entry_time(session: AsyncSession) -> datetime | None:
