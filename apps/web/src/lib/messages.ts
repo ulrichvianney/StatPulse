@@ -1,26 +1,461 @@
-// Interface bilingue (règle 9). La langue courante est dans stores/locale.ts.
-export const messages = {
-  fr: {
-    title: "StatPulse",
-    switchLanguage: "Switch to English",
-    tagline: "Analyse statistique de football",
-    apiStatus: "État de l'API",
-    version: "Version",
-    database: "Base de données",
-    unreachable: "API injoignable",
-    loading: "Vérification de l'API…",
-  },
-  en: {
-    title: "StatPulse",
-    switchLanguage: "Passer en français",
-    tagline: "Football statistical analysis",
-    apiStatus: "API status",
-    version: "Version",
-    database: "Database",
-    unreachable: "API unreachable",
-    loading: "Checking the API…",
-  },
-} as const;
+// Textes du site public, en français et en anglais (règle 9). L'anglais a exactement la même
+// forme que le français (vérifié par le typage et par un test). Règles de contenu (DESIGN.md) :
+// aucun vocabulaire de pari, aucune promesse de résultat ; « informatif, sans garantie » et 18+.
 
-export type Locale = keyof typeof messages;
+const fr = {
+  meta: {
+    siteName: "StatPulse",
+    defaultTitle: "StatPulse — comprendre chaque match de football",
+    description:
+      "Probabilités expliquées et historique vérifiable pour 7 compétitions européennes. Informatif, sans garantie, réservé aux 18 ans et plus.",
+  },
+  nav: {
+    home: "Accueil",
+    trackRecord: "Track record",
+    verify: "Vérifier le journal",
+    methodology: "Méthodologie",
+    competitions: "Compétitions",
+    switchLanguage: "English",
+    switchLanguageLabel: "Read this page in English",
+    skip: "Aller au contenu",
+    menu: "Navigation principale",
+  },
+  demo: "Démo · données rejouées · {date}",
+  footer: {
+    adults: "Réservé aux 18 ans et plus.",
+    informative:
+      "StatPulse publie des estimations statistiques à titre informatif, sans garantie. Ce n'est pas un conseil.",
+    legal: "Informations légales",
+    notice: "Mentions légales",
+    privacy: "Confidentialité",
+    terms: "Conditions d'utilisation",
+    responsible: "Jeu responsable",
+    deletion: "Supprimer mon compte",
+    cookies: "Aucun cookie de mesure d'audience.",
+  },
+  common: {
+    unavailable: "Données momentanément indisponibles. Réessayez dans quelques minutes.",
+    loading: "Chargement…",
+  },
+  confidence: { high: "Confiance élevée", medium: "Confiance moyenne", low: "Confiance faible" },
+  outcomes: { home: "Domicile", draw: "Nul", away: "Extérieur" },
+  home: {
+    title: "Comprendre chaque match",
+    lead: "Des probabilités expliquées, bien calibrées et vérifiables, pour la Premier League, la Liga, la Serie A, la Bundesliga, la Ligue 1, la Ligue des champions et la Ligue Europa.",
+    whatTitle: "Ce qu'est StatPulse",
+    what: [
+      {
+        title: "Des probabilités, pas des certitudes",
+        body: "Victoire, nul, plus de 2,5 buts, les deux équipes marquent et score le plus probable : chaque issue reçoit une probabilité, mise à jour jusqu'à 45 minutes avant le coup d'envoi.",
+      },
+      {
+        title: "Le pourquoi de chaque analyse",
+        body: "Forme récente, absences pondérées par l'importance des joueurs, calendrier : les facteurs qui font pencher la balance sont affichés avec leur poids.",
+      },
+      {
+        title: "Un historique vérifiable",
+        body: "Chaque analyse est inscrite avant le match dans un journal scellé chaque jour. N'importe qui peut vérifier qu'aucune n'a été modifiée après coup.",
+      },
+    ],
+    notTitle: "Ce que StatPulse n'est pas",
+    not: [
+      "Ni un conseil, ni une incitation à jouer.",
+      "Aucune promesse de résultat : le marché reste plus précis que notre modèle, et nous le publions.",
+      "Aucun lien, logo ni code promotionnel d'opérateur de jeu.",
+    ],
+    previewTitle: "Aperçu de l'app",
+    previewNote: "Exemple d'analyse, avec des équipes et des chiffres fictifs.",
+    previewCompetition: "Championnat · 21:00",
+    previewHome: "Équipe A",
+    previewAway: "Équipe B",
+    previewFactors: ["Forme récente favorable à l'Équipe A", "Deux titulaires absents côté Équipe B"],
+    storesTitle: "Télécharger l'app",
+    appStore: "App Store [À VENIR]",
+    googlePlay: "Google Play [À VENIR]",
+    storesNote: "L'app n'est pas encore publiée.",
+    trackCta: "Voir le track record",
+    verifyCta: "Vérifier le journal",
+  },
+  track: {
+    title: "Track record",
+    lead: "Deux vues à ne jamais confondre : les analyses publiées avant les matchs puis réglées, et le backtest du prototype sur des saisons passées.",
+    liveTitle: "En conditions réelles",
+    liveLead: "Analyses inscrites dans le journal avant le coup d'envoi, puis réglées après le match.",
+    notEnough:
+      "Pas encore assez de matchs réglés pour des chiffres significatifs : {settled} sur {min}. Les chiffres ci-dessous sont provisoires.",
+    empty: "Aucune analyse réglée pour l'instant.",
+    settled: "{n} matchs réglés",
+    replays: "{n} rejeux exclus (matchs passés recalculés, jamais comptés).",
+    backtestTitle: "Backtest du prototype",
+    backtestBadge: "Backtest",
+    backtestLead:
+      "Résultats du prototype sur les saisons {period}, {n} matchs coupes d'Europe comprises. Calculé sur des saisons passées, pas sur des analyses publiées à l'avance.",
+    notes: [
+      "Validation glissante : modèle réentraîné chaque lundi, sans aucune donnée postérieure au réentraînement ; réglages choisis sur une saison antérieure, exclue de la mesure.",
+      "Les coupes d'Europe n'ont pas de prix de marché dans la source : pas de comparaison au marché pour elles.",
+      "Pour une partie des matchs récents, le prix de marché retenu est la moyenne du marché disponible dans la source.",
+      "La prise en compte des absences n'améliore pas la précision de façon significative : elle sert aux explications.",
+    ],
+    favourite: "Favori du modèle gagnant",
+    favouriteNote: "sur les 3 issues possibles",
+    highConfidence: "Quand le favori est à {p} ou plus",
+    highConfidenceNote: "de réussite, {n} matchs",
+    logLoss: "Log loss 1N2",
+    logLossNote: "plus bas = meilleur",
+    calibrationTitle: "Calibration : annoncé et observé",
+    calibrationLead: "Quand le modèle annonce 30 %, l'issue doit se produire environ 3 fois sur 10.",
+    calibrationGap: "Écart moyen : {gap} point.",
+    calibrationHead: ["Tranche annoncée", "Annoncé (moyenne)", "Observé", "Issues"],
+    calibrationLow: "Tranches en retrait : moins de {min} issues, trop peu pour conclure.",
+    byCompetition: "Par compétition",
+    competitionHead: ["Compétition", "Matchs", "Favori gagnant", "Log loss", "Marché (clôture)"],
+    marketTitle: "Face au marché",
+    marketBody:
+      "Sur les {n} matchs de championnat dont le prix de marché est connu, les prix du marché à la clôture restent plus précis que notre modèle : log loss {marketLoss} contre {modelLoss}, favori gagnant dans {market} des cas contre {model} pour le nôtre. Nous le publions parce qu'un track record honnête va dans les deux sens.",
+    marketCups: "Les coupes d'Europe n'ont pas de prix de marché dans la source : pas de comparaison pour elles.",
+    notesTitle: "Notes du backtest",
+    sealedLink: "Les analyses réelles sont scellées chaque jour : voir comment les vérifier.",
+  },
+  methodology: {
+    title: "Méthodologie",
+    lead: "Comment StatPulse estime les probabilités d'un match, et ce que ces probabilités veulent dire.",
+    sections: [
+      {
+        title: "Le modèle en langage simple",
+        body: [
+          "Chaque équipe reçoit une force offensive et défensive, estimée à partir des buts et des tirs cadrés de ses matchs passés, les plus récents comptant davantage.",
+          "Ces forces sont combinées à un classement de type Elo, qui suit la valeur des équipes au fil des résultats. Le mélange est recalibré pour que les probabilités annoncées correspondent aux fréquences observées.",
+          "De ces estimations, on tire la probabilité de chaque score, puis celles de la victoire, du nul, de plus de 2,5 buts et des deux équipes qui marquent.",
+        ],
+      },
+      {
+        title: "Ce que signifie une probabilité",
+        body: [
+          "Une probabilité de 60 % ne veut pas dire que l'issue arrivera : elle doit se produire environ 6 fois sur 10 sur un grand nombre de matchs comparables. L'issue la moins probable arrive souvent.",
+          "La calibration, publiée sur le track record, montre si nos probabilités tiennent cette promesse.",
+        ],
+      },
+      {
+        title: "Les limites, sans détour",
+        body: [
+          "Le marché reste plus précis que notre modèle. Combiné aux prix d'ouverture du marché, notre modèle n'apporte pas d'information supplémentaire.",
+          "Les absences servent surtout à expliquer : pondérées par l'importance des joueurs la saison précédente, elles n'améliorent pas la précision de façon significative.",
+          "Les données d'un match peuvent être incomplètes (compositions tardives, absences non confirmées) : chaque analyse indique la qualité des données utilisées.",
+        ],
+      },
+      {
+        title: "Un journal qu'on ne peut pas réécrire",
+        body: [
+          "Chaque analyse est inscrite avant le coup d'envoi dans un journal en ajout seul : chaque ligne contient l'empreinte (sha256) de la précédente. Une correction ajoute une ligne motivée, elle n'efface jamais.",
+          "L'empreinte de chaque jour est publiée hors de nos serveurs, dans un dépôt public.",
+        ],
+      },
+    ],
+  },
+  competitions: {
+    title: "Compétitions",
+    lead: "Les 7 compétitions analysées par StatPulse.",
+    upcoming: "Matchs à venir",
+    upcomingEmpty: "Aucun match programmé dans les 7 prochains jours.",
+    upcomingNote:
+      "Analyse gratuite pour les 2 premiers matchs de chaque jour ; les autres sont réservées aux abonnés, dans l'app.",
+    free: "Analyse gratuite",
+    vip: "Voir dans l'app",
+    pending: "Analyse publiée la veille du match",
+    methodTitle: "Méthode",
+    methodBody:
+      "Mêmes règles pour toutes les compétitions : forces offensives et défensives tirées des buts et des tirs cadrés, classement Elo, recalibration. Les coupes d'Europe mêlent des équipes de championnats différents : leur incertitude est plus grande.",
+    methodLink: "Lire la méthodologie",
+    trackTitle: "Track record de la compétition",
+    liveLine: "En conditions réelles : {n} matchs réglés, favori gagnant dans {rate} des cas.",
+    liveNone: "En conditions réelles : aucun match réglé pour l'instant.",
+    backtestLine: "Backtest du prototype : {n} matchs, favori gagnant dans {rate} des cas, log loss {loss}.",
+    marketLine: "Marché à la clôture sur les mêmes matchs : log loss {loss} (plus bas = meilleur).",
+    noMarket: "Pas de prix de marché dans la source pour cette compétition.",
+    vs: "contre",
+  },
+  legal: {
+    draft: "Texte juridique à compléter avant publication.",
+    notice: {
+      title: "Mentions légales",
+      sections: [
+        { title: "Éditeur", body: ["Raison sociale, adresse, numéro d'immatriculation : [À COMPLÉTER].", "Directeur de la publication : [À COMPLÉTER]."] },
+        { title: "Hébergement", body: ["Hébergeur, adresse : [À COMPLÉTER]."] },
+        { title: "Contact", body: ["Adresse de contact : [À COMPLÉTER]."] },
+      ],
+    },
+    privacy: {
+      title: "Politique de confidentialité",
+      sections: [
+        { title: "Données collectées", body: ["Compte : adresse e-mail, pays, confirmation de majorité (la date de naissance n'est pas conservée). Préférences de notification et matchs suivis. Abonnement : statut fourni par le magasin d'applications via RevenueCat. [À COMPLÉTER]"] },
+        { title: "Mesure d'audience", body: ["Ce site ne dépose aucun cookie de mesure d'audience. Si une mesure est ajoutée, elle ne fonctionnera qu'après votre consentement, et la refuser sera aussi simple que l'accepter."] },
+        { title: "Durées de conservation et droits", body: ["Durées, base légale, droits d'accès, de rectification et d'effacement, réclamation auprès de l'autorité de contrôle : [À COMPLÉTER]."] },
+      ],
+    },
+    terms: {
+      title: "Conditions d'utilisation",
+      sections: [
+        { title: "Objet", body: ["StatPulse fournit des analyses statistiques de matchs de football à titre informatif, sans garantie. Elles ne constituent pas un conseil. [À COMPLÉTER]"] },
+        { title: "Accès", body: ["Service réservé aux personnes majeures (18 ans et plus). [À COMPLÉTER]"] },
+        { title: "Abonnement", body: ["Conditions d'abonnement, de renouvellement et de résiliation via les magasins d'applications : [À COMPLÉTER]."] },
+      ],
+    },
+  },
+  responsible: {
+    title: "Jeu responsable",
+    lead: "StatPulse est un outil d'analyse. Les jeux d'argent comportent des risques : endettement, isolement, dépendance.",
+    sections: [
+      { title: "Repères", body: ["Fixez-vous des limites de temps et d'argent, et tenez-vous-y.", "Ne cherchez jamais à « vous refaire » après une perte.", "Aucune analyse statistique ne garantit un résultat."] },
+      { title: "Dans l'app", body: ["Limitez le nombre de notifications par jour et mettez l'app en pause pour la durée de votre choix (Compte > Jeu responsable). Ces limites sont appliquées par nos serveurs."] },
+      { title: "Se faire aider", body: ["Numéros et sites d'aide : [À COMPLÉTER selon le pays].", "France : [À COMPLÉTER] · Belgique : [À COMPLÉTER] · Suisse : [À COMPLÉTER] · Canada : [À COMPLÉTER]."] },
+    ],
+  },
+  deletion: {
+    title: "Supprimer votre compte",
+    lead: "Vous pouvez supprimer votre compte StatPulse et les données associées, avec ou sans l'app.",
+    sections: [
+      { title: "Depuis l'app", body: ["Ouvrez l'onglet Compte, puis « Supprimer mon compte » et confirmez. La suppression est immédiate."] },
+      { title: "Sans l'app", body: ["Écrivez à [ADRESSE À COMPLÉTER] depuis l'adresse e-mail de votre compte, avec l'objet « Suppression de compte ». Nous confirmons la suppression sous [DÉLAI À COMPLÉTER]."] },
+      { title: "Ce qui est supprimé", body: ["Votre compte, vos préférences de notification, vos appareils, vos matchs suivis et vos limites de jeu responsable.", "Les analyses du journal public ne contiennent aucune donnée personnelle et restent publiées.", "Un abonnement en cours se résilie dans le magasin d'applications (App Store ou Google Play) : supprimer le compte ne l'arrête pas."] },
+    ],
+  },
+  notFound: { title: "Page introuvable", body: "Cette page n'existe pas ou a été déplacée.", back: "Retour à l'accueil" },
+};
+
+type Shape<T> = T extends string
+  ? string
+  : T extends readonly (infer U)[]
+    ? readonly Shape<U>[]
+    : { readonly [K in keyof T]: Shape<T[K]> };
+
+export type Messages = Shape<typeof fr>;
+
+const en: Messages = {
+  meta: {
+    siteName: "StatPulse",
+    defaultTitle: "StatPulse — understand every football match",
+    description:
+      "Explained probabilities and a verifiable record for 7 European competitions. Informative, no guarantee, adults (18+) only.",
+  },
+  nav: {
+    home: "Home",
+    trackRecord: "Track record",
+    verify: "Verify the ledger",
+    methodology: "Methodology",
+    competitions: "Competitions",
+    switchLanguage: "Français",
+    switchLanguageLabel: "Lire cette page en français",
+    skip: "Skip to content",
+    menu: "Main navigation",
+  },
+  demo: "Demo · replayed data · {date}",
+  footer: {
+    adults: "Adults (18+) only.",
+    informative: "StatPulse publishes statistical estimates for information only, with no guarantee. It is not advice.",
+    legal: "Legal information",
+    notice: "Legal notice",
+    privacy: "Privacy",
+    terms: "Terms of use",
+    responsible: "Responsible gambling",
+    deletion: "Delete my account",
+    cookies: "No audience measurement cookies.",
+  },
+  common: {
+    unavailable: "Data temporarily unavailable. Please try again in a few minutes.",
+    loading: "Loading…",
+  },
+  confidence: { high: "High confidence", medium: "Medium confidence", low: "Low confidence" },
+  outcomes: { home: "Home", draw: "Draw", away: "Away" },
+  home: {
+    title: "Understand every match",
+    lead: "Explained, well-calibrated and verifiable probabilities for the Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Champions League and Europa League.",
+    whatTitle: "What StatPulse is",
+    what: [
+      {
+        title: "Probabilities, not certainties",
+        body: "Win, draw, over 2.5 goals, both teams to score and most likely score: every outcome gets a probability, updated up to 45 minutes before kick-off.",
+      },
+      {
+        title: "The why behind every analysis",
+        body: "Recent form, absences weighted by player importance, schedule: the factors that tip the balance are shown with their weight.",
+      },
+      {
+        title: "A verifiable record",
+        body: "Every analysis is recorded before the match in a ledger sealed every day. Anyone can check that none was changed afterwards.",
+      },
+    ],
+    notTitle: "What StatPulse is not",
+    not: [
+      "Neither advice nor an incentive to gamble.",
+      "No promise of results: the market remains more accurate than our model, and we publish it.",
+      "No link, logo or promo code from any gambling operator.",
+    ],
+    previewTitle: "App preview",
+    previewNote: "Example analysis, with fictitious teams and figures.",
+    previewCompetition: "League · 21:00",
+    previewHome: "Team A",
+    previewAway: "Team B",
+    previewFactors: ["Recent form favours Team A", "Two starters missing for Team B"],
+    storesTitle: "Get the app",
+    appStore: "App Store [COMING SOON]",
+    googlePlay: "Google Play [COMING SOON]",
+    storesNote: "The app is not published yet.",
+    trackCta: "See the track record",
+    verifyCta: "Verify the ledger",
+  },
+  track: {
+    title: "Track record",
+    lead: "Two views that must never be confused: analyses published before matches then settled, and the prototype backtest on past seasons.",
+    liveTitle: "Live",
+    liveLead: "Analyses recorded in the ledger before kick-off, then settled after the match.",
+    notEnough:
+      "Not enough settled matches yet for meaningful figures: {settled} of {min}. The figures below are provisional.",
+    empty: "No settled analysis yet.",
+    settled: "{n} settled matches",
+    replays: "{n} replays excluded (past matches recomputed, never counted).",
+    backtestTitle: "Prototype backtest",
+    backtestBadge: "Backtest",
+    backtestLead:
+      "Prototype results on the {period} seasons, {n} matches including European cups. Computed on past seasons, not on analyses published in advance.",
+    notes: [
+      "Walk-forward validation: the model is retrained every Monday, with no data from after the retraining; settings were chosen on an earlier season, left out of the measurement.",
+      "European cups have no market prices in the source, so there is no market comparison for them.",
+      "For some recent matches, the market price used is the market average available in the source.",
+      "Taking absences into account does not improve accuracy significantly: it is used for explanations.",
+    ],
+    favourite: "Model favourite wins",
+    favouriteNote: "out of 3 possible outcomes",
+    highConfidence: "When the favourite is at {p} or more",
+    highConfidenceNote: "hit rate, {n} matches",
+    logLoss: "1X2 log loss",
+    logLossNote: "lower is better",
+    calibrationTitle: "Calibration: stated vs observed",
+    calibrationLead: "When the model states 30%, the outcome should happen about 3 times out of 10.",
+    calibrationGap: "Average gap: {gap} point.",
+    calibrationHead: ["Stated bucket", "Stated (mean)", "Observed", "Outcomes"],
+    calibrationLow: "Dimmed buckets: fewer than {min} outcomes, too few to conclude.",
+    byCompetition: "By competition",
+    competitionHead: ["Competition", "Matches", "Favourite wins", "Log loss", "Market (closing)"],
+    marketTitle: "Against the market",
+    marketBody:
+      "On the {n} league matches with a known market price, closing market prices remain more accurate than our model: log loss {marketLoss} vs {modelLoss}, and its favourite came out on top {market} of the time vs {model} for ours. We publish it because an honest track record cuts both ways.",
+    marketCups: "European cups have no market prices in the source: no comparison for them.",
+    notesTitle: "Backtest notes",
+    sealedLink: "Live analyses are sealed every day: see how to verify them.",
+  },
+  methodology: {
+    title: "Methodology",
+    lead: "How StatPulse estimates the probabilities of a match, and what those probabilities mean.",
+    sections: [
+      {
+        title: "The model in plain words",
+        body: [
+          "Each team gets an attacking and a defensive strength, estimated from the goals and shots on target of its past matches, with recent matches counting more.",
+          "These strengths are combined with an Elo-style rating that tracks team value as results come in. The blend is recalibrated so that stated probabilities match observed frequencies.",
+          "From these estimates we derive the probability of every score, then those of a win, a draw, over 2.5 goals and both teams scoring.",
+        ],
+      },
+      {
+        title: "What a probability means",
+        body: [
+          "A 60% probability does not mean the outcome will happen: it should happen about 6 times out of 10 over many comparable matches. The less likely outcome often happens.",
+          "Calibration, published on the track record, shows whether our probabilities keep that promise.",
+        ],
+      },
+      {
+        title: "The limits, plainly",
+        body: [
+          "The market remains more accurate than our model. Combined with opening market prices, our model adds no extra information.",
+          "Absences mainly serve to explain: weighted by player importance in the previous season, they do not improve accuracy significantly.",
+          "Match data can be incomplete (late line-ups, unconfirmed absences): every analysis states the quality of the data it used.",
+        ],
+      },
+      {
+        title: "A ledger that cannot be rewritten",
+        body: [
+          "Every analysis is recorded before kick-off in an append-only ledger: each line contains the fingerprint (sha256) of the previous one. A correction adds a justified line; it never erases.",
+          "Each day's fingerprint is published outside our servers, in a public repository.",
+        ],
+      },
+    ],
+  },
+  competitions: {
+    title: "Competitions",
+    lead: "The 7 competitions analysed by StatPulse.",
+    upcoming: "Upcoming matches",
+    upcomingEmpty: "No match scheduled in the next 7 days.",
+    upcomingNote: "Free analysis for the first 2 matches of each day; the others are for subscribers, in the app.",
+    free: "Free analysis",
+    vip: "See in the app",
+    pending: "Analysis published the day before the match",
+    methodTitle: "Method",
+    methodBody:
+      "Same rules for every competition: attacking and defensive strengths from goals and shots on target, Elo rating, recalibration. European cups mix teams from different leagues: their uncertainty is higher.",
+    methodLink: "Read the methodology",
+    trackTitle: "Competition track record",
+    liveLine: "Live: {n} settled matches, favourite came out on top {rate} of the time.",
+    liveNone: "Live: no settled match yet.",
+    backtestLine: "Prototype backtest: {n} matches, favourite came out on top {rate} of the time, log loss {loss}.",
+    marketLine: "Closing market on the same matches: log loss {loss} (lower is better).",
+    noMarket: "No market prices in the source for this competition.",
+    vs: "vs",
+  },
+  legal: {
+    draft: "Legal text to be completed before publication.",
+    notice: {
+      title: "Legal notice",
+      sections: [
+        { title: "Publisher", body: ["Company name, address, registration number: [TO BE COMPLETED].", "Publication director: [TO BE COMPLETED]."] },
+        { title: "Hosting", body: ["Host, address: [TO BE COMPLETED]."] },
+        { title: "Contact", body: ["Contact address: [TO BE COMPLETED]."] },
+      ],
+    },
+    privacy: {
+      title: "Privacy policy",
+      sections: [
+        { title: "Data we collect", body: ["Account: email address, country, adult confirmation (the date of birth is not stored). Notification preferences and followed matches. Subscription: status provided by the app store through RevenueCat. [TO BE COMPLETED]"] },
+        { title: "Audience measurement", body: ["This site sets no audience measurement cookie. If measurement is added, it will only run after your consent, and refusing will be as easy as accepting."] },
+        { title: "Retention and rights", body: ["Retention periods, legal basis, rights of access, rectification and erasure, complaint to the supervisory authority: [TO BE COMPLETED]."] },
+      ],
+    },
+    terms: {
+      title: "Terms of use",
+      sections: [
+        { title: "Purpose", body: ["StatPulse provides statistical analyses of football matches for information only, with no guarantee. They are not advice. [TO BE COMPLETED]"] },
+        { title: "Access", body: ["Service for adults only (18 and over). [TO BE COMPLETED]"] },
+        { title: "Subscription", body: ["Subscription, renewal and cancellation terms through the app stores: [TO BE COMPLETED]."] },
+      ],
+    },
+  },
+  responsible: {
+    title: "Responsible gambling",
+    lead: "StatPulse is an analysis tool. Gambling carries risks: debt, isolation, addiction.",
+    sections: [
+      { title: "Guidelines", body: ["Set time and money limits, and stick to them.", "Never try to win back a loss.", "No statistical analysis guarantees a result."] },
+      { title: "In the app", body: ["Limit notifications per day and pause the app for as long as you like (Account > Responsible gambling). These limits are enforced by our servers."] },
+      { title: "Getting help", body: ["Helplines and websites: [TO BE COMPLETED per country].", "France: [TO BE COMPLETED] · Belgium: [TO BE COMPLETED] · Switzerland: [TO BE COMPLETED] · Canada: [TO BE COMPLETED]."] },
+    ],
+  },
+  deletion: {
+    title: "Delete your account",
+    lead: "You can delete your StatPulse account and its data, with or without the app.",
+    sections: [
+      { title: "From the app", body: ["Open the Account tab, then “Delete my account” and confirm. Deletion is immediate."] },
+      { title: "Without the app", body: ["Write to [ADDRESS TO BE COMPLETED] from your account's email address, with the subject “Account deletion”. We confirm deletion within [TIME TO BE COMPLETED]."] },
+      { title: "What is deleted", body: ["Your account, notification preferences, devices, followed matches and responsible gambling limits.", "Analyses in the public ledger contain no personal data and remain published.", "An active subscription is cancelled in the app store (App Store or Google Play): deleting the account does not stop it."] },
+    ],
+  },
+  notFound: { title: "Page not found", body: "This page does not exist or has moved.", back: "Back to home" },
+};
+
+export const messages = { fr, en } as const;
+export const locales = ["fr", "en"] as const;
+export type Locale = (typeof locales)[number];
 export const defaultLocale: Locale = "fr";
+
+export const hasLocale = (value: string): value is Locale => (locales as readonly string[]).includes(value);
+
+/** Remplace les `{clé}` d'un texte. */
+export function fill(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? `{${key}}`));
+}

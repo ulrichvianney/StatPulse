@@ -663,6 +663,11 @@ export interface components {
         Competition: {
             /** Id */
             id: number;
+            /**
+             * Api Sports Id
+             * @description Identifiant public stable (39 = Premier League...).
+             */
+            api_sports_id: number;
             /** Name */
             name: string;
             /** Country */

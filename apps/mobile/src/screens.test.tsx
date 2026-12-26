@@ -21,7 +21,7 @@ const base: FixtureSummary = {
   id: 7,
   kickoff_at: "2025-01-15T19:45:00Z",
   status: "NS",
-  competition: { id: 1, name: "UEFA Champions League", country: null, kind: "cup" },
+  competition: { id: 1, api_sports_id: 2, name: "UEFA Champions League", country: null, kind: "cup" },
   home: { id: 1, name: "Arsenal" },
   away: { id: 2, name: "Chelsea" },
   score: null,

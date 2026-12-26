@@ -140,7 +140,9 @@ def _access(fixture_id: int, discovery: set[int]) -> schemas.Access:
 
 def competition_out(c: Competition) -> schemas.Competition:
     kind: Any = c.kind if c.kind in ("league", "cup") else "league"
-    return schemas.Competition(id=c.id, name=c.name, country=c.country, kind=kind)
+    return schemas.Competition(
+        id=c.id, api_sports_id=c.api_sports_id, name=c.name, country=c.country, kind=kind
+    )
 
 
 async def competitions(session: AsyncSession) -> list[schemas.Competition]:

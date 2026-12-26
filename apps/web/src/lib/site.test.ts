@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { COMPETITIONS, competitionByBacktestName } from "./competitions";
+import { binLabel, decimal, percent } from "./format";
+import { fill, messages } from "./messages";
+import { preferredLocale } from "./negotiate";
+import { PUBLIC_PATHS } from "./site";
+
+// Règles de contenu (DESIGN.md, CLAUDE.md) : aucun vocabulaire de pari ni de promesse de résultat.
+const FORBIDDEN = [
+  /\bgagner\b/i,
+  /\bgains?\b/i,
+  /paris? s[uû]rs?/i,
+  /battre les bookmakers/i,
+  /\bparier\b/i,
+  /\bcotes?\b/i,
+  /\bbookmakers?\b/i,
+  /\bbet(s|ting)?\b/i,
+  /\bodds\b/i,
+  /\bwinnings?\b/i,
+  /beat the bookmakers/i,
+  /\bsure (bets?|wins?)\b/i,
+  /value bets?/i,
+];
+
+function strings(value: unknown, path = ""): [string, string][] {
+  if (typeof value === "string") return [[path, value]];
+  if (Array.isArray(value)) return value.flatMap((v, i) => strings(v, `${path}[${i}]`));
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([k, v]) => strings(v, path ? `${path}.${k}` : k));
+  return [];
+}
+
+describe("textes du site", () => {
+  it("ont la même forme en français et en anglais", () => {
+    const keys = (m: unknown) => strings(m).map(([p]) => p);
+    expect(keys(messages.en)).toEqual(keys(messages.fr));
+  });
+
+  it.each(["fr", "en"] as const)("n'emploient aucun mot interdit (%s)", (locale) => {
+    for (const [path, text] of strings(messages[locale])) {
+      for (const word of FORBIDDEN) expect(`${path}: ${text}`).not.toMatch(word);
+    }
+  });
+
+  it("annoncent 18+ et « informatif, sans garantie »", () => {
+    expect(messages.fr.footer.adults).toMatch(/18 ans/);
+    expect(messages.fr.footer.informative).toMatch(/informatif, sans garantie/);
+    expect(messages.en.footer.informative).toMatch(/no guarantee/);
+  });
+
+  it("remplacent les variables", () => {
+    expect(fill("{n} matchs, {x}", { n: 3 })).toBe("3 matchs, {x}");
+  });
+});
+
+describe("fichier de référence du backtest", () => {
+  const reference = JSON.parse(
+    readFileSync(new URL("../../../../data/reference/backtest_reference.json", import.meta.url), "utf8"),
+  ) as { by_competition: { competition: string }[] };
+  const sources = ["../app/[lang]/track-record/page.tsx", "../app/[lang]/competitions/[slug]/page.tsx"].map((f) =>
+    readFileSync(new URL(f, import.meta.url), "utf8"),
+  );
+
+  it("n'affiche pas ses textes de travail (notes, méthode) tels quels", () => {
+    for (const source of sources) expect(source).not.toMatch(/\b(b|bt|data)\.(notes|method)\b/);
+  });
+
+  it("n'affiche aucun nom de compétition brut : chacun a son nom traduit", () => {
+    for (const c of reference.by_competition) expect(competitionByBacktestName(c.competition)).toBeDefined();
+  });
+});
+
+describe("langue préférée", () => {
+  it("choisit l'anglais seulement s'il passe avant le français", () => {
+    expect(preferredLocale("en-GB,en;q=0.9,fr;q=0.8")).toBe("en");
+    expect(preferredLocale("fr-FR,fr;q=0.9,en;q=0.8")).toBe("fr");
+    expect(preferredLocale("de-DE,en;q=0.5")).toBe("en");
+    expect(preferredLocale("de-DE")).toBe("fr");
+    expect(preferredLocale("de, en;q=0")).toBe("fr"); // q=0 : refusé
+    expect(preferredLocale(null)).toBe("fr");
+  });
+});
+
+describe("formatage", () => {
+  it("suit la langue", () => {
+    expect(percent(0.531, "fr")).toMatch(/^53\s?%$/u);
+    expect(percent(0.531, "en")).toBe("53%");
+    expect(decimal(0.9772, "fr", 4)).toBe("0,9772");
+    expect(binLabel("20-30 %", "fr")).toBe("20-30\u202f%");
+    expect(binLabel("20-30 %", "en")).toBe("20-30%");
+  });
+});
+
+describe("sitemap", () => {
+  it("contient chaque compétition et les pages légales, jamais le back-office", () => {
+    for (const c of COMPETITIONS) expect(PUBLIC_PATHS).toContain(`/competitions/${c.slug}`);
+    expect(PUBLIC_PATHS).toContain("/account-deletion");
+    expect(PUBLIC_PATHS.some((p) => p.startsWith("/admin"))).toBe(false);
+  });
+});
