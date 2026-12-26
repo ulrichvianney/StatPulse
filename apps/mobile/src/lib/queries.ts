@@ -1,0 +1,69 @@
+// Lectures de l'API via TanStack Query. La clé contient le lecteur (`viewer`) : une réponse
+// filtrée pour un compte gratuit n'est jamais resservie à un compte VIP, et inversement.
+import { useQuery } from "@tanstack/react-query";
+import { api, unwrap } from "./api";
+import { useViewer } from "@/stores/viewer";
+import { deviceTimeZone } from "./format";
+
+export function useFixtures(date: string, enabled = true) {
+  const viewer = useViewer();
+  const tz = deviceTimeZone();
+  return useQuery({
+    queryKey: ["fixtures", date, tz, viewer],
+    enabled,
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/fixtures", { params: { query: { date, tz, limit: 200 } } })),
+  });
+}
+
+export function useFixture(id: number) {
+  const viewer = useViewer();
+  return useQuery({
+    queryKey: ["fixture", id, viewer],
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/fixtures/{fixture_id}", { params: { path: { fixture_id: id } } })),
+  });
+}
+
+export function usePrediction(id: number, enabled = true) {
+  const viewer = useViewer();
+  return useQuery({
+    queryKey: ["prediction", id, viewer],
+    enabled,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/fixtures/{fixture_id}/prediction", {
+          params: { path: { fixture_id: id } },
+        }),
+      ),
+  });
+}
+
+export function useTrackRecord() {
+  return useQuery({
+    queryKey: ["track-record"],
+    queryFn: async () => unwrap(await api.GET("/v1/track-record")),
+  });
+}
+
+export function useBacktest() {
+  return useQuery({
+    queryKey: ["backtest"],
+    queryFn: async () => unwrap(await api.GET("/v1/track-record/backtest")),
+  });
+}
+
+export function useLedgerDay(day: string) {
+  return useQuery({
+    queryKey: ["ledger-day", day],
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/ledger/days/{day}", { params: { path: { day } } })),
+  });
+}
+
+export function useLedgerDays(limit = 14) {
+  return useQuery({
+    queryKey: ["ledger-days", limit],
+    queryFn: async () => unwrap(await api.GET("/v1/ledger/days", { params: { query: { limit } } })),
+  });
+}

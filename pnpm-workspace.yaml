@@ -4,6 +4,7 @@ packages:
 
 # Scripts de build autorisés (sécurité : liste blanche)
 allowBuilds:
+  "@parcel/watcher": false # binaires précompilés (dépendances optionnelles), via Jest
   sharp: false
   unrs-resolver: false
 
