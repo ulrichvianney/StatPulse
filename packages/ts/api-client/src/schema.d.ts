@@ -205,6 +205,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledger/days/{day}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ledger Day Entries
+         * @description Lignes d'un jour scellé, telles qu'elles sont hachées : n'importe qui peut recalculer la
+         *     chaîne (script `verify_ledger.py` du site) et la comparer au hash publié du jour.
+         */
+        get: operations["getLedgerDayEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/register": {
         parameters: {
             query?: never;
@@ -767,6 +788,11 @@ export interface components {
             meta: components["schemas"]["Meta"];
             data: components["schemas"]["FixtureDetail"];
         };
+        /** Envelope[LedgerDayEntries] */
+        Envelope_LedgerDayEntries_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["LedgerDayEntries"];
+        };
         /** Envelope[LedgerDay] */
         Envelope_LedgerDay_: {
             meta: components["schemas"]["Meta"];
@@ -934,6 +960,40 @@ export interface components {
              */
             mode: "normal" | "demo";
         };
+        /**
+         * LedgerChainEntry
+         * @description Ligne du journal telle qu'elle est hachée : de quoi recalculer `hash` hors de StatPulse,
+         *     `sha256(JSON canonique {seq, entry_type, prediction_id, references_seq, reason, payload,
+         *     created_at} + prev_hash)`, `created_at` écrit en UTC avec microsecondes et suffixe Z.
+         */
+        LedgerChainEntry: {
+            /** Seq */
+            seq: number;
+            /**
+             * Entry Type
+             * @enum {string}
+             */
+            entry_type: "publish" | "cancel" | "supersede";
+            /** Prediction Id */
+            prediction_id: number | null;
+            /** References Seq */
+            references_seq: number | null;
+            /** Reason */
+            reason: string | null;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * @description Horodatage canonique haché, ex. 2025-01-14T19:00:00.000000Z
+             */
+            created_at: string;
+            /** Prev Hash */
+            prev_hash: string;
+            /** Hash */
+            hash: string;
+        };
         /** LedgerDay */
         LedgerDay: {
             /**
@@ -950,6 +1010,40 @@ export interface components {
             /** Entries */
             entries: number;
             published?: components["schemas"]["ExternalPublication"] | null;
+        };
+        /**
+         * LedgerDayEntries
+         * @description Lignes scellées d'un jour : de `first_seq` (après le jour scellé précédent) à `last_seq`.
+         */
+        LedgerDayEntries: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Chain
+             * @enum {string}
+             */
+            chain: "production" | "demo";
+            /**
+             * Genesis Hash
+             * @description prev_hash de la toute première ligne de la chaîne.
+             */
+            genesis_hash: string;
+            /** First Seq */
+            first_seq: number;
+            /** Last Seq */
+            last_seq: number;
+            /** Last Hash */
+            last_hash: string;
+            /** Entries */
+            entries: components["schemas"]["LedgerChainEntry"][];
+            /**
+             * Next After Seq
+             * @description Page suivante : repasser cette valeur dans `after_seq` (absent = fini).
+             */
+            next_after_seq: number | null;
         };
         /**
          * LedgerDays
@@ -1599,6 +1693,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_LedgerDay_"];
+                };
+            };
+            /** @description Introuvable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLedgerDayEntries: {
+        parameters: {
+            query?: {
+                after_seq?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerDayEntries_"];
                 };
             };
             /** @description Introuvable */

@@ -363,3 +363,34 @@ async def get_ledger_day(
         return {"data": found, "_ttl": LONG_TTL if final else 60}
 
     return await serve(request, response, session, produce)
+
+
+@router.get(
+    "/ledger/days/{day}/entries",
+    response_model=schemas.Envelope[schemas.LedgerDayEntries],
+    operation_id="getLedgerDayEntries",
+    tags=["journal"],
+    responses=NOT_FOUND,
+)
+async def get_ledger_day_entries(
+    request: Request,
+    response: Response,
+    session: Session,
+    day: date,
+    after_seq: Annotated[int | None, Query(ge=0)] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 500,
+) -> Response:
+    """Lignes d'un jour scellé, telles qu'elles sont hachées : n'importe qui peut recalculer la
+    chaîne (script `verify_ledger.py` du site) et la comparer au hash publié du jour."""
+
+    async def produce(now: datetime) -> dict[str, Any]:
+        found = await queries.ledger_day_entries(
+            session, day, now, runtime(request).mode, after_seq=after_seq, limit=limit
+        )
+        if found is None:
+            raise HTTPException(404, "jour non scellé ou page hors du jour")
+        return {"data": found, "_ttl": LONG_TTL}  # un jour scellé ne change plus
+
+    return await serve(
+        request, response, session, produce, params={"after_seq": after_seq, "limit": limit}
+    )

@@ -6,6 +6,7 @@ démarrage le 08/11/2024 à 08:00, avance de 2 jours (pronostics J-1, H-45, règ
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import time
@@ -38,6 +39,9 @@ from statpulse_core.models import Entitlement, Fixture, LedgerEntry, Prediction,
 from statpulse_core.settings import Settings
 from statpulse_engine import demo_ops
 
+VERIFY_SCRIPT = (
+    Path(__file__).parents[3] / "apps" / "web" / "public" / "downloads" / "verify_ledger.py"
+)
 REFERENCE_FILE = Path(__file__).parents[3] / "data" / "reference" / "backtest_reference.json"
 
 START = datetime(2024, 11, 8, 8, 0, tzinfo=UTC)
@@ -119,6 +123,7 @@ def test_openapi_exposes_explicit_v1_schemas() -> None:
         "/v1/track-record/backtest",
         "/v1/ledger/days",
         "/v1/ledger/days/{day}",
+        "/v1/ledger/days/{day}/entries",
     } <= paths
     schemas = spec["components"]["schemas"]
     assert {"Meta", "FixtureSummary", "FixtureDetail", "Prediction", "TrackRecord"} <= set(schemas)
@@ -425,3 +430,68 @@ async def test_app_config_announces_lineups_only_when_flagged_and_live(
     # en démo, jamais annoncé (données rejouées, compositions non récupérées à temps)
     assert (await demo_client.get("/v1/config")).json()["data"] == {"official_lineups": False}
     assert (await live.get("/v1/config", params={"country": "fr"})).status_code == 422
+
+
+async def test_demo_chain_is_verifiable_by_the_public_script(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    """Lignes des jours scellés servies telles qu'elles sont hachées : le script téléchargeable
+    valide la chaîne démo et refuse une ligne altérée (relue par l'API, pas par le moteur)."""
+    _, demo_engine = played
+    client = await client_for(
+        engine=demo_engine, mode="demo", settings=_settings(), store=MemoryStore()
+    )
+    spec = importlib.util.spec_from_file_location("verify_ledger", VERIFY_SCRIPT)
+    assert spec and spec.loader
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    listed = (await client.get("/v1/ledger/days", params={"limit": 60})).json()["data"]
+    sealed = sorted(d["day"] for d in listed["days"] if d["sealed"])
+    assert sealed, "la démo avancée de 2 jours doit avoir des jours scellés"
+
+    days = []
+    for label in sealed:
+        # pagination volontairement petite : toutes les pages doivent se recoller
+        r = await client.get(f"/v1/ledger/days/{label}/entries", params={"limit": 2})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["meta"]["mode"] == "demo"
+        data = body["data"]
+        entries = list(data["entries"])
+        while data["next_after_seq"] is not None:
+            nxt = await client.get(
+                f"/v1/ledger/days/{label}/entries",
+                params={"limit": 2, "after_seq": data["next_after_seq"]},
+            )
+            data = nxt.json()["data"]
+            entries.extend(data["entries"])
+        data["entries"] = entries
+        assert data["chain"] == "demo"
+        days.append(data)
+
+    assert (
+        days[0]["first_seq"] == 1 and days[0]["entries"][0]["prev_hash"] == days[0]["genesis_hash"]
+    )
+    assert sum(len(d["entries"]) for d in days) == days[-1]["last_seq"]
+    assert len(script.verify_days(days)) == len(days)
+
+    altered = json.loads(json.dumps(days))
+    target = next(e for d in altered for e in d["entries"] if e["entry_type"] == "publish")
+    target["payload"]["probabilities"]["home"] += 0.01
+    with pytest.raises(script.Failure):
+        script.verify_days(altered)
+
+    # jour non scellé (futur à l'heure simulée, ou aujourd'hui) : rien n'est servi
+    today = (START + timedelta(days=2)).date().isoformat()
+    assert (await client.get(f"/v1/ledger/days/{today}/entries")).status_code == 404
+    assert (await client.get("/v1/ledger/days/2024-11-20/entries")).status_code == 404
+    # page hors du jour : 404 (jamais mise en cache), pas une page vide acceptée
+    beyond = {"after_seq": days[0]["last_seq"]}
+    assert (
+        await client.get(f"/v1/ledger/days/{sealed[0]}/entries", params=beyond)
+    ).status_code == 404
+    # chaque ligne suit son jour : la chaîne démo a son propre genesis, pas celui de la production
+    assert days[0]["genesis_hash"] == script.GENESIS["demo"] != script.GENESIS["production"]
+    assert (
+        await client.get(f"/v1/ledger/days/{sealed[0]}/entries", params={"limit": 0})
+    ).status_code == 422

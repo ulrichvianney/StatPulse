@@ -3,6 +3,12 @@ import { COMPETITIONS } from "./competitions";
 // Adresse publique du site (métadonnées, sitemap) : `SITE_URL`, domaine à définir.
 export const SITE_URL = process.env.SITE_URL ?? "http://localhost:3000";
 
+/** Adresse publique de l'API (`PUBLIC_API_URL`, sinon celle du serveur), avec `/v1`. À lire
+ * dans une partie dynamique de la page (après `connection()`), jamais dans la partie pré-rendue. */
+export function publicApiBase(): string {
+  return `${(process.env.PUBLIC_API_URL || process.env.API_URL || "http://localhost:8000").replace(/\/+$/, "")}/v1`;
+}
+
 /** Alternates hreflang d'une page (chemin sans la langue, ex. « /track-record »). */
 export function alternates(lang: string, path: string) {
   const suffix = path === "/" ? "" : path;
@@ -18,6 +24,7 @@ export const PUBLIC_PATHS = [
   "/track-record",
   "/methodology",
   "/competitions",
+  "/verify",
   ...COMPETITIONS.map((c) => `/competitions/${c.slug}`),
   "/legal/notice",
   "/legal/privacy",

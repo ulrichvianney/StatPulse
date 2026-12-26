@@ -71,3 +71,15 @@ ne pouvons pas réécrire discrètement.
 
 Variables : `LEDGER_PUBLISH_REPO` (`propriétaire/dépôt`), `LEDGER_PUBLISH_BRANCH` (vide :
 `main`), `LEDGER_PUBLISH_TOKEN`.
+
+## Vérification par le public (phase 5)
+
+- `GET /v1/ledger/days/{jour}/entries` sert les lignes d'un jour scellé telles qu'elles sont
+  hachées (de la ligne qui suit le jour scellé précédent au `last_seq` du jour), paginées par
+  `after_seq`. Un jour non scellé, ou une page hors du jour, donne 404.
+- Le script `apps/web/public/downloads/verify_ledger.py` (bibliothèque standard, téléchargeable
+  sur la page « Vérifier le journal ») recalcule chaque hash et le chaînage entre jours. Il
+  connaît les deux genesis (production et démo) au lieu de les lire dans la réponse. Il compare
+  chaque jour publié au fichier du dépôt public, en suivant le lien `published.url`.
+- Ce que cela prouve : sans le dépôt public, la cohérence du journal servi ; avec lui, qu'un
+  jour publié n'a pas été modifié depuis sa publication. La page le dit en ces termes.

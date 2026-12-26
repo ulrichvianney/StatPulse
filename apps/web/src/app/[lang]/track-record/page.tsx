@@ -26,7 +26,12 @@ export default async function TrackRecordPage({ params }: PageProps<"/[lang]/tra
       <PageTitle title={t.track.title} lead={t.track.lead} />
       <section className="grid gap-4" aria-labelledby="live" data-testid="track-live">
         <h2 id="live" className="font-display text-2xl font-bold">{t.track.liveTitle}</h2>
-        <p className="text-base text-muted">{t.track.liveLead}</p>
+        <p className="text-base text-muted">
+          {t.track.liveLead}{" "}
+          <Link href={`/${lang}/verify`} className="text-primary underline-offset-4 hover:underline">
+            {t.track.sealedLink}
+          </Link>
+        </p>
         <Suspense fallback={<Loading text={t.common.loading} />}>
           <Live locale={lang} />
         </Suspense>

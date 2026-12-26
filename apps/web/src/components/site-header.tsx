@@ -8,6 +8,7 @@ export function SiteHeader({ locale }: { locale: Locale }) {
     { href: `/${locale}/track-record`, label: t.trackRecord },
     { href: `/${locale}/methodology`, label: t.methodology },
     { href: `/${locale}/competitions`, label: t.competitions },
+    { href: `/${locale}/verify`, label: t.verify },
   ];
   return (
     <header className="border-b border-border bg-nav">

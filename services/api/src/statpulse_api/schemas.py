@@ -437,6 +437,39 @@ class LedgerDay(BaseModel):
     published: ExternalPublication | None = None
 
 
+class LedgerChainEntry(BaseModel):
+    """Ligne du journal telle qu'elle est hachée : de quoi recalculer `hash` hors de StatPulse,
+    `sha256(JSON canonique {seq, entry_type, prediction_id, references_seq, reason, payload,
+    created_at} + prev_hash)`, `created_at` écrit en UTC avec microsecondes et suffixe Z."""
+
+    seq: int
+    entry_type: Literal["publish", "cancel", "supersede"]
+    prediction_id: int | None
+    references_seq: int | None
+    reason: str | None
+    payload: dict[str, Any]
+    created_at: str = Field(
+        description="Horodatage canonique haché, ex. 2025-01-14T19:00:00.000000Z"
+    )
+    prev_hash: str
+    hash: str
+
+
+class LedgerDayEntries(BaseModel):
+    """Lignes scellées d'un jour : de `first_seq` (après le jour scellé précédent) à `last_seq`."""
+
+    day: date
+    chain: Literal["production", "demo"]
+    genesis_hash: str = Field(description="prev_hash de la toute première ligne de la chaîne.")
+    first_seq: int
+    last_seq: int
+    last_hash: str
+    entries: list[LedgerChainEntry]
+    next_after_seq: int | None = Field(
+        description="Page suivante : repasser cette valeur dans `after_seq` (absent = fini)."
+    )
+
+
 class LedgerDays(BaseModel):
     """Derniers jours scellés, du plus récent au plus ancien."""
 
