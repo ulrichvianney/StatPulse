@@ -20,4 +20,6 @@ RUN uv sync --frozen --no-dev --no-editable --package statpulse-worker
 RUN useradd --system --uid 10001 --no-create-home app
 USER app
 
-CMD ["celery", "-A", "statpulse_worker.app:app", "worker", "--loglevel=INFO"]
+# Beat intégré (-B) : un seul conteneur worker. La planification reste vide tant que
+# STATPULSE_BEAT_ENABLED n'est pas vrai (docs/adr/0009).
+CMD ["celery", "-A", "statpulse_worker.app:app", "worker", "-B", "--schedule", "/tmp/celerybeat-schedule", "--loglevel=INFO"]

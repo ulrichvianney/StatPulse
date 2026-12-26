@@ -1,8 +1,12 @@
 """Application Celery connectée à Redis."""
 
 import os
+from typing import Any
 
 from celery import Celery
+from celery.schedules import crontab
+
+from statpulse_core.settings import Settings, get_settings
 
 # Lu directement dans l'environnement : le broker doit exister au démarrage du worker.
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
@@ -11,9 +15,38 @@ app = Celery("statpulse", broker=REDIS_URL, backend=REDIS_URL, include=["statpul
 app.conf.timezone = "UTC"
 app.conf.enable_utc = True
 
-# Planification Beat d'exemple, désactivée par défaut (dictionnaire vide).
-# Pour l'activer : app.conf.beat_schedule = EXAMPLE_BEAT_SCHEDULE
+# Planification de production (heures UTC). Chaque tâche est idempotente et prend un verrou : deux
+# déclenchements ne produisent jamais deux effets. Une échéance manquée (worker arrêté) n'est
+# pas rattrapée : la suivante reprend (J-1 manqué = publication tardive au recalcul H-45).
+# Beat est intégré au worker (-B) : UNE seule réplique du conteneur worker (docs/adr/0009).
+PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
+    "night-sync": {"task": "statpulse.night_sync", "schedule": crontab(hour=3, minute=0)},
+    "day-before": {"task": "statpulse.day_before", "schedule": crontab(hour=18, minute=0)},
+    "near-kickoff": {"task": "statpulse.near_kickoff", "schedule": crontab(minute="*/5")},
+    "settle": {"task": "statpulse.settle", "schedule": crontab(minute="*/15")},
+    "seal": {"task": "statpulse.seal", "schedule": crontab(hour=0, minute=5)},
+    "weekly-retrain": {
+        "task": "statpulse.weekly_retrain",
+        "schedule": crontab(day_of_week=1, hour=4, minute=0),
+    },
+}
+# Mode démo : un tick par minute ; sans effet tant que la vitesse en base est nulle ou que la
+# démo n'est pas démarrée. Aucune tâche de production.
+DEMO_SCHEDULE: dict[str, dict[str, Any]] = {
+    "demo-tick": {"task": "statpulse.demo_tick", "schedule": 60.0, "options": {"expires": 55}},
+}
 EXAMPLE_BEAT_SCHEDULE = {
     "ping-every-minute": {"task": "statpulse.ping", "schedule": 60.0},
 }
-app.conf.beat_schedule = {}
+
+
+def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
+    """Vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai (activable par configuration)."""
+    if not settings.statpulse_beat_enabled:
+        return {}
+    if settings.statpulse_mode == "demo":
+        return DEMO_SCHEDULE  # la vitesse réelle est en base (statpulse demo start --speed)
+    return PRODUCTION_SCHEDULE
+
+
+app.conf.beat_schedule = beat_schedule(get_settings())

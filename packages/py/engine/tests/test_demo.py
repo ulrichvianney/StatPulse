@@ -142,7 +142,14 @@ async def test_advance_and_tasks_are_idempotent(
     assert await _count(demo_engine, PredictionSettlement) == settled
     # tick à l'heure simulée courante (vitesse 0) : rien à faire
     tick = await demo_ops.tick(sessions)
-    assert tick.get("published", 0) == 0
+    assert tick == {"skipped": "vitesse nulle : avance manuelle", "errors": []}
+    # une avance en cours : le tick du worker ne fait pas la queue
+    async with sessions() as session, session.begin():
+        await demo.start(session, START + timedelta(days=2), speed=24)
+    async with demo_ops._run_lock(sessions) as got:
+        assert got
+        busy = await demo_ops.tick(sessions)
+    assert busy["skipped"] == "avance démo déjà en cours"
     status = await demo_ops.status(sessions)
     assert status["entries"] == entries and status["track_record"]["settled"] == settled
 

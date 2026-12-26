@@ -13,7 +13,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock, demo
 from statpulse_core.models import (
@@ -51,14 +51,26 @@ async def _require_demo(session: AsyncSession) -> str:
 
 
 @asynccontextmanager
-async def _run_lock(sessions: Sessions) -> AsyncIterator[None]:
-    async with sessions() as guard:
-        await guard.execute(text("SELECT pg_advisory_lock(:k)").bindparams(k=DEMO_RUN_LOCK))
-        await guard.commit()  # verrou de session : pas de transaction ouverte pendant le run
+async def _run_lock(sessions: Sessions, *, wait: bool = True) -> AsyncIterator[bool]:
+    """Verrou de session PostgreSQL sur une connexion dédiée, gardée jusqu'à la fin du run.
+
+    La connexion est en autocommit : pas de transaction ouverte pendant le run, et elle ne
+    retourne pas au pool tant que le verrou est tenu (sinon une autre session pourrait le
+    réacquérir sur la même connexion, les verrous de session étant réentrants).
+    """
+    engine: AsyncEngine = sessions.kw["bind"]
+    async with engine.connect() as raw:
+        conn = await raw.execution_options(isolation_level="AUTOCOMMIT")
+        sql = "SELECT pg_advisory_lock(:k)" if wait else "SELECT pg_try_advisory_lock(:k)"
+        result = (await conn.execute(text(sql).bindparams(k=DEMO_RUN_LOCK))).scalar()
+        got = wait or bool(result)
         try:
-            yield
+            yield got
         finally:
-            await guard.execute(text("SELECT pg_advisory_unlock(:k)").bindparams(k=DEMO_RUN_LOCK))
+            if got:
+                await conn.execute(
+                    text("SELECT pg_advisory_unlock(:k)").bindparams(k=DEMO_RUN_LOCK)
+                )
 
 
 async def last_entry_time(session: AsyncSession) -> datetime | None:
@@ -67,9 +79,11 @@ async def last_entry_time(session: AsyncSession) -> datetime | None:
 
 
 async def _run_until(
-    sessions: Sessions, target: datetime | None, delta: timedelta
+    sessions: Sessions, target: datetime | None, delta: timedelta, *, wait: bool = True
 ) -> dict[str, Any]:
-    async with _run_lock(sessions):
+    async with _run_lock(sessions, wait=wait) as got:
+        if not got:  # worker : une avance est déjà en cours, ce tick s'efface
+            return {"skipped": "avance démo déjà en cours", "errors": []}
         async with sessions() as session:
             await _require_demo(session)
             state = await demo.get_state(session)
@@ -94,13 +108,20 @@ async def advance(sessions: Sessions, delta: timedelta) -> dict[str, Any]:
 
 
 async def tick(sessions: Sessions) -> dict[str, Any]:
-    """Worker démo : exécute ce qui est dû jusqu'à l'heure simulée courante (vitesse > 0)."""
+    """Worker démo : exécute ce qui est dû jusqu'à l'heure simulée courante.
+
+    Sans effet (et sans erreur) si la démo n'est pas démarrée ou si sa vitesse en base est
+    nulle (avance manuelle) ; ne fait jamais la queue derrière une avance en cours.
+    """
     async with sessions() as session:
+        await _require_demo(session)
         state = await demo.get_state(session)
         if state is None:
-            raise demo.DemoNotStarted("horloge démo absente")
+            return {"skipped": "démo non démarrée", "errors": []}
+        if state.speed <= 0:
+            return {"skipped": "vitesse nulle : avance manuelle", "errors": []}
         now = demo.clock_of(state).now()
-    return await _run_until(sessions, now, timedelta())
+    return await _run_until(sessions, now, timedelta(), wait=False)
 
 
 async def status(sessions: Sessions) -> dict[str, Any]:
@@ -135,7 +156,7 @@ async def start(sessions: Sessions, when: datetime, speed: float = 0.0) -> str |
     produirait des lignes datées après des coups d'envoi : il faut d'abord `reset`. Renvoie
     l'instant qui bloque, ou None si l'horloge a été démarrée.
     """
-    async with _run_lock(sessions), sessions() as session, session.begin():
+    async with _run_lock(sessions) as _, sessions() as session, session.begin():
         await _require_demo(session)
         limits: list[datetime] = []
         last = await last_entry_time(session)
@@ -159,7 +180,7 @@ async def reset(sessions: Sessions) -> str:
 
     Sous le verrou des avances : jamais au milieu d'un `tick` ou d'un `advance`.
     """
-    async with _run_lock(sessions), sessions() as session, session.begin():
+    async with _run_lock(sessions) as _, sessions() as session, session.begin():
         schema = await _require_demo(session)
         names = ", ".join(f'"{schema}".{t}' for t in CHAIN_TABLES)
         for table in CHAIN_TABLES:
