@@ -116,7 +116,7 @@ function FixtureRow({ fixture: f, locale }: { fixture: Schemas["FixtureSummary"]
       </div>
       <h3 className="flex flex-wrap items-center justify-between gap-2 font-display text-lg font-semibold">
         <span>{f.home.name}</span>
-        <span className="text-sm font-normal text-subtle">{t.competitions.vs}</span>
+        <span className="text-sm font-normal text-faint">{t.competitions.vs}</span>
         <span>{f.away.name}</span>
       </h3>
       {probs ? (

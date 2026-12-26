@@ -77,3 +77,69 @@ jobs:
         run: |
           pnpm gen:api
           git diff --exit-code -- services/api/openapi.json packages/ts/api-client
+
+  e2e:
+    # Site public et back-office de bout en bout (Playwright headless, profil temporaire) sur une
+    # base jetable remplie de données synthétiques (services/api/scripts/e2e_seed.py).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Base jetable du service ci : sans valeur secrète (conteneur éphémère).
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Installer les dépendances et Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          uv sync --frozen
+          pnpm --filter @statpulse/web exec playwright install --with-deps chromium
+
+      - name: Base jetable (migrations, démo synthétique, comptes de test)
+        run: |
+          # clé tirée à chaque exécution : jamais de valeur dans le dépôt
+          echo "ADMIN_SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "E2E_ACCOUNTS=$RUNNER_TEMP/e2e-accounts.json" >> "$GITHUB_ENV"
+      - run: |
+          uv run alembic upgrade head
+          STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out "$E2E_ACCOUNTS"
+
+      - name: Construire le site
+        run: pnpm --filter @statpulse/web build
+
+      - name: Playwright (site public, back-office, script de vérification)
+        run: pnpm --filter @statpulse/web test:e2e
+
+      - name: Rapport Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7

@@ -61,3 +61,8 @@ Thumbs.db
 
 # --- Fichiers locaux de Claude Code
 .claude/settings.local.json
+
+# Playwright (apps/web/e2e) : rapports, traces et comptes de test générés
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/blob-report/
