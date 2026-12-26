@@ -1,12 +1,17 @@
 // Trois onglets : Matchs, Track record, Compte. Le VIP s'ouvre depuis l'en-tête et les contenus
 // verrouillés (pas d'onglet dédié).
+import { Redirect } from "expo-router";
 import { Tabs } from "expo-router/tabs";
 import { colors, fonts } from "@statpulse/ui-tokens";
 import { ChartIcon, MatchesIcon, UserIcon } from "@/components/icons";
 import { useMessages } from "@/stores/locale";
+import { useOnboardingStore } from "@/stores/onboarding";
 
 export default function TabsLayout() {
   const t = useMessages();
+  const { done, hydrated } = useOnboardingStore();
+  if (!hydrated) return null;
+  if (!done) return <Redirect href="/onboarding" />;
   return (
     <Tabs
       screenOptions={{
