@@ -76,3 +76,17 @@ async def test_errors_never_leak_the_token() -> None:
     assert TOKEN not in str(exc2.value)
     with pytest.raises(ValueError):
         GitHubLedgerPublisher("pas-un-depot", TOKEN)
+
+
+async def test_unexpected_answers_are_provider_errors() -> None:
+    answers = [
+        httpx.Response(200, text="<html>"),  # pas du JSON
+        httpx.Response(200, json=[{"name": "x"}]),  # un dossier
+        httpx.Response(200, json={"type": "file", "content": "!!!"}),  # base64 invalide
+    ]
+    for answer in answers:
+        transport = httpx.MockTransport(lambda request, a=answer: a)
+        pub = GitHubLedgerPublisher("org/statpulse-ledger", TOKEN, transport=transport)
+        with pytest.raises(ProviderError, match="réponse inattendue"):
+            await pub.publish("days/2025/2025-01-15.json", b"{}\n", "msg")
+        await pub.aclose()

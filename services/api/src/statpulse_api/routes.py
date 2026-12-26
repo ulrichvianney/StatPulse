@@ -297,7 +297,10 @@ async def get_ledger_day(
     async def produce(now: datetime) -> dict[str, Any]:
         if day > now.astimezone(UTC).date():
             raise HTTPException(404, "jour dans le futur")
-        found = await queries.ledger_day(session, day, now, runtime(request).mode)
-        return {"data": found, "_ttl": LONG_TTL if found.sealed else 30}
+        mode = runtime(request).mode
+        found = await queries.ledger_day(session, day, now, mode)
+        # scellé mais pas encore publié (00:05 -> 00:20, ou publication en pause) : TTL court
+        final = found.sealed and (found.published is not None or mode == "demo")
+        return {"data": found, "_ttl": LONG_TTL if final else 60}
 
     return await serve(request, response, session, produce)

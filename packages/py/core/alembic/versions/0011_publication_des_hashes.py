@@ -1,6 +1,7 @@
 """Publication externe des hashes quotidiens (dépôt public `statpulse-ledger`).
 
-Table du schéma `public` uniquement : la chaîne démo n'est jamais publiée.
+Table du schéma `public` uniquement : la chaîne démo n'est jamais publiée. En ajout seul, comme
+le journal (fonction `refuse_modification` de la migration 0007).
 
 Revision ID: 0011
 Revises: 0010
@@ -30,7 +31,17 @@ def upgrade() -> None:
             "published_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
         ),
     )
+    op.execute(
+        "CREATE TRIGGER ledger_publications_no_update_delete BEFORE UPDATE OR DELETE ON "
+        "ledger_publications FOR EACH ROW EXECUTE FUNCTION refuse_modification()"
+    )
+    op.execute(
+        "CREATE TRIGGER ledger_publications_no_truncate BEFORE TRUNCATE ON ledger_publications "
+        "FOR EACH STATEMENT EXECUTE FUNCTION refuse_modification()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS ledger_publications_no_truncate ON ledger_publications")
+    op.execute("DROP TRIGGER IF EXISTS ledger_publications_no_update_delete ON ledger_publications")
     op.drop_table("ledger_publications")

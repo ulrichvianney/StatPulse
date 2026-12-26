@@ -12,8 +12,8 @@ fait foi contre la base.
 from __future__ import annotations
 
 import base64
+import binascii
 from dataclasses import dataclass
-from typing import Any
 
 import httpx
 
@@ -34,6 +34,18 @@ class Published:
     created: bool  # False : le fichier identique existait déjà
 
 
+def _decoded(response: httpx.Response, path: str) -> bytes:
+    """Contenu d'un fichier lu par l'API Contents ; toute autre forme est une erreur fournisseur."""
+    try:
+        body = response.json()
+        if not isinstance(body, dict) or body.get("type") not in (None, "file"):
+            raise ValueError("pas un fichier")
+        # GitHub coupe le base64 par des sauts de ligne : on les retire, puis décodage strict
+        return base64.b64decode("".join(str(body.get("content", "")).split()), validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ProviderError(f"GitHub : réponse inattendue pour {path}") from exc
+
+
 class GitHubLedgerPublisher:
     def __init__(
         self,
@@ -49,7 +61,7 @@ class GitHubLedgerPublisher:
         self.branch = branch
         self.client = httpx.AsyncClient(
             base_url=API,
-            timeout=20,
+            timeout=httpx.Timeout(10, connect=5),
             transport=transport,
             headers={
                 "Authorization": f"Bearer {token}",
@@ -72,8 +84,7 @@ class GitHubLedgerPublisher:
         try:
             current = await self.client.get(endpoint, params={"ref": self.branch})
             if current.status_code == 200:
-                body: dict[str, Any] = current.json()
-                existing = base64.b64decode(body.get("content", ""))
+                existing = _decoded(current, path)
                 if existing != content:
                     raise LedgerPublishConflict(
                         f"{path} existe déjà dans {self.repo} avec un autre contenu"

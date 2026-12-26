@@ -265,7 +265,6 @@ class ExternalPublication(BaseModel):
     url: str
     commit_sha: str | None
     published_at: datetime
-    matches: bool = Field(description="Le hash publié est identique au hash scellé en base.")
 
 
 class LedgerDay(BaseModel):

@@ -1033,19 +1033,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Published At"
-          },
-          "matches": {
-            "type": "boolean",
-            "title": "Matches",
-            "description": "Le hash publié est identique au hash scellé en base."
           }
         },
         "type": "object",
         "required": [
           "url",
           "commit_sha",
-          "published_at",
-          "matches"
+          "published_at"
         ],
         "title": "ExternalPublication",
         "description": "Copie publique du hash du jour, hors de notre base (dépôt `statpulse-ledger`)."

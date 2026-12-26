@@ -445,7 +445,6 @@ async def ledger_day(
                 url=pub.url,
                 commit_sha=pub.commit_sha,
                 published_at=pub.published_at,
-                matches=pub.last_hash == sealed.last_hash,
             )
     return schemas.LedgerDay(
         day=day,

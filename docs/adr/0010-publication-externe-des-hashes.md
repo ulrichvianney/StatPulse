@@ -26,12 +26,19 @@ ne pouvons pas réécrire discrètement.
      donc sans effet ;
    - s'il existe avec un autre contenu, c'est un **conflit** : la tâche échoue (`failed`) sans
      rien écrire, et il faut l'examiner, car notre base ou le dépôt a divergé ;
-   - un 422 (course entre deux écritures) est relu une fois.
+   - un 422 (course entre deux écritures) est relu une fois ;
+   - la commande manuelle et la tâche partagent le même verrou, et l'enregistrement en base
+     ignore un jour déjà enregistré ;
+   - le texte de vérification fait partie du contenu publié : il est figé (`VERIFY_TEXT`), le
+     modifier ferait diverger les fichiers déjà publiés.
 3. **Trace en base** : table `ledger_publications` (migration 0011), une ligne par jour publié,
-   avec le chemin, l'URL, le commit et l'heure de publication. Elle sert d'idempotence et
-   alimente `/v1/ledger/days/{day}` (champ `published`, en mode normal seulement).
+   avec le chemin, l'URL, le commit et l'heure de publication. Elle est en ajout seul (trigger,
+   comme le journal), sert d'idempotence et alimente `/v1/ledger/days/{day}` (champ `published`,
+   en mode normal seulement). Ce champ dit où et quand le hash a été déposé ; il ne relit pas
+   GitHub : la vérification se fait en comparant le fichier public à `last_hash`. Un jour scellé
+   pas encore publié n'est mis en cache qu'une minute.
 4. **Planification** : tâche `statpulse.publish_hashes` à 00:20 UTC, après le scellement de
-   00:05. Elle publie au plus 30 jours en attente par exécution, du plus ancien au plus récent,
+   00:05. Elle publie au plus 10 jours en attente par exécution, du plus ancien au plus récent,
    ce qui permet de rattraper un retard progressivement. Elle s'exécute sous verrou et laisse
    une ligne `job_runs`.
    - Si le dépôt ou le jeton n'est pas configuré, la tâche répond `disabled` sans erreur ni ligne `job_runs`.

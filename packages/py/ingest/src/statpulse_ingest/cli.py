@@ -427,7 +427,10 @@ def ledger_publish(
             return {"pending": [d.day.isoformat() for d in days], "published": 0}
         publisher = ledger_publication.build_publisher(get_settings())
         try:
-            return await ledger_publication.publish_pending(sessions, publisher)
+            async with ledger_publication.publication_lock(sessions) as got:
+                if not got:
+                    return {"skipped": "publication déjà en cours (worker)"}
+                return await ledger_publication.publish_pending(sessions, publisher)
         finally:
             await publisher.aclose()
 

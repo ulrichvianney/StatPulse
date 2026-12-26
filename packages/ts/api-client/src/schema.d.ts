@@ -453,11 +453,6 @@ export interface components {
              * Format: date-time
              */
             published_at: string;
-            /**
-             * Matches
-             * @description Le hash publié est identique au hash scellé en base.
-             */
-            matches: boolean;
         };
         /** Factor */
         Factor: {

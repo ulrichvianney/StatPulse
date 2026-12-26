@@ -7,12 +7,16 @@ n'est jamais publiée.
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core.models import LedgerDailyHash, LedgerEntry, LedgerPublication
 from statpulse_core.settings import Settings
@@ -20,7 +24,30 @@ from statpulse_engine import ledger
 from statpulse_providers.github_ledger import GitHubLedgerPublisher
 
 Sessions = async_sessionmaker[AsyncSession]
-BATCH = 30  # jours publiés au plus par exécution (rattrapage progressif)
+BATCH = 10  # jours publiés au plus par exécution (rattrapage progressif, sous la limite de temps)
+# Fait partie du contenu publié : NE JAMAIS LE MODIFIER (les fichiers déjà publiés divergeraient).
+VERIFY_TEXT = "Recalculer la chaîne (sha256) jusqu'à last_seq doit redonner last_hash."
+
+
+# même clé que le verrou de la tâche `publish_hashes` du worker (scheduled.lock_key)
+LOCK_KEY = int.from_bytes(
+    hashlib.sha256(b"statpulse:task:publish_hashes").digest()[:8], "big", signed=True
+)
+
+
+@asynccontextmanager
+async def publication_lock(sessions: Sessions) -> AsyncIterator[bool]:
+    """Verrou de la commande manuelle, partagé avec la tâche planifiée (connexion dédiée)."""
+    engine: AsyncEngine = sessions.kw["bind"]
+    async with engine.connect() as raw:
+        conn = await raw.execution_options(isolation_level="AUTOCOMMIT")
+        sql = text("SELECT pg_try_advisory_lock(:k)").bindparams(k=LOCK_KEY)
+        got = bool((await conn.execute(sql)).scalar())
+        try:
+            yield got
+        finally:
+            if got:
+                await conn.execute(text("SELECT pg_advisory_unlock(:k)").bindparams(k=LOCK_KEY))
 
 
 class PublicationDisabled(Exception):
@@ -41,7 +68,7 @@ def day_document(day: date, last_seq: int, last_hash: str, entries: int) -> byte
         "last_hash": last_hash,
         "entries_that_day": entries,
         "genesis_hash": ledger.genesis_hash("normal"),
-        "verify": "Recalculer la chaîne (sha256) jusqu'à last_seq doit redonner last_hash.",
+        "verify": VERIFY_TEXT,
     }
     return (json.dumps(doc, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode()
 
@@ -50,6 +77,8 @@ def build_publisher(settings: Settings) -> GitHubLedgerPublisher:
     token = settings.ledger_publish_token
     if not settings.ledger_publish_repo or token is None or not token.get_secret_value():
         raise PublicationDisabled("LEDGER_PUBLISH_REPO et LEDGER_PUBLISH_TOKEN non configurés")
+    if settings.ledger_publish_repo.count("/") != 1:
+        raise PublicationDisabled("LEDGER_PUBLISH_REPO doit être de la forme propriétaire/dépôt")
     return GitHubLedgerPublisher(
         settings.ledger_publish_repo,
         token.get_secret_value(),
@@ -85,9 +114,7 @@ def ledger_day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
-async def publish_pending(
-    sessions: Sessions, publisher: GitHubLedgerPublisher, *, dry_run: bool = False
-) -> dict[str, Any]:
+async def publish_pending(sessions: Sessions, publisher: GitHubLedgerPublisher) -> dict[str, Any]:
     """Publie les jours scellés en attente ; un conflit arrête tout (alerte à traiter)."""
     async with sessions() as session:
         days = await pending(session)
@@ -95,8 +122,6 @@ async def publish_pending(
             (d.day, day_document(d.day, d.last_seq, d.last_hash, await _entries(session, d.day)))
             for d in days
         ]
-    if dry_run:
-        return {"pending": [day.isoformat() for day, _ in docs], "published": 0}
     published = 0
     already = 0
     for (day, content), sealed in zip(docs, days, strict=True):
@@ -104,14 +129,17 @@ async def publish_pending(
             day_path(day), content, f"Journal StatPulse : hash scellé du {day.isoformat()}"
         )
         async with sessions() as session, session.begin():
-            session.add(
-                LedgerPublication(
+            # une publication concurrente (commande manuelle) a pu l'enregistrer : sans effet
+            await session.execute(
+                insert(LedgerPublication)
+                .values(
                     day=day,
                     last_hash=sealed.last_hash,
                     path=result.path,
                     url=result.url,
                     commit_sha=result.commit_sha,
                 )
+                .on_conflict_do_nothing(index_elements=["day"])
             )
         published += int(result.created)
         already += int(not result.created)
