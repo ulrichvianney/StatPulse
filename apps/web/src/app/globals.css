@@ -1,2 +1,17 @@
 @import "tailwindcss";
 @import "@statpulse/ui-tokens/theme.css";
+
+/* largeurs proportionnelles (barres de probabilité, calibration) : classes générées à l'avance */
+@source inline("w-[{0..100}%]");
+
+/* Web : les familles du thème partagé portent les noms des polices natives de l'app ; ici elles
+   pointent vers les polices chargées par next/font (Space Grotesk, Inter). */
+@theme inline {
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+  --font-display-semibold: var(--font-space-grotesk), system-ui, sans-serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+  --font-body-medium: var(--font-inter), system-ui, sans-serif;
+  --font-body-semibold: var(--font-inter), system-ui, sans-serif;
+  --font-body-bold: var(--font-inter), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+}
