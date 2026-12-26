@@ -120,10 +120,18 @@ class Runtime:
     store: Store
     settings: Settings
     sessions: async_sessionmaker[AsyncSession] | None = None
+    verifier: Any = None  # vérificateur des jetons Apple/Google (tests : un faux)
 
     def __post_init__(self) -> None:
         if self.engine is not None and self.sessions is None:
             self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    def id_verifier(self) -> Any:
+        if self.verifier is None:
+            from statpulse_api.auth import JwksVerifier
+
+            self.verifier = JwksVerifier(self.settings)
+        return self.verifier
 
 
 def runtime(request: Request) -> Runtime:
@@ -181,9 +189,12 @@ async def rate_limit(request: Request, response: Response) -> None:
     if limit <= 0:
         return
     window = int(time.time() // 60)
-    key = f"rl:{client_key(request, rt.settings)}:{window}"
+    identities = [client_key(request, rt.settings)]
+    user = _token_subject(request, rt.settings)
+    if user is not None:  # par IP et par compte : changer d'IP ne contourne pas la limite
+        identities.append("user:" + user)
     try:
-        count = await rt.store.incr(key, 60)
+        count = max([await rt.store.incr(f"rl:{i}:{window}", 60) for i in identities])
     except Exception:
         log.warning("compteur de débit indisponible : requête acceptée")
         return
@@ -200,6 +211,46 @@ async def rate_limit(request: Request, response: Response) -> None:
         )
     response.headers["X-RateLimit-Limit"] = str(limit)
     response.headers["X-RateLimit-Remaining"] = str(limit - count)
+
+
+def _token_subject(request: Request, settings: Settings) -> str | None:
+    """Compte du jeton d'accès s'il est valide (sinon None : le 401 vient plus tard)."""
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token or settings.jwt_secret is None:
+        return None
+    try:
+        import jwt
+
+        claims = jwt.decode(
+            token.strip(),
+            settings.jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+            issuer="statpulse",
+        )
+    except Exception:
+        return None
+    sub = claims.get("sub")
+    return str(sub) if sub and claims.get("typ") == "access" else None
+
+
+async def auth_rate_limit(request: Request) -> None:
+    """Limite stricte des routes de connexion (devinette de mots de passe), par IP."""
+    rt = runtime(request)
+    limit = rt.settings.auth_rate_limit_per_minute
+    if limit <= 0:
+        return
+    window = int(time.time() // 60)
+    try:
+        count = await rt.store.incr(f"rl-auth:{client_key(request, rt.settings)}:{window}", 60)
+    except Exception:
+        return
+    if count > limit:
+        raise HTTPException(
+            429,
+            "trop de tentatives : réessayer dans une minute",
+            headers={"Retry-After": str(60 - int(time.time() % 60))},
+        )
 
 
 def cache_key(mode: Mode, epoch: str, path: str, params: dict[str, Any]) -> str:

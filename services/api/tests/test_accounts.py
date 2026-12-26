@@ -1,0 +1,333 @@
+"""Comptes, jetons, connexion Apple/Google, webhooks RevenueCat, suppression de compte.
+
+Les droits VIP ne viennent que des webhooks (règle 4) ; aucune donnée fournisseur réelle.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import httpx
+import jwt
+import pytest
+import pytest_asyncio
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from statpulse_api import auth
+from statpulse_api.main import create_app
+from statpulse_api.runtime import MemoryStore
+from statpulse_core.models import RefreshToken, RevenueCatEvent, User
+from statpulse_core.settings import Settings
+
+SECRET = "rc-test-secret"
+ADULT = (date.today() - timedelta(days=365 * 30)).isoformat()
+
+
+def settings(**overrides: Any) -> Settings:
+    base: dict[str, Any] = {
+        "database_url": None,
+        "redis_url": None,
+        "jwt_secret": "j" * 48,
+        "revenuecat_webhook_secret": SECRET,
+        "auth_rate_limit_per_minute": 1000,
+        **overrides,
+    }
+    return Settings(_env_file=None, **base)  # type: ignore[call-arg]
+
+
+class FakeVerifier:
+    """Jeton d'identité factice : `ok:<sub>` est valide, le reste est refusé."""
+
+    async def verify(self, provider: auth.Provider, token: str) -> auth.Identity:
+        if not token.startswith("ok:"):
+            raise auth.AuthError("jeton d'identité invalide")
+        return auth.Identity(provider, token[3:])
+
+
+@pytest_asyncio.fixture
+async def api(migrated: tuple[AsyncEngine, str]) -> AsyncIterator[tuple[httpx.AsyncClient, Any]]:
+    engine, _ = migrated
+    app = create_app(
+        engine=engine,
+        mode="normal",
+        settings=settings(),
+        store=MemoryStore(),
+        verifier=FakeVerifier(),
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        yield client, engine
+
+
+async def _register(client: httpx.AsyncClient, email: str = "a@example.com") -> dict[str, Any]:
+    r = await client.post(
+        "/v1/auth/register",
+        json={"email": email, "password": "un-mot-de-passe", "birth_date": ADULT, "country": "FR"},
+    )
+    assert r.status_code == 201, r.text
+    body: dict[str, Any] = r.json()
+    return body
+
+
+def _bearer(tokens: dict[str, Any]) -> dict[str, str]:
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+def _event(
+    user: str, kind: str, at: datetime, expires: datetime | None, **extra: Any
+) -> dict[str, Any]:
+    return {
+        "api_version": "1.0",
+        "event": {
+            "id": extra.pop("id", uuid.uuid4().hex),
+            "type": kind,
+            "app_user_id": user,
+            "entitlement_ids": ["vip"],
+            "product_id": "statpulse_vip_monthly",
+            "event_timestamp_ms": int(at.timestamp() * 1000),
+            "expiration_at_ms": None if expires is None else int(expires.timestamp() * 1000),
+            "environment": "PRODUCTION",
+            **extra,
+        },
+    }
+
+
+async def _hook(
+    client: httpx.AsyncClient, body: dict[str, Any], secret: str = SECRET
+) -> httpx.Response:
+    return await client.post(
+        "/v1/webhooks/revenuecat", json=body, headers={"Authorization": f"Bearer {secret}"}
+    )
+
+
+async def test_register_login_and_age_check(api: tuple[httpx.AsyncClient, Any]) -> None:
+    client, engine = api
+    tokens = await _register(client)
+    me = (await client.get("/v1/me", headers=_bearer(tokens))).json()
+    assert me["email"] == "a@example.com" and me["vip"] is False
+    assert me["providers"] == ["password"] and me["country"] == "FR"
+    # e-mail normalisé : doublon refusé
+    r = await client.post(
+        "/v1/auth/register",
+        json={
+            "email": "A@Example.com",
+            "password": "un-mot-de-passe",
+            "birth_date": ADULT,
+            "country": "FR",
+        },
+    )
+    assert r.status_code == 409
+    minor = (date.today() - timedelta(days=365 * 17)).isoformat()
+    r = await client.post(
+        "/v1/auth/register",
+        json={"email": "b@example.com", "password": "x" * 12, "birth_date": minor, "country": "FR"},
+    )
+    assert r.status_code == 422
+    async with AsyncSession(engine) as session:
+        user = (await session.execute(select(User))).scalar_one()
+        assert user.password_hash and user.password_hash.startswith("$argon2")
+        assert not hasattr(user, "birth_date")  # la date de naissance n'est pas conservée
+    ok = await client.post(
+        "/v1/auth/login", json={"email": "a@example.com", "password": "un-mot-de-passe"}
+    )
+    assert ok.status_code == 200
+    for email, password in (("a@example.com", "mauvais-mdp"), ("x@example.com", "un-mot-de-passe")):
+        r = await client.post("/v1/auth/login", json={"email": email, "password": password})
+        assert r.status_code == 401
+    assert (await client.get("/v1/me")).status_code == 401
+    bad = {"Authorization": "Bearer pas-un-jeton"}
+    assert (await client.get("/v1/me", headers=bad)).status_code == 401
+
+
+async def test_refresh_rotation_and_reuse_detection(api: tuple[httpx.AsyncClient, Any]) -> None:
+    client, _ = api
+    tokens = await _register(client)
+    first = await client.post("/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert first.status_code == 200
+    rotated = first.json()
+    assert rotated["refresh_token"] != tokens["refresh_token"]
+    # rejouer l'ancien jeton = vol présumé : toute la famille est révoquée
+    reused = await client.post("/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert reused.status_code == 401
+    after = await client.post("/v1/auth/refresh", json={"refresh_token": rotated["refresh_token"]})
+    assert after.status_code == 401
+    # déconnexion : le jeton ne sert plus
+    again = await _register(client, "c@example.com")
+    assert (
+        await client.post("/v1/auth/logout", json={"refresh_token": again["refresh_token"]})
+    ).status_code == 204
+    r = await client.post("/v1/auth/refresh", json={"refresh_token": again["refresh_token"]})
+    assert r.status_code == 401
+
+
+async def test_social_login_requires_profile_then_reuses_account(
+    api: tuple[httpx.AsyncClient, Any],
+) -> None:
+    client, _ = api
+    r = await client.post("/v1/auth/apple", json={"id_token": "ok:apple-sub-1"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "profile_required"
+    assert (await client.post("/v1/auth/apple", json={"id_token": "forgé"})).status_code == 401
+    created = await client.post(
+        "/v1/auth/apple",
+        json={"id_token": "ok:apple-sub-1", "birth_date": ADULT, "country": "BE", "locale": "en"},
+    )
+    assert created.status_code == 200
+    again = await client.post("/v1/auth/apple", json={"id_token": "ok:apple-sub-1"})
+    me1 = (await client.get("/v1/me", headers=_bearer(created.json()))).json()
+    me2 = (await client.get("/v1/me", headers=_bearer(again.json()))).json()
+    assert me1["id"] == me2["id"] and me1["providers"] == ["apple"] and me1["email"] is None
+    # même sujet chez Google : un autre compte (identités séparées par fournisseur)
+    google = await client.post(
+        "/v1/auth/google",
+        json={"id_token": "ok:apple-sub-1", "birth_date": ADULT, "country": "FR"},
+    )
+    me3 = (await client.get("/v1/me", headers=_bearer(google.json()))).json()
+    assert me3["id"] != me1["id"]
+
+
+async def test_revenuecat_webhook_is_authenticated_idempotent_and_ordered(
+    api: tuple[httpx.AsyncClient, Any],
+) -> None:
+    client, engine = api
+    tokens = await _register(client)
+    user = (await client.get("/v1/me", headers=_bearer(tokens))).json()["id"]
+    now = datetime.now(UTC) - timedelta(minutes=1)  # événements déjà survenus
+    purchase = _event(user, "INITIAL_PURCHASE", now, now + timedelta(days=30), id="evt-1")
+    assert (await _hook(client, purchase, secret="faux")).status_code == 401
+    assert (await client.post("/v1/webhooks/revenuecat", json=purchase)).status_code == 401
+    assert (await _hook(client, purchase)).json()["status"] == "applied"
+    assert (await _hook(client, purchase)).json()["status"] == "duplicate"
+    me = (await client.get("/v1/me", headers=_bearer(tokens))).json()
+    assert me["vip"] is True and me["entitlements"][0]["active"] is True
+    # un événement plus ancien que le dernier appliqué ne change rien
+    old = _event(user, "EXPIRATION", now - timedelta(hours=1), now - timedelta(hours=1))
+    assert (await _hook(client, old)).json()["status"] == "stale"
+    assert (await client.get("/v1/me", headers=_bearer(tokens))).json()["vip"] is True
+    # expiration plus récente : droit inactif
+    expired = _event(user, "EXPIRATION", now + timedelta(seconds=1), None)
+    assert (await _hook(client, expired)).json()["status"] == "applied"
+    assert (await client.get("/v1/me", headers=_bearer(tokens))).json()["vip"] is False
+    # compte inconnu, identifiant anonyme, événement de test : inscrits mais ignorés
+    for body in (
+        _event(str(uuid.uuid4()), "RENEWAL", now, now + timedelta(days=30)),
+        _event("$RCAnonymousID:abc", "RENEWAL", now, now + timedelta(days=30)),
+        _event(user, "TEST", now, None),
+    ):
+        assert (await _hook(client, body)).json()["status"] == "ignored"
+    assert (await _hook(client, {"event": {"type": "RENEWAL"}})).status_code == 400
+    async with AsyncSession(engine) as session:
+        total = (await session.execute(select(func.count()).select_from(RevenueCatEvent))).scalar()
+    assert total == 6  # chaque événement reçu est journalisé une fois
+
+
+async def test_sandbox_purchase_never_grants_in_production(migrated: Any) -> None:
+    engine, _ = migrated
+    app = create_app(
+        engine=engine, mode="normal", settings=settings(app_env="production"), store=MemoryStore()
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client,
+    ):
+        tokens = await _register(client)
+        user = (await client.get("/v1/me", headers=_bearer(tokens))).json()["id"]
+        now = datetime.now(UTC)
+        body = _event(
+            user, "INITIAL_PURCHASE", now, now + timedelta(days=30), environment="SANDBOX"
+        )
+        assert (await _hook(client, body)).json()["status"] == "ignored"
+        assert (await client.get("/v1/me", headers=_bearer(tokens))).json()["vip"] is False
+
+
+async def test_delete_account_erases_personal_data(api: tuple[httpx.AsyncClient, Any]) -> None:
+    client, engine = api
+    tokens = await _register(client)
+    user = (await client.get("/v1/me", headers=_bearer(tokens))).json()["id"]
+    now = datetime.now(UTC)
+    await _hook(client, _event(user, "INITIAL_PURCHASE", now, now + timedelta(days=30), id="e9"))
+    assert (await client.delete("/v1/me", headers=_bearer(tokens))).status_code == 204
+    # le jeton d'accès encore valide ne donne plus rien
+    assert (await client.get("/v1/me", headers=_bearer(tokens))).status_code == 401
+    async with AsyncSession(engine) as session:
+        assert (await session.execute(select(func.count()).select_from(User))).scalar() == 0
+        assert (await session.execute(select(func.count()).select_from(RefreshToken))).scalar() == 0
+        event = await session.get(RevenueCatEvent, "e9")
+        assert event is not None and event.app_user_id is None and event.payload == {}
+    # rejouer le webhook après suppression : idempotent, ne recrée rien
+    replay = _event(user, "INITIAL_PURCHASE", now, now + timedelta(days=30), id="e9")
+    assert (await _hook(client, replay)).json()["status"] == "duplicate"
+    login = await client.post(
+        "/v1/auth/login", json={"email": "a@example.com", "password": "un-mot-de-passe"}
+    )
+    assert login.status_code == 401
+
+
+# --------------------------------------------------------------------------- sans base
+
+
+class _Key:
+    def __init__(self, key: Any) -> None:
+        self.key = key
+
+
+def _signed(private: Any, **claims: Any) -> str:
+    now = int(datetime.now(UTC).timestamp())
+    base = {"iss": "https://appleid.apple.com", "aud": "com.statpulse.app", "sub": "s-1"}
+    return jwt.encode({"iat": now, "exp": now + 600, **base, **claims}, private, algorithm="RS256")
+
+
+async def test_jwks_verifier_checks_signature_issuer_audience_and_expiry() -> None:
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    verifier = auth.JwksVerifier(settings(apple_client_ids="com.statpulse.app"))
+
+    class FakeJwks:
+        def get_signing_key_from_jwt(self, token: str) -> _Key:
+            return _Key(private.public_key())
+
+    verifier.clients["apple"] = FakeJwks()  # type: ignore[assignment]
+    identity = await verifier.verify("apple", _signed(private))
+    assert identity == auth.Identity("apple", "s-1")
+    now = int(datetime.now(UTC).timestamp())
+    for bad in (
+        _signed(other),  # mauvaise signature
+        _signed(private, aud="com.autre.app"),
+        _signed(private, iss="https://accounts.google.com"),
+        _signed(private, iat=now - 7200, exp=now - 3600),
+    ):
+        with pytest.raises(auth.AuthError):
+            await verifier.verify("apple", bad)
+    with pytest.raises(HTTPException) as exc:  # Google non configuré
+        await verifier.verify("google", _signed(private))
+    assert exc.value.status_code == 503
+
+
+async def test_login_routes_have_a_strict_rate_limit() -> None:
+    app = create_app(settings=settings(auth_rate_limit_per_minute=2), store=MemoryStore())
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client,
+    ):
+        body = {"email": "a@example.com", "password": "x"}
+        codes = [(await client.post("/v1/auth/login", json=body)).status_code for _ in range(3)]
+    assert codes == [503, 503, 429]
+
+
+def test_access_token_is_short_and_typed() -> None:
+    conf = settings()
+    user = uuid.uuid4()
+    token, ttl = auth.issue_access(user, conf)
+    assert ttl == 15 * 60 and auth.decode_access(token, conf) == user
+    forged = jwt.encode({"sub": str(user), "typ": "access"}, "autre-secret" * 4, algorithm="HS256")
+    with pytest.raises(auth.AuthError):
+        auth.decode_access(forged, conf)
+    with pytest.raises(HTTPException):
+        auth.issue_access(user, settings(jwt_secret="court"))

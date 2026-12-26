@@ -17,7 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from statpulse_api import queries, schemas
+from statpulse_api import gating, queries, schemas
+from statpulse_api.auth import Viewer, viewer_dep
 from statpulse_api.runtime import (
     app_time,
     cache_get,
@@ -33,6 +34,7 @@ from statpulse_engine.service import PROTOTYPE_METRICS
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(rate_limit)])
 Session = Annotated[AsyncSession, Depends(session_dep)]
+Reader = Annotated[Viewer, Depends(viewer_dep)]
 MAX_LIMIT = 200
 LONG_TTL = 3600
 
@@ -55,6 +57,8 @@ async def serve(
     *,
     params: dict[str, Any] | Callable[[datetime], dict[str, Any]] | None = None,
     ttl: int | None = None,
+    viewer: Viewer | None = None,
+    gate: Callable[[dict[str, Any], Viewer], dict[str, Any]] | None = None,
 ) -> Response:
     """Calcule (ou relit du cache) `data`, ajoute `meta`, pose ETag et Cache-Control.
 
@@ -81,6 +85,9 @@ async def serve(
         ).encode()
         if ttl > 0:
             await cache_set(rt.store, key, str(ttl).encode() + b"|" + fragment, ttl)
+    if gate is not None:  # masquage propre au lecteur, après le cache commun
+        gated = gate(json.loads(fragment), viewer or Viewer(None, False))
+        fragment = json.dumps(gated, ensure_ascii=False, separators=(",", ":")).encode()
     meta = schemas.Meta(mode=rt.mode, now=t.now).model_dump_json().encode()
     body = b'{"meta":' + meta + b"," + fragment[1:]
     headers = {k: v for k, v in response.headers.items() if k.lower().startswith("x-ratelimit")}
@@ -119,6 +126,7 @@ async def list_fixtures(
     request: Request,
     response: Response,
     session: Session,
+    viewer: Reader,
     day: Annotated[
         date | None,
         Query(
@@ -167,7 +175,9 @@ async def list_fixtures(
             "data": page.items,
         }
 
-    return await serve(request, response, session, produce, params=params)
+    return await serve(
+        request, response, session, produce, params=params, viewer=viewer, gate=gating.fixtures
+    )
 
 
 FixtureId = Annotated[int, Path(ge=1)]
@@ -181,7 +191,7 @@ FixtureId = Annotated[int, Path(ge=1)]
     responses=NOT_FOUND,
 )
 async def get_fixture(
-    request: Request, response: Response, session: Session, fixture_id: FixtureId
+    request: Request, response: Response, session: Session, viewer: Reader, fixture_id: FixtureId
 ) -> Response:
     """Fiche d'un match : forme des deux équipes et absences connues à l'heure de l'app."""
     mode = runtime(request).mode
@@ -192,7 +202,7 @@ async def get_fixture(
             raise HTTPException(404, "match introuvable")
         return {"data": detail}
 
-    return await serve(request, response, session, produce)
+    return await serve(request, response, session, produce, viewer=viewer, gate=gating.fixtures)
 
 
 @router.get(
@@ -203,7 +213,7 @@ async def get_fixture(
     responses=NOT_FOUND,
 )
 async def get_prediction(
-    request: Request, response: Response, session: Session, fixture_id: FixtureId
+    request: Request, response: Response, session: Session, viewer: Reader, fixture_id: FixtureId
 ) -> Response:
     """Dernier pronostic publié dans le journal pour ce match (404 s'il n'y en a pas)."""
 
@@ -213,7 +223,7 @@ async def get_prediction(
             raise HTTPException(404, "aucun pronostic publié pour ce match")
         return {"data": found}
 
-    return await serve(request, response, session, produce)
+    return await serve(request, response, session, produce, viewer=viewer, gate=gating.prediction)
 
 
 @router.get(

@@ -1,0 +1,88 @@
+# ADR 0008 — Comptes et droits VIP (côté serveur uniquement)
+
+Statut : acceptée (phase 3, étape 2, issue #37)
+
+## Contexte
+
+La règle 4 de CLAUDE.md impose deux choses. Les droits VIP sont vérifiés côté serveur. RevenueCat
+(webhooks) est la seule source de vérité sur l'abonnement. Les stores exigent aussi la
+suppression de compte. Enfin, l'app est réservée aux personnes de 18 ans et plus.
+
+## Décision
+
+1. **Comptes** (`users`, schéma `public`, communs aux modes normal et démo). Trois façons de se
+   connecter :
+   - e-mail (en minuscules, unique) et mot de passe de 10 caractères minimum, haché avec argon2id
+     (`argon2-cffi`) ;
+   - Sign in with Apple ;
+   - Google Sign-In.
+
+   Pour Apple et Google, le jeton d'identité est vérifié avec les clés publiques du fournisseur
+   (JWKS) : signature RS256, émetteur, audience (`APPLE_CLIENT_IDS`, `GOOGLE_CLIENT_IDS`) et
+   expiration. L'identité est la paire (fournisseur, `sub`). Un compte Apple ou Google n'est
+   jamais relié automatiquement à un compte e-mail : cela éviterait une prise de compte par
+   adresse e-mail.
+2. **Âge et pays** : la date de naissance est déclarative. Elle sert au contrôle « 18 ans et
+   plus » et **n'est pas conservée**. Seul l'instant de la déclaration l'est
+   (`adult_confirmed_at`). Le pays (ISO alpha-2) servira aux feature flags. À la première
+   connexion Apple ou Google, si la date ou le pays manque, l'API répond 422
+   `profile_required`.
+3. **Jetons** :
+   - jeton d'accès JWT HS256 (`JWT_SECRET`, 32 caractères minimum), valable 15 minutes
+     (`JWT_ACCESS_MINUTES`) ;
+   - jeton de rafraîchissement opaque, stocké haché (`refresh_tokens`), valable 30 jours
+     (`JWT_REFRESH_DAYS`). Il change à chaque usage (rotation). Réutiliser un jeton déjà échangé
+     révoque toute sa famille, ce qui signale un vol. La déconnexion révoque aussi la famille.
+4. **Droit VIP** (`entitlements`) : écrit **uniquement** par le webhook RevenueCat
+   (`POST /v1/webhooks/revenuecat`, absent du client généré). Il est relu en base à chaque
+   requête, jamais lu dans le jeton ni dans ce que l'app envoie. Le droit actif est
+   `REVENUECAT_VIP_ENTITLEMENT` (par défaut `vip`), sans expiration ou avec une expiration
+   future (heure réelle, même en démo).
+5. **Webhook RevenueCat** :
+   - *Authentification* : RevenueCat n'a pas de signature HMAC. Il envoie l'en-tête
+     `Authorization` défini dans son tableau de bord. On le compare en temps constant à
+     `REVENUECAT_WEBHOOK_SECRET`. C'est l'écart assumé avec la formule « webhooks signés » de
+     CLAUDE.md.
+   - *Idempotence* : chaque événement est inscrit une fois (`revenuecat_events`, clé = `id`).
+     Une seconde livraison répond `duplicate`, sans effet.
+   - *Ordre* : un événement plus ancien que le dernier appliqué à un droit est noté `stale`.
+   - *Types* :
+     - achat, renouvellement, changement de produit, prolongation : le droit est donné jusqu'à
+       `expiration_at_ms` ;
+     - résiliation, problème de paiement, expiration : c'est l'expiration portée par
+       l'événement qui fait foi (remboursement immédiat, fin de période, période de grâce) ;
+     - `TRANSFER` : les droits passent au compte de destination ;
+     - les autres types sont journalisés et ignorés.
+   - *Compte* : `app_user_id` est l'id StatPulse (l'app appelle `Purchases.logIn`). Les
+     identifiants anonymes sont ignorés.
+   - *Sandbox* : un achat sandbox ne donne jamais de droit quand `APP_ENV=production`.
+6. **Règle d'accès** (`statpulse_api/gating.py`). Elle est appliquée après le cache, pour
+   chaque lecteur, avec une **liste blanche** de champs. Pour un lecteur anonyme ou gratuit :
+   - la liste des matchs, la forme, les absences et le track record restent visibles ;
+   - sur les 2 matchs « découverte » du jour, seul le 1N2 est visible ;
+   - partout ailleurs, `locked: true` et aucun champ de pronostic. Le numéro de ligne et le hash
+     du journal restent publics : ils prouvent qu'un pronostic a été publié, sans en révéler le
+     contenu.
+
+   Aucun paramètre ni en-tête envoyé par le client n'entre dans la décision. Les réponses sont
+   `Cache-Control: private`.
+7. **Suppression de compte** (`DELETE /v1/me`) :
+   - elle supprime le compte, ses identités, ses jetons et ses droits (cascade) ;
+   - le journal des webhooks garde les identifiants d'événements (pour l'idempotence), mais leur
+     contenu et l'`app_user_id` sont vidés ;
+   - un jeton d'accès encore valide ne donne plus rien (401).
+
+   L'abonnement se résilie dans l'App Store ou Google Play. La suppression côté RevenueCat
+   (API REST) est à brancher avec la clé serveur RevenueCat, quand elle existera.
+8. **Limites de débit** :
+   - routes de connexion : `AUTH_RATE_LIMIT_PER_MINUTE` par IP, 10 par défaut ;
+   - lecture : la limite par IP s'ajoute à une limite par compte (jeton valide), ce qui empêche
+     de la contourner en changeant d'IP.
+
+## Conséquences
+
+- Sans `JWT_SECRET`, les routes de compte répondent 503. La lecture publique fonctionne.
+- Les tests (`test_accounts.py`, `test_v1.py::test_free_account_never_receives_vip_fields`)
+  couvrent trois points : un compte gratuit, un droit expiré ou un lecteur anonyme ne reçoivent
+  jamais un champ VIP, quels que soient les paramètres ; le cache n'est pas pollué entre
+  lecteurs ; les jetons Apple/Google sont vérifiés avec une clé RSA générée pour le test.
