@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
 from statpulse_core.models import Fixture, JobRun, Prediction
-from statpulse_engine import schedule, settlement
+from statpulse_engine import ledger, schedule, settlement
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, ProviderError, QuotaExceeded
@@ -266,6 +266,9 @@ async def send_notifications(
     if client is None:
         return {"status": "disabled"}
 
+    async with sessions() as session:
+        mode = await ledger.chain_mode(session)
+
     async def body(info: dict[str, Any]) -> None:
         try:
             info.update(await notifications.run(sessions, client, now=now))
@@ -273,7 +276,7 @@ async def send_notifications(
             info["status"] = "paused"  # Expo indisponible : tout reste en attente
             info["error"] = str(exc)
 
-    return await locked(sessions, "send_notifications", body)
+    return await locked(sessions, f"send_notifications:{mode}", body)
 
 
 # --------------------------------------------------------------------------- rattrapage

@@ -97,6 +97,7 @@ class ExpoPushClient:
             error = None
             if not ok:
                 details = ticket.get("details") if isinstance(ticket, dict) else None
-                error = str((details or {}).get("error") or "unknown")[:60]
+                details = details if isinstance(details, dict) else {}
+                error = str(details.get("error") or "unknown")[:60]
             tickets.append(Ticket(message.to, ok, error))
         return tickets

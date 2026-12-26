@@ -88,6 +88,7 @@ def upgrade() -> None:
         _ts("created_at"),
         _ts("expires_at"),
         _ts("sent_at", nullable=True),
+        _ts("sent_real_at", nullable=True),
         sa.Column("error", sa.String(200), nullable=True),
         sa.UniqueConstraint("user_id", "mode", "dedupe_key", name="uq_notifications_dedupe"),
         sa.CheckConstraint("mode IN ('normal', 'demo')", name="ck_notifications_mode"),
@@ -102,7 +103,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_notifications_user_id", "notifications", ["user_id"])
     op.create_index("ix_notifications_pending", "notifications", ["mode", "status", "expires_at"])
-    op.create_index("ix_notifications_user_sent", "notifications", ["user_id", "mode", "sent_at"])
+    op.create_index("ix_notifications_user_sent", "notifications", ["user_id", "sent_real_at"])
 
 
 def downgrade() -> None:

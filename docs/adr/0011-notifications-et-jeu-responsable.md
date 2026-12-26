@@ -48,12 +48,16 @@ pause. Ces réglages ne valent que s'ils sont appliqués par le serveur, pas par
    ne sort par une notification. Ils ne contiennent non plus aucun vocabulaire de pari (un
    test le vérifie). Les données (`fixture_id`, `kind`, `mode`) servent à ouvrir la fiche du
    match.
-4. **Le serveur applique les réglages** au moment de l'envoi :
-   - **Pause** : comparée à l'heure réelle, même en démo, car c'est une décision de la vraie
-     vie.
-   - **Plafond** : compté sur l'horloge du mode.
+4. **Le serveur applique les réglages** au moment de l'envoi. Pause, plafond et nuit suivent
+   l'**heure réelle**, même en démo : ce sont des décisions et des téléphones de la vraie vie.
+   - **Pause** : aucune notification tant qu'elle court.
+   - **Plafond** : compté sur les vraies 24 h glissantes (`sent_real_at`), tous modes
+     confondus. Une avance de la démo ne le remet donc pas à zéro.
    - **Nuit** : jamais d'envoi entre 22 h et 8 h dans le fuseau de l'appareil. La notification
      attend le matin, et expire si son moment est passé.
+   - **Expiration** : elle suit l'horloge du mode (coup d'envoi simulé en démo).
+   - **Jour annoncé** (« pour le JJ/MM ») : celui du premier match, dans le fuseau de
+     l'appareil.
 5. **Envoi** : tâche `statpulse.send_notifications`, toutes les 5 min en production et chaque
    minute en démo (horloge simulée, titre préfixé « Démo »).
    - Elle s'exécute sous verrou et laisse une ligne `job_runs`.
@@ -71,11 +75,17 @@ pause. Ces réglages ne valent que s'ils sont appliqués par le serveur, pas par
 
 ## Limites connues
 
-- Si l'envoi d'un lot échoue au milieu d'un lot de plusieurs centaines de messages, les lots
-  déjà partis peuvent être renvoyés à la relance. Le risque reste faible au volume de la bêta.
+- Les lots partent un par un, et chaque lot est enregistré dès son envoi. Si Expo échoue, les
+  lots déjà partis ne sont jamais renvoyés, et les suivants restent en attente pour la relance.
 - Les reçus Expo (deuxième étape de vérification d'Expo, qui confirme la livraison à Apple ou
-  Google) ne sont pas encore relus. Seuls les tickets d'envoi le sont.
+  Google) ne sont pas encore relus. Seuls les tickets d'envoi le sont, message par message.
 - Les compositions officielles ne sont pas récupérées (plan gratuit) : l'alerte « compos »
   du cahier des charges est couverte par l'alerte de recalcul H-45.
+- Un jeton Expo connu d'un tiers peut être rattaché à son compte : le propriétaire ne reçoit
+  alors plus ses alertes. Le risque est faible, car les jetons ne sont pas publics, et la
+  reconnexion du propriétaire récupère l'appareil.
+- La préparation relit les 6 dernières heures du journal (filtre sur `created_at`, sans
+  index). C'est négligeable au volume de la bêta ; un index ou un curseur sur `seq` suivra si
+  le journal grossit.
 
 Variables : `NOTIFICATIONS_ENABLED`, `EXPO_ACCESS_TOKEN` (facultatif).

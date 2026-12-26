@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -47,14 +47,16 @@ from statpulse_core.models import (
 )
 from statpulse_core.models.notifications import DEFAULT_DAILY_CAP
 from statpulse_engine import ledger
-from statpulse_providers.expo_push import ExpoPushClient, PushMessage
+from statpulse_providers.expo_push import BATCH, ExpoPushClient, PushMessage
 
 log = logging.getLogger("statpulse.worker.notifications")
 Sessions = async_sessionmaker[AsyncSession]
 LOOKBACK = timedelta(hours=6)  # lignes du journal prises en compte (relances sans trou)
 CAP_WINDOW = timedelta(hours=24)
 NIGHT_START, NIGHT_END = time(22), time(8)
-BATCH_ROWS = 1000
+BATCH_ROWS = 1000  # notifications examinées par page
+MAX_PAGES = 20
+INSERT_CHUNK = 1000
 
 TEXTS: dict[str, dict[str, tuple[str, str]]] = {
     "fr": {
@@ -87,13 +89,21 @@ def is_night(now: datetime, zone: str) -> bool:
     return local >= NIGHT_START or local < NIGHT_END
 
 
-def render(kind: str, params: dict[str, Any], locale: str, mode: str) -> tuple[str, str]:
+def render(
+    kind: str, params: dict[str, Any], locale: str, mode: str, zone: str = "UTC"
+) -> tuple[str, str]:
     lang = locale if locale in TEXTS else "en"
     title, body = TEXTS[lang][kind]
     values = dict(params)
     if kind == "new_predictions":
         count = int(params["count"])
-        day = date.fromisoformat(params["day"])
+        # jour du premier match, dans le fuseau de l'appareil (00:30 à Paris = le lendemain)
+        first = params.get("first_kickoff")
+        day = (
+            datetime.fromisoformat(first).astimezone(ZoneInfo(zone)).date()
+            if first
+            else date.fromisoformat(params["day"])
+        )
         values["day"] = day.strftime("%d/%m") if lang == "fr" else day.strftime("%b %d")
         if lang == "fr":
             values.update(
@@ -154,14 +164,14 @@ async def prepare(session: AsyncSession, now: datetime, mode: str) -> int:
         )
 
     days = await session.execute(
-        select(Fixture.kickoff_at)
+        select(Fixture.id, Fixture.kickoff_at)
         .join(Prediction, Prediction.fixture_id == Fixture.id)
         .join(LedgerEntry, LedgerEntry.prediction_id == Prediction.id)
         .where(recent, LedgerEntry.entry_type == "publish", Fixture.kickoff_at > now)
     )
-    by_day: dict[date, list[datetime]] = defaultdict(list)
-    for (kickoff,) in days:
-        by_day[kickoff.date()].append(kickoff)
+    by_day: dict[date, dict[int, datetime]] = defaultdict(dict)
+    for fixture_id, kickoff in days:
+        by_day[kickoff.date()][fixture_id] = kickoff  # un match publié en retard compte une fois
     if by_day:
         subscribers = list(
             (
@@ -181,19 +191,24 @@ async def prepare(session: AsyncSession, now: datetime, mode: str) -> int:
                         "new_predictions",
                         f"new:{day.isoformat()}",
                         None,
-                        {"count": len(kickoffs), "day": day.isoformat()},
+                        {
+                            "count": len(kickoffs),
+                            "day": day.isoformat(),
+                            "first_kickoff": min(kickoffs.values()).isoformat(),
+                        },
                         now,
-                        min(kickoffs),
+                        min(kickoffs.values()),
                     )
                 )
-    if not rows:
-        return 0
-    result = await session.execute(
-        insert(Notification)
-        .values(rows)
-        .on_conflict_do_nothing(constraint="uq_notifications_dedupe")
-    )
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    created = 0
+    for start in range(0, len(rows), INSERT_CHUNK):  # limite de paramètres d'asyncpg
+        result = await session.execute(
+            insert(Notification)
+            .values(rows[start : start + INSERT_CHUNK])
+            .on_conflict_do_nothing(constraint="uq_notifications_dedupe")
+        )
+        created += int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return created
 
 
 def _row(
@@ -223,90 +238,136 @@ def _row(
 
 
 @dataclass
-class Plan:
+class Planned:
+    """Notification à envoyer : ses messages (un par appareil éveillé)."""
+
+    notification_id: int
     messages: list[PushMessage]
-    by_notification: dict[int, list[str]]  # id -> jetons visés
-    statuses: dict[int, str]  # id -> statut final sans envoi (pause, plafond, sans appareil)
+
+
+@dataclass
+class Plan:
+    to_send: list[Planned] = field(default_factory=list)
+    statuses: dict[int, str] = field(default_factory=dict)  # pause, plafond, sans appareil
+
+
+async def _sent_last_24h(
+    session: AsyncSession, users: set[uuid.UUID], real: datetime
+) -> dict[uuid.UUID, int]:
+    """Envois des dernières 24 h réelles, tous modes confondus : le téléphone, lui, est réel."""
+    rows = await session.execute(
+        select(Notification.user_id, func.count())
+        .where(
+            Notification.user_id.in_(users),
+            Notification.status == "sent",
+            Notification.sent_real_at > real - CAP_WINDOW,
+        )
+        .group_by(Notification.user_id)
+    )
+    return {user_id: int(count) for user_id, count in rows.all()}
 
 
 async def plan(session: AsyncSession, now: datetime, mode: str) -> Plan:
-    pending = list(
-        (
-            await session.execute(
-                select(Notification)
-                .where(
-                    Notification.mode == mode,
-                    Notification.status == "pending",
-                    Notification.expires_at > now,
-                )
-                .order_by(Notification.created_at, Notification.id)
-                .limit(BATCH_ROWS)
-            )
-        ).scalars()
-    )
-    users = {n.user_id for n in pending}
-    if not users:
-        return Plan([], {}, {})
-    settings = {
-        r.user_id: r
-        for r in (
-            await session.execute(
-                select(ResponsibleGaming).where(ResponsibleGaming.user_id.in_(users))
-            )
-        ).scalars()
-    }
-    devices: dict[uuid.UUID, list[Device]] = defaultdict(list)
-    for device in (
-        await session.execute(select(Device).where(Device.user_id.in_(users)))
-    ).scalars():
-        devices[device.user_id].append(device)
-    sent: dict[uuid.UUID, int] = dict(
-        (
-            await session.execute(
-                select(Notification.user_id, func.count())
-                .where(
-                    Notification.user_id.in_(users),
-                    Notification.mode == mode,
-                    Notification.status == "sent",
-                    Notification.sent_at > now - CAP_WINDOW,
-                )
-                .group_by(Notification.user_id)
-            )
-        ).all()
-    )
+    """Décide pour chaque notification en attente : envoi, saut motivé ou attente du matin.
+
+    Pause, plafond et nuit suivent l'heure réelle (décisions et téléphones de la vraie vie) ;
+    l'expiration suit l'horloge du mode (coup d'envoi simulé en démo).
+    """
     real = clock.real_now()
-    result = Plan([], {}, {})
-    for n in pending:
-        rg = settings.get(n.user_id)
-        if rg is not None and rg.paused_until is not None and rg.paused_until > real:
-            result.statuses[n.id] = "skipped_pause"
-            continue
-        cap = rg.daily_notification_cap if rg is not None else DEFAULT_DAILY_CAP
-        if sent.get(n.user_id, 0) >= cap:
-            result.statuses[n.id] = "skipped_cap"
-            continue
-        targets = devices.get(n.user_id, [])
-        if not targets:
-            result.statuses[n.id] = "skipped_no_device"
-            continue
-        awake = [d for d in targets if not is_night(now, d.timezone)]
-        if not awake:
-            continue  # la nuit partout : attend le matin (ou expire)
-        sent[n.user_id] = sent.get(n.user_id, 0) + 1
-        result.by_notification[n.id] = [d.expo_token for d in awake]
-        for device in awake:
-            title, body = render(n.kind, n.params, device.locale, mode)
-            data: dict[str, Any] = {"kind": n.kind, "mode": mode}
-            if n.fixture_id is not None:
-                data["fixture_id"] = n.fixture_id
-            result.messages.append(PushMessage(device.expo_token, title, body, data))
+    result = Plan()
+    sent: dict[uuid.UUID, int] = {}
+    last_id = 0
+    for _ in range(MAX_PAGES):  # pagination : les « nuit » ne bloquent pas la file
+        page = list(
+            (
+                await session.execute(
+                    select(Notification)
+                    .where(
+                        Notification.mode == mode,
+                        Notification.status == "pending",
+                        Notification.expires_at > now,
+                        Notification.id > last_id,
+                    )
+                    .order_by(Notification.id)
+                    .limit(BATCH_ROWS)
+                )
+            ).scalars()
+        )
+        if not page:
+            break
+        last_id = page[-1].id
+        users = {n.user_id for n in page}
+        settings = {
+            r.user_id: r
+            for r in (
+                await session.execute(
+                    select(ResponsibleGaming).where(ResponsibleGaming.user_id.in_(users))
+                )
+            ).scalars()
+        }
+        devices: dict[uuid.UUID, list[Device]] = defaultdict(list)
+        for device in (
+            await session.execute(select(Device).where(Device.user_id.in_(users)))
+        ).scalars():
+            devices[device.user_id].append(device)
+        missing = users - sent.keys()
+        if missing:
+            counted = await _sent_last_24h(session, missing, real)
+            sent.update({u: counted.get(u, 0) for u in missing})
+        for n in page:
+            rg = settings.get(n.user_id)
+            if rg is not None and rg.paused_until is not None and rg.paused_until > real:
+                result.statuses[n.id] = "skipped_pause"
+                continue
+            cap = rg.daily_notification_cap if rg is not None else DEFAULT_DAILY_CAP
+            if sent[n.user_id] >= cap:
+                result.statuses[n.id] = "skipped_cap"
+                continue
+            targets = devices.get(n.user_id, [])
+            if not targets:
+                result.statuses[n.id] = "skipped_no_device"
+                continue
+            awake = [d for d in targets if not is_night(real, d.timezone)]
+            if not awake:
+                continue  # la nuit partout (heure réelle) : attend le matin, ou expire
+            sent[n.user_id] += 1
+            messages = []
+            for device in awake:
+                title, body = render(n.kind, n.params, device.locale, mode, device.timezone)
+                data: dict[str, Any] = {"kind": n.kind, "mode": mode}
+                if n.fixture_id is not None:
+                    data["fixture_id"] = n.fixture_id
+                messages.append(PushMessage(device.expo_token, title, body, data))
+            result.to_send.append(Planned(n.id, messages))
+        if len(page) < BATCH_ROWS:
+            break
     return result
+
+
+def _batches(planned: list[Planned]) -> list[list[Planned]]:
+    """Lots d'au plus `BATCH` messages, sans couper une notification en deux."""
+    batches: list[list[Planned]] = []
+    current: list[Planned] = []
+    size = 0
+    for item in planned:
+        if current and size + len(item.messages) > BATCH:
+            batches.append(current)
+            current, size = [], 0
+        current.append(item)
+        size += len(item.messages)
+    if current:
+        batches.append(current)
+    return batches
 
 
 async def run(
     sessions: Sessions, client: ExpoPushClient, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Prépare puis envoie ; un échec d'Expo laisse les notifications en attente (relance)."""
+    """Prépare puis envoie lot par lot ; chaque lot envoyé est enregistré aussitôt.
+
+    Un échec d'Expo arrête la tâche (`ProviderError`) : les lots déjà partis sont enregistrés
+    (jamais renvoyés), les suivants restent en attente pour la relance.
+    """
     now = now or clock.now()
     async with sessions() as session, session.begin():
         mode = await ledger.chain_mode(session)
@@ -321,39 +382,48 @@ async def run(
         )
         created = await prepare(session, now, mode)
         todo = await plan(session, now, mode)
-    tickets = await client.send(todo.messages) if todo.messages else []
-    ok_tokens = {t.token for t in tickets if t.ok}
-    errors = {t.token: t.error for t in tickets if not t.ok}
-    gone = [t.token for t in tickets if t.device_gone]
-    counts: dict[str, int] = defaultdict(int)
-    async with sessions() as session, session.begin():
+        counts: dict[str, int] = defaultdict(int)
         for notification_id, status in todo.statuses.items():
             await session.execute(
                 update(Notification).where(Notification.id == notification_id).values(status=status)
             )
             counts[status] += 1
-        for notification_id, tokens in todo.by_notification.items():
-            delivered = any(t in ok_tokens for t in tokens)
-            error = None if delivered else next((errors[t] for t in tokens if t in errors), None)
-            await session.execute(
-                update(Notification)
-                .where(Notification.id == notification_id)
-                .values(
-                    status="sent" if delivered else "failed",
-                    sent_at=now if delivered else None,
-                    error=error,
+    removed = 0
+    messages = 0
+    for batch in _batches(todo.to_send):
+        flat = [m for item in batch for m in item.messages]
+        tickets = await client.send(flat)
+        messages += len(flat)
+        async with sessions() as session, session.begin():
+            cursor = 0
+            gone: list[str] = []
+            for item in batch:
+                mine = tickets[cursor : cursor + len(item.messages)]  # tickets dans l'ordre
+                cursor += len(item.messages)
+                delivered = any(t.ok for t in mine)
+                error = None if delivered else next((t.error for t in mine if t.error), None)
+                gone += [t.token for t in mine if t.device_gone]
+                await session.execute(
+                    update(Notification)
+                    .where(Notification.id == item.notification_id)
+                    .values(
+                        status="sent" if delivered else "failed",
+                        sent_at=now if delivered else None,
+                        sent_real_at=clock.real_now() if delivered else None,
+                        error=error,
+                    )
                 )
-            )
-            counts["sent" if delivered else "failed"] += 1
-        if gone:
-            await session.execute(delete(Device).where(Device.expo_token.in_(gone)))
-    if gone:
-        log.info("%d appareil(s) oublié(s) : jeton Expo révoqué", len(gone))
+                counts["sent" if delivered else "failed"] += 1
+            if gone:
+                await session.execute(delete(Device).where(Device.expo_token.in_(gone)))
+                removed += len(set(gone))
+    if removed:
+        log.info("%d appareil(s) oublié(s) : jeton Expo révoqué", removed)
     return {
         "mode": mode,
         "created": created,
         "expired": int(expired.rowcount or 0),  # type: ignore[attr-defined]
-        "messages": len(todo.messages),
-        "devices_removed": len(gone),
+        "messages": messages,
+        "devices_removed": removed,
         **counts,
     }

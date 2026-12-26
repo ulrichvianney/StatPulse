@@ -111,7 +111,8 @@ class ResponsibleGaming(Base):
 class Notification(Base):
     """Notification préparée puis envoyée, sautée ou expirée ; unique par (compte, mode, clé).
 
-    `created_at`, `sent_at` et `expires_at` suivent l'horloge du mode (simulée en démo).
+    `created_at`, `sent_at` et `expires_at` suivent l'horloge du mode (simulée en démo) ;
+    `sent_real_at` est l'heure réelle de l'envoi (plafond).
     """
 
     __tablename__ = "notifications"
@@ -127,7 +128,7 @@ class Notification(Base):
             name="ck_notifications_status",
         ),
         Index("ix_notifications_pending", "mode", "status", "expires_at"),
-        Index("ix_notifications_user_sent", "user_id", "mode", "sent_at"),
+        Index("ix_notifications_user_sent", "user_id", "sent_real_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -141,4 +142,6 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # heure réelle de l'envoi : plafond compté sur les vraies 24 h, tous modes confondus
+    sent_real_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(String(200), nullable=True)

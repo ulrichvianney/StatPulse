@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -185,10 +185,12 @@ async def follow(fixture_id: int, user_id: CurrentUser, session: Session) -> Res
     await auth.load_user(session, user_id)
     if await session.get(Fixture, fixture_id) is None:
         raise HTTPException(404, "match inconnu")
+    if await session.get(FollowedFixture, (user_id, fixture_id)) is not None:
+        return Response(status_code=204)  # déjà suivi : idempotent, même au plafond
     count = await session.execute(
-        select(FollowedFixture.fixture_id).where(FollowedFixture.user_id == user_id)
+        select(func.count()).select_from(FollowedFixture).where(FollowedFixture.user_id == user_id)
     )
-    if len(count.all()) >= MAX_FOLLOWS:
+    if int(count.scalar_one()) >= MAX_FOLLOWS:
         raise HTTPException(422, f"au plus {MAX_FOLLOWS} matchs suivis")
     await session.execute(
         insert(FollowedFixture)

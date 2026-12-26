@@ -213,8 +213,11 @@ def send_notifications() -> dict[str, Any]:
             token = settings.expo_access_token
             client = ExpoPushClient(token.get_secret_value() if token else None)
         try:
-            async with sessions() as session:  # horloge du mode configuré (démo : simulée)
-                await demo.load_clock(session)
+            try:
+                async with sessions() as session:  # horloge du mode (démo : simulée)
+                    await demo.load_clock(session)
+            except demo.DemoNotStarted:
+                return {"status": "demo_not_started"}
             return await scheduled.send_notifications(sessions, client)
         finally:
             if client is not None:

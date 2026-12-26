@@ -9,11 +9,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+import pytest
 from engine_db_support import finish_fixtures, load_fixtures, load_reference
 from engine_support import Synthetic
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from statpulse_core import clock
 from statpulse_core.models import (
     Device,
     FollowedFixture,
@@ -27,7 +29,7 @@ from statpulse_core.models import (
 )
 from statpulse_core.settings import Settings
 from statpulse_engine import ledger
-from statpulse_providers.expo_push import ExpoPushClient
+from statpulse_providers.expo_push import ExpoPushClient, PushMessage
 from statpulse_worker import notifications, scheduled
 from statpulse_worker.tasks import should_catch_up
 
@@ -134,7 +136,7 @@ def test_texts_never_talk_about_betting_and_mark_the_demo() -> None:
 
 
 async def test_server_applies_preferences_pause_cap_and_night(
-    migrated: tuple[AsyncEngine, str], synth: Synthetic
+    migrated: tuple[AsyncEngine, str], synth: Synthetic, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, _ = migrated
     async with AsyncSession(engine) as session, session.begin():
@@ -163,7 +165,12 @@ async def test_server_applies_preferences_pause_cap_and_night(
     client = ExpoPushClient(transport=httpx.MockTransport(expo.handler))
     assert await scheduled.send_notifications(sessions, None) == {"status": "disabled"}
 
-    first = await scheduled.send_notifications(sessions, client, now=EVENING + timedelta(minutes=5))
+    async def send(at: datetime) -> dict[str, Any]:
+        # nuit et plafond suivent l'heure réelle : figée ici à l'heure du passage
+        monkeypatch.setattr(clock, "real_now", lambda: at)
+        return await scheduled.send_notifications(sessions, client, now=at)
+
+    first = await send(EVENING + timedelta(minutes=5))
     key = f"new:{DAY.date().isoformat()}"
     status = await _statuses(engine)
     assert status[("alice", key)] == "sent"
@@ -178,16 +185,12 @@ async def test_server_applies_preferences_pause_cap_and_night(
         expo.sent[0]["title"] == "Nouvelles analyses" and expo.sent[0]["data"]["mode"] == "normal"
     )
 
-    again = await scheduled.send_notifications(
-        sessions, client, now=EVENING + timedelta(minutes=10)
-    )
+    again = await send(EVENING + timedelta(minutes=10))
     assert again["created"] == 0 and again["messages"] == 0  # aucune relance en double
 
     # recalcul H-45 d'un match suivi : alerte « Analyse mise à jour », sans probabilité
     await _supersede(engine, followed, EVENING + timedelta(hours=1))
-    await scheduled.send_notifications(
-        sessions, client, now=EVENING + timedelta(hours=1, minutes=5)
-    )
+    await send(EVENING + timedelta(hours=1, minutes=5))
     update = expo.sent[-1]
     assert update["to"] == _token("alice") and update["title"] == "Analyse mise à jour"
     assert update["data"]["fixture_id"] == followed
@@ -196,9 +199,7 @@ async def test_server_applies_preferences_pause_cap_and_night(
     async with AsyncSession(engine) as session, session.begin():
         session.add(ResponsibleGaming(user_id=alice, daily_notification_cap=2))
     await _supersede(engine, followed, EVENING + timedelta(hours=2))
-    await scheduled.send_notifications(
-        sessions, client, now=EVENING + timedelta(hours=2, minutes=5)
-    )
+    await send(EVENING + timedelta(hours=2, minutes=5))
     skipped = [
         s
         for (user, k), s in (await _statuses(engine)).items()
@@ -207,7 +208,7 @@ async def test_server_applies_preferences_pause_cap_and_night(
     assert sorted(skipped) == ["sent", "skipped_cap"]
 
     # Tokyo : 09:00 locales, avant le premier coup d'envoi -> envoyée
-    await scheduled.send_notifications(sessions, client, now=DAY + timedelta(minutes=30))
+    await send(DAY + timedelta(minutes=30))
     assert (await _statuses(engine))[("tokyo", key)] == "sent"
     await client.aclose()
 
@@ -250,3 +251,25 @@ def test_catch_up_runs_only_for_the_production_beat() -> None:
     assert not should_catch_up(make())
     assert should_catch_up(make(statpulse_beat_enabled=True))
     assert not should_catch_up(make(statpulse_beat_enabled=True, statpulse_mode="demo"))
+
+
+def test_batches_never_split_a_notification() -> None:
+    def item(i: int, n: int) -> notifications.Planned:
+        msgs = [PushMessage(_token(f"t{i}d{j}"), "t", "b") for j in range(n)]
+        return notifications.Planned(i, msgs)
+
+    planned = [item(i, 3) for i in range(70)]  # 210 messages
+    batches = notifications._batches(planned)
+    assert [sum(len(p.messages) for p in b) for b in batches] == [99, 99, 12]
+    assert [p.notification_id for b in batches for p in b] == list(range(70))
+
+
+def test_new_predictions_day_is_shown_in_the_device_zone() -> None:
+    params = {"count": 1, "day": "2024-11-09", "first_kickoff": "2024-11-09T23:30:00+00:00"}
+    assert (
+        "pour le 10/11"
+        in notifications.render("new_predictions", params, "fr", "normal", "Europe/Paris")[1]
+    )
+    assert (
+        "pour le 09/11" in notifications.render("new_predictions", params, "fr", "normal", "UTC")[1]
+    )
