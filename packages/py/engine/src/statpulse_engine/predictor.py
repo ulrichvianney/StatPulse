@@ -7,13 +7,14 @@ entrent dans l'historique ; les autres sont écartés avant tout calcul.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from statpulse_engine.confidence import assess_confidence
+from statpulse_engine.confidence import assess_confidence, confidence_caps
 from statpulse_engine.config import CONFIG_C, ModelConfig
 from statpulse_engine.contracts import (
     DataQuality,
@@ -71,6 +72,7 @@ class FittedEngine:
         self.frame = df
         self._goal_models: dict[GoalModelName, DixonColes] = {}
         self.elo = Elo(config.elo)
+        self.elo_map_matches = 0
         self.elo_map_fallback = self._fit_elo(df)
 
     def _fit_elo(self, df: Any) -> bool:
@@ -84,6 +86,7 @@ class FittedEngine:
         if len(set(df.res.values[mask])) < 3:
             raise EngineError("historique insuffisant pour caler la conversion Elo -> 1N2")
         self.elo.fit_map(diff[mask], df.res.values[mask])
+        self.elo_map_matches = int(mask.sum())
         return fallback
 
     def goal_model(self, name: GoalModelName) -> DixonColes:
@@ -123,6 +126,20 @@ class FittedEngine:
         f = self.frame
         recent = f[(f.date >= self.as_of - pd.Timedelta(days=window))]
         return int(((recent.home == team) | (recent.away == team)).sum())
+
+    def _seasons(self, team: str) -> int:
+        f = self.frame
+        return int(f[(f.home == team) | (f.away == team)].season.nunique())
+
+    def _in_previous_season(self, fixture: UpcomingFixture, team: str) -> bool | None:
+        """En championnat : l'équipe a-t-elle joué cette compétition la saison précédente ?"""
+        if not fixture.domestic:
+            return None
+        start = int(fixture.season[:4])
+        previous = f"{start - 1}-{start % 100:02d}"
+        f = self.frame
+        prev = f[(f.comp == fixture.competition) & (f.season == previous)]
+        return bool(((prev.home == team) | (prev.away == team)).any())
 
     def needs_fallback(self, home: str, away: str) -> bool:
         """Vrai si une des équipes a trop peu de matchs avec tirs cadrés pour utiliser B."""
@@ -217,7 +234,19 @@ class FittedEngine:
                 absences_known_home=fixture.home_absences is not None,
                 absences_known_away=fixture.away_absences is not None,
                 notes=_notes(use_fallback[i], unknown, self.elo_map_fallback),
+                seasons_home=self._seasons(row.home),
+                seasons_away=self._seasons(row.away),
+                in_previous_season_home=self._in_previous_season(fixture, row.home),
+                in_previous_season_away=self._in_previous_season(fixture, row.away),
+                elo_map_matches=self.elo_map_matches,
+                minutes_to_kickoff=float(
+                    (to_naive_utc(fixture.kickoff) - self.as_of).total_seconds() / 60
+                ),
+                lineups_known=fixture.lineups_known,
+                absences_availability_home=fixture.home_absences_availability,
+                absences_availability_away=fixture.away_absences_availability,
             )
+            quality = replace(quality, confidence_caps=confidence_caps(quality))
             gp = (float(goal_p[i, 0]), float(goal_p[i, 1]), float(goal_p[i, 2]))
             ep = (float(elo_p[i, 0]), float(elo_p[i, 1]), float(elo_p[i, 2]))
             p_over = float(g["p_ov"])
@@ -240,7 +269,7 @@ class FittedEngine:
                     most_likely_score_p=score_p,
                     expected_goals_home=float(g["xg_h"]),
                     expected_goals_away=float(g["xg_a"]),
-                    confidence=assess_confidence(p, gp, ep, quality),
+                    confidence=assess_confidence(p, quality),
                     data_quality=quality,
                     components={"goals": gp, "elo": ep},
                 )

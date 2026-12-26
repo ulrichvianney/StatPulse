@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from engine_support import Synthetic
 
 from statpulse_engine import CONFIG_A, CONFIG_B, CONFIG_C, EngineError, Predictor
-from statpulse_engine.confidence import assess_confidence
+from statpulse_engine.confidence import assess_confidence, confidence_caps
 from statpulse_engine.contracts import DataQuality
 
 AS_OF = datetime(2024, 11, 4)
@@ -91,15 +92,59 @@ def test_too_little_history_is_refused(synth: Synthetic) -> None:
         Predictor(CONFIG).fit([], AS_OF)
 
 
-def _quality(home: int, away: int, unknown: tuple[str, ...] = ()) -> DataQuality:
-    return DataQuality("B", 30, 30, home, away, unknown, False, False, False)
+def _quality(home: int, away: int, unknown: tuple[str, ...] = (), **kw: Any) -> DataQuality:
+    """Qualité « parfaite » par défaut : chaque test dégrade une seule entrée."""
+    base: dict[str, Any] = {
+        "seasons_home": 3,
+        "seasons_away": 3,
+        "in_previous_season_home": True,
+        "in_previous_season_away": True,
+        "elo_map_matches": 1500,
+        "minutes_to_kickoff": 24 * 60.0,
+        "lineups_known": False,
+    }
+    base.update(kw)
+    goal_model = base.pop("goal_model", "B")
+    return DataQuality(goal_model, 30, 30, home, away, unknown, False, False, False, **base)
 
 
-def test_confidence_rule() -> None:
-    fav = (0.62, 0.22, 0.16)
-    assert assess_confidence(fav, fav, fav, _quality(40, 40)) == "high"
-    assert assess_confidence(fav, fav, fav, _quality(15, 40)) == "medium"
-    assert assess_confidence(fav, fav, (0.2, 0.3, 0.5), _quality(40, 40)) == "medium"
-    assert assess_confidence((0.5, 0.3, 0.2), fav, fav, _quality(40, 40)) == "medium"
-    assert assess_confidence(fav, fav, fav, _quality(5, 40)) == "low"
-    assert assess_confidence(fav, fav, fav, _quality(40, 40, ("X",))) == "low"
+FAV = (0.62, 0.22, 0.16)  # écart 40 points : élevé avant plafond
+
+
+def test_confidence_starts_from_the_probability_gap() -> None:
+    assert assess_confidence(FAV, _quality(40, 40)) == "high"
+    assert assess_confidence((0.45, 0.30, 0.25), _quality(40, 40)) == "medium"  # écart 15
+    assert assess_confidence((0.38, 0.33, 0.29), _quality(40, 40)) == "low"  # écart 5
+    assert assess_confidence(FAV, _quality(5, 40)) == "low"
+    assert assess_confidence(FAV, _quality(40, 40, ("X",))) == "low"
+
+
+@pytest.mark.parametrize(
+    ("degraded", "cap"),
+    [
+        ({"goal_model": "A"}, "fallback_model_A"),
+        ({"seasons_home": 1}, "short_history"),
+        ({"seasons_away": 1}, "short_history"),
+        ({"elo_map_matches": 499}, "elo_map_small"),
+        ({"in_previous_season_home": False}, "not_in_previous_season"),
+        ({"in_previous_season_away": False}, "not_in_previous_season"),
+        ({"minutes_to_kickoff": 45.0, "lineups_known": False}, "lineups_unknown_near_kickoff"),
+    ],
+)
+def test_each_data_quality_cap_prevents_high_confidence(degraded: dict[str, Any], cap: str) -> None:
+    quality = _quality(40, 40, **degraded)
+    assert confidence_caps(quality) == (cap,)
+    assert assess_confidence(FAV, quality) == "medium"
+
+
+def test_caps_do_not_apply_when_conditions_are_met() -> None:
+    assert confidence_caps(_quality(40, 40)) == ()
+    # compo connue près du match, ou loin du match sans compo : pas de plafond
+    assert confidence_caps(_quality(40, 40, minutes_to_kickoff=30.0, lineups_known=True)) == ()
+    assert confidence_caps(_quality(40, 40, minutes_to_kickoff=61.0, lineups_known=False)) == ()
+    # coupe d'Europe : la saison précédente est sans objet
+    assert confidence_caps(_quality(40, 40, in_previous_season_home=None)) == ()
+
+
+def test_low_gap_stays_low_even_without_caps() -> None:
+    assert assess_confidence((0.40, 0.35, 0.25), _quality(40, 40)) == "low"

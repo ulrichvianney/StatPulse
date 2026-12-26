@@ -62,6 +62,11 @@ class UpcomingFixture:
     domestic: bool = True
     home_absences: TeamAbsences | None = None
     away_absences: TeamAbsences | None = None
+    # compositions officielles connues à as_of (None = information non collectée)
+    lineups_known: bool | None = None
+    # provenance des absences : observed (vues avant le match) | estimated (rejeu) | None
+    home_absences_availability: str | None = None
+    away_absences_availability: str | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,17 @@ class DataQuality:
     absences_known_home: bool
     absences_known_away: bool
     notes: tuple[str, ...] = ()
+    # entrées de la règle de confiance v2 (voir confidence.py)
+    seasons_home: int = 0  # saisons distinctes de l'équipe dans l'historique
+    seasons_away: int = 0
+    in_previous_season_home: bool | None = None  # None : sans objet (coupe d'Europe)
+    in_previous_season_away: bool | None = None
+    elo_map_matches: int = 0  # matchs utilisés pour caler la conversion Elo -> 1N2
+    minutes_to_kickoff: float | None = None
+    lineups_known: bool | None = None
+    absences_availability_home: str | None = None  # observed | estimated | None
+    absences_availability_away: str | None = None
+    confidence_caps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

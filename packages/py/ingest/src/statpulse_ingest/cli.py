@@ -282,7 +282,7 @@ def predict(
 
     async def job(sessions: Sessions) -> tuple[dict[str, Any], service.Published | None]:
         async with sessions() as session, session.begin():
-            computed = await service.compute(session, fixture, when)
+            computed = await service.compute(session, fixture, when, replay=replay)
             published = None
             if publish:
                 published = await service.publish(

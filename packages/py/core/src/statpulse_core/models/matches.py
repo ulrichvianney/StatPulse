@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -65,11 +66,22 @@ class FixtureResult(Base):
 
 
 class Absence(Base):
-    """Joueur absent ou incertain pour un match. `fetched_at` : quand nous l'avons appris."""
+    """Joueur absent ou incertain pour un match.
+
+    `first_seen_at` : première fois que nous l'avons vu (jamais modifié, sert au point-in-time).
+    `fetched_at` : dernière ingestion. `availability` : `observed` si vu avant le coup d'envoi,
+    `estimated` si vu après (backfill) ; on suppose alors qu'il était connu à
+    `available_at_estimated` (coup d'envoi - 2 h), pour les rejeux seulement.
+    """
 
     __tablename__ = "absences"
     __table_args__ = (
         UniqueConstraint("fixture_id", "player_id", name="uq_absences_fixture_player"),
+        CheckConstraint(
+            "(availability = 'observed' AND available_at_estimated IS NULL)"
+            " OR (availability = 'estimated' AND available_at_estimated IS NOT NULL)",
+            name="ck_absences_availability",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -79,6 +91,13 @@ class Absence(Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False)  # Missing Fixture | Questionable
     reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     fetched_at: Mapped[datetime] = _now()
+    first_seen_at: Mapped[datetime] = _now()
+    availability: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="observed", server_default="observed"
+    )
+    available_at_estimated: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class Lineup(Base):

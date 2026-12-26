@@ -5,17 +5,21 @@ pronostiquer ces matchs « comme si on était à `as_of` » :
 
 - historique : matchs terminés dont le résultat était connu à `as_of` (coup d'envoi + délai
   de 3 h <= as_of), scores à 90 minutes, tirs cadrés quand ils existent ;
-- absences : seulement les lignes dont `fetched_at <= as_of`, c'est-à-dire ce que nous savions
-  réellement à cet instant ; pondérées par l'importance des joueurs en saison N-1 ;
+- absences : seulement les lignes vues pour la première fois avant `as_of`
+  (`first_seen_at <= as_of`, jamais réécrit), c'est-à-dire ce que nous savions réellement à cet
+  instant ; pondérées par l'importance des joueurs en saison N-1. En rejeu (`replay=True`,
+  backtests et mode démo, jamais pour un pronostic publié en temps réel), les absences vues
+  après le match (`availability = 'estimated'`) comptent comme connues à
+  `available_at_estimated` (coup d'envoi - 2 h) ;
+- compositions officielles : connues si des lignes `lineups` existent avant `as_of` ;
 - Elo : calculé par le moteur à partir de cet historique.
 
 Rien de postérieur à `as_of` n'est lu : les requêtes filtrent sur le temps, et le test
 `test_features_point_in_time.py` vérifie que des données ajoutées après `as_of` ne changent
 pas un bit des variables ni des probabilités.
 
-Conséquence assumée : une absence ingérée après coup (backfill) a un `fetched_at` récent ; elle
-n'existe donc pas pour un `as_of` antérieur. Les absences d'un match ne sont utilisables que
-si elles ont été collectées avant le moment où l'on pronostique.
+La provenance des absences (`observed` / `estimated`) est écrite dans les variables figées et
+dans `data_quality`.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -37,6 +41,7 @@ from statpulse_core.models import (
     FeatureSnapshot,
     Fixture,
     FixtureResult,
+    Lineup,
     PlayerSeasonStat,
     Season,
     Team,
@@ -57,7 +62,7 @@ FINISHED = ("FT", "AET", "PEN")
 # Un résultat n'est considéré connu qu'après ce délai depuis le coup d'envoi (prolongation
 # et tirs au but compris).
 RESULT_DELAY = timedelta(hours=3)
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 
 
 class FeatureError(Exception):
@@ -120,7 +125,7 @@ async def _rows(session: AsyncSession, *conditions: Any) -> list[_Row]:
 
 
 async def build_features(
-    session: AsyncSession, fixture_ids: Sequence[int], as_of: datetime
+    session: AsyncSession, fixture_ids: Sequence[int], as_of: datetime, *, replay: bool = False
 ) -> FeatureSet:
     as_of = as_utc(as_of)
     targets = await _rows(session, Fixture.id.in_(list(fixture_ids)))
@@ -152,13 +157,41 @@ async def build_features(
 
     # absences : uniquement ce que nous savions à `as_of`
     absent: dict[int, dict[int, list[tuple[int, str]]]] = defaultdict(lambda: defaultdict(list))
-    abs_stmt = select(Absence.fixture_id, Absence.team_id, Absence.player_id, Absence.type).where(
-        Absence.fetched_at <= as_of
-    )
+    estimated: set[tuple[int, int]] = set()  # (match, équipe) avec une absence estimée
+    known = Absence.first_seen_at <= as_of
+    if replay:
+        known = or_(
+            known,
+            and_(Absence.availability == "estimated", Absence.available_at_estimated <= as_of),
+        )
+    abs_stmt = select(
+        Absence.fixture_id,
+        Absence.team_id,
+        Absence.player_id,
+        Absence.type,
+        Absence.first_seen_at <= as_of,
+    ).where(known)
     wanted = {r.fixture.id for r in past} | {t.fixture.id for t in targets}
-    for fid, tid, pid, kind in (await session.execute(abs_stmt)).all():
+    for fid, tid, pid, kind, observed in (await session.execute(abs_stmt)).all():
         if fid in wanted:
             absent[fid][tid].append((pid, kind))
+            if not observed:
+                estimated.add((fid, tid))
+
+    def availability(fixture_id: int, team_id: int) -> str | None:
+        if fixture_id not in absent:
+            return None  # aucune information d'absence pour ce match
+        return "estimated" if (fixture_id, team_id) in estimated else "observed"
+
+    # compositions officielles connues à as_of (les deux équipes)
+    lineup_stmt = (
+        select(Lineup.fixture_id, Lineup.team_id)
+        .where(Lineup.fixture_id.in_([t.fixture.id for t in targets]), Lineup.fetched_at <= as_of)
+        .distinct()
+    )
+    lineup_teams: dict[int, set[int]] = defaultdict(set)
+    for fid, tid in (await session.execute(lineup_stmt)).all():
+        lineup_teams[fid].add(tid)
 
     year_of = {r.fixture.id: r.year for r in (*past, *targets)}
     years = {year_of[fid] - 1 for fid in absent}
@@ -210,13 +243,17 @@ async def build_features(
             domestic=t.league,
             home_absences=team_absences(t.fixture.id, t.fixture.home_team_id),
             away_absences=team_absences(t.fixture.id, t.fixture.away_team_id),
+            lineups_known=lineup_teams[t.fixture.id]
+            >= {t.fixture.home_team_id, t.fixture.away_team_id},
+            home_absences_availability=availability(t.fixture.id, t.fixture.home_team_id),
+            away_absences_availability=availability(t.fixture.id, t.fixture.away_team_id),
         )
         for t in targets
     ]
     digest = canonical_hash([asdict(m) for m in history])
     snapshots = {
         t.fixture.id: _snapshot(
-            as_of, t, fx, absent.get(t.fixture.id, {}), importance, history, digest
+            as_of, t, fx, absent.get(t.fixture.id, {}), importance, history, digest, replay
         )
         for t, fx in zip(targets, fixtures, strict=True)
     }
@@ -261,6 +298,7 @@ def _snapshot(
     importance: dict[tuple[int, int], PlayerImportance],
     history: list[HistoricalMatch],
     digest: str,
+    replay: bool,
 ) -> dict[str, Any]:
     """Variables d'un pronostic, telles qu'elles seront figées dans `feature_snapshots`."""
 
@@ -277,7 +315,13 @@ def _snapshot(
                     "ga_share": imp.ga_share if imp else None,
                 }
             )
-        return {"summary": None if absences is None else asdict(absences), "players": detail}
+        return {
+            "summary": None if absences is None else asdict(absences),
+            "players": detail,
+            "availability": fixture.home_absences_availability
+            if team_id == target.fixture.home_team_id
+            else fixture.away_absences_availability,
+        }
 
     return {
         "version": SNAPSHOT_VERSION,
@@ -296,6 +340,8 @@ def _snapshot(
             "home": side(target.fixture.home_team_id, fixture.home_absences),
             "away": side(target.fixture.away_team_id, fixture.away_absences),
         },
+        "replay": replay,
+        "lineups_known": fixture.lineups_known,
         "history": {
             "matches": len(history),
             "first_kickoff": history[0].kickoff.isoformat() if history else None,

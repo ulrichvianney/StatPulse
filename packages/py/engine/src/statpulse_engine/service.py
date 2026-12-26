@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from statpulse_core.models import (
+    FeatureSnapshot,
     Fixture,
     LedgerEntry,
     ModelVersion,
@@ -42,7 +43,6 @@ from statpulse_engine.ledger import (
     LedgerError,
     append_publish,
     append_supersede,
-    format_ts,
     seal_days,
 )
 from statpulse_engine.predictor import EngineError, Predictor
@@ -73,6 +73,7 @@ class Computed:
     snapshot: dict[str, Any]
     output: dict[str, Any]
     output_hash: str
+    replay: bool = False  # absences estimées autorisées : publiable seulement en rejeu
 
 
 @dataclass(frozen=True)
@@ -90,10 +91,16 @@ def _plain(value: Any) -> Any:
 
 
 async def compute(
-    session: AsyncSession, fixture_id: int, as_of: datetime, config: ModelConfig = CONFIG_C
+    session: AsyncSession,
+    fixture_id: int,
+    as_of: datetime,
+    config: ModelConfig = CONFIG_C,
+    *,
+    replay: bool = False,
 ) -> Computed:
+    """Calcule un pronostic ; `replay=True` (rejeu, backtest, démo) admet les absences estimées."""
     as_of = as_utc(as_of)
-    fs = await build_features(session, [fixture_id], as_of)
+    fs = await build_features(session, [fixture_id], as_of, replay=replay)
     fixture = fs.fixtures[0]
     prediction = Predictor(config).fit(fs.history, fs.as_of).predict(fs.fixtures)[0]
     explainer = Explainer.fit(fs.history, fs.as_of, fs.fixtures, config)
@@ -131,7 +138,15 @@ async def compute(
         }
     )
     return Computed(
-        fixture_id, as_of, config, prediction, explanation, snapshot, output, canonical_hash(output)
+        fixture_id,
+        as_of,
+        config,
+        prediction,
+        explanation,
+        snapshot,
+        output,
+        canonical_hash(output),
+        replay,
     )
 
 
@@ -260,6 +275,10 @@ async def publish(
             )
         return Published(existing.id, entry, existing.output_hash, mv.model_version, True)
 
+    if computed.replay and not replay:
+        raise PublishConflict(
+            "pronostic calculé en rejeu (absences estimées) : publiable seulement avec --replay"
+        )
     if computed.as_of > clock:
         raise PublishConflict("as_of est dans le futur : un pronostic ne peut pas être antidaté")
     fixture = await session.get(Fixture, computed.fixture_id)
@@ -297,20 +316,10 @@ async def publish(
         )
         session.add(prediction)
         await session.flush()
-        payload = {
-            "fixture_id": computed.fixture_id,
-            "model_version": mv.model_version,
-            "config_hash": mv.config_hash,
-            "code_hash": mv.code_hash,
-            "as_of": format_ts(computed.as_of),
-            "status": status,
-            "feature_snapshot_id": stored.id,
-            "feature_hash": stored.features_hash,
-            "output_hash": computed.output_hash,
-            "probabilities": {"home": p.p_home, "draw": p.p_draw, "away": p.p_away},
-        }
-        if replay:
-            payload["replay"] = True
+        snapshot_row = await session.get(FeatureSnapshot, stored.id)
+        if snapshot_row is None:  # pragma: no cover - écrit juste au-dessus
+            raise LedgerError("variables figées introuvables après écriture")
+        payload = ledger.publish_payload(prediction, mv, snapshot_row, replay=replay)
         if supersede_seq is None:
             ledger_row = await append_publish(session, prediction, payload, now)
         else:

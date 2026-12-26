@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from statpulse_core.models import (
     GENESIS_HASH,
+    FeatureSnapshot,
     Fixture,
     LedgerDailyHash,
     LedgerEntry,
@@ -32,7 +33,11 @@ async def _predictions(session: AsyncSession, synth: Synthetic, n: int) -> list[
     ref = await load_reference(session, synth)
     teams = list(ref.team_ids.values())
     mv = ModelVersion(
-        model_version="T-1", config={}, config_hash="c" * 64, code_hash="d" * 64, training_period={}
+        model_version="T-1",
+        config={},
+        config_hash=ledger.config_digest({}),
+        code_hash="d" * 64,
+        training_period={},
     )
     session.add(mv)
     await session.flush()
@@ -50,7 +55,7 @@ async def _predictions(session: AsyncSession, synth: Synthetic, n: int) -> list[
         session.add(fixture)
         await session.flush()
         snap = await save_snapshot(session, fixture.id, T0, {"i": i})
-        output = {"n": i, "p": [0.5, 0.3, 0.2]}
+        output = {"n": i, "p": [0.5, 0.3, 0.2], "features_hash": snap.features_hash}
         prediction = Prediction(
             fixture_id=fixture.id,
             model_version_id=mv.id,
@@ -69,13 +74,17 @@ async def _predictions(session: AsyncSession, synth: Synthetic, n: int) -> list[
     return out
 
 
+async def _payload(session: AsyncSession, prediction: Prediction) -> dict[str, Any]:
+    model = await session.get(ModelVersion, prediction.model_version_id)
+    snapshot = await session.get(FeatureSnapshot, prediction.feature_snapshot_id)
+    assert model is not None and snapshot is not None
+    return ledger.publish_payload(prediction, model, snapshot)
+
+
 async def _publish(session: AsyncSession, preds: list[Prediction], times: list[datetime]) -> None:
     for prediction, when in zip(preds, times, strict=True):
         await ledger.append_publish(
-            session,
-            prediction,
-            {"output_hash": prediction.output_hash, "fixture_id": prediction.fixture_id},
-            now=when,
+            session, prediction, await _payload(session, prediction), now=when
         )
 
 
@@ -187,6 +196,50 @@ async def test_verify_detects_altered_prediction(
     assert report.reason is not None and "pronostic altéré" in report.reason
 
 
+@pytest.mark.parametrize(
+    ("table", "sql", "expected"),
+    [
+        # probabilités modifiées sans toucher au contenu haché du pronostic
+        ("predictions", "UPDATE predictions SET p_home = 0.9 WHERE id = :id", "probabilities"),
+        ("predictions", "UPDATE predictions SET status = 'final' WHERE id = :id", "status"),
+        (
+            "feature_snapshots",
+            "UPDATE feature_snapshots SET features = '{\"i\": 42}'"
+            " WHERE id = (SELECT feature_snapshot_id FROM predictions WHERE id = :id)",
+            "variables altérées",
+        ),
+        (
+            None,  # model_versions n'est pas en ajout seul : verify recontrôle son empreinte
+            "UPDATE model_versions SET config = '{\"x\": 1}'"
+            " WHERE id = (SELECT model_version_id FROM predictions WHERE id = :id)",
+            "modèle altéré",
+        ),
+    ],
+)
+async def test_verify_detects_tampering_outside_the_ledger(
+    migrated: tuple[AsyncEngine, str],
+    synth: Synthetic,
+    table: str | None,
+    sql: str,
+    expected: str,
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        preds = await _predictions(session, synth, 2)
+        await _publish(session, preds, [T0, T0.replace(hour=11)])
+        first_id = preds[0].id
+        assert (await ledger.verify(session)).ok
+    if table is None:
+        async with engine.begin() as conn:
+            await conn.execute(text(sql), {"id": first_id})
+    else:
+        await _bypass(engine, table, sql, id=first_id)
+    async with AsyncSession(engine) as session:
+        report = await ledger.verify(session)
+    assert not report.ok and report.first_break_seq == 1
+    assert report.reason is not None and expected in report.reason
+
+
 async def test_verify_detects_deleted_and_forged_rows(
     migrated: tuple[AsyncEngine, str], synth: Synthetic
 ) -> None:
@@ -274,8 +327,10 @@ async def test_cancel_and_supersede_need_a_reason_and_a_target(
             p_home=0.4,
             p_draw=0.3,
             p_away=0.3,
-            output={"n": 99},
-            output_hash=canonical_hash({"n": 99}),
+            output={"n": 99, "features_hash": preds[1].output["features_hash"]},
+            output_hash=canonical_hash(
+                {"n": 99, "features_hash": preds[1].output["features_hash"]}
+            ),
         )
         session.add(newer)
         await session.flush()
@@ -283,7 +338,7 @@ async def test_cancel_and_supersede_need_a_reason_and_a_target(
             session,
             3,
             newer,
-            {"output_hash": newer.output_hash, "fixture_id": newer.fixture_id},
+            await _payload(session, newer),
             "version corrigée",
             now=T0.replace(hour=14),
         )

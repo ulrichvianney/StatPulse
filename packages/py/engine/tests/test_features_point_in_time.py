@@ -64,6 +64,7 @@ async def _add_future_data(session: AsyncSession, synth: Synthetic, ref: Loaded)
                 player_id=ref.player_ids[team_keys[fx.home_team_id]][3],
                 type="Missing Fixture",
                 fetched_at=late + timedelta(minutes=i),
+                first_seen_at=late + timedelta(minutes=i),
             )
         )
     # 3. statistiques de la saison en cours (2024) et suivante : jamais lues pour N-1
@@ -117,11 +118,64 @@ async def test_absences_known_only_before_as_of(
         assert syn1 and all(f.home_absences is not None for f in syn1)
         assert any(m.home_absences is not None for m in known.history)
 
-        # l'information n'arrive qu'après as_of : à as_of, aucune absence n'est connue
+        assert all(f.home_absences_availability == "observed" for f in syn1)
+
+        # une ré-ingestion réécrit fetched_at : sans effet, seul first_seen_at compte
         await session.execute(update(Absence).values(fetched_at=AS_OF + timedelta(days=1)))
+        refetched = await build_features(session, targets, AS_OF)
+        assert refetched.fixtures == known.fixtures and refetched.history == known.history
+
+        # l'information n'arrive qu'après as_of : à as_of, aucune absence n'est connue
+        await session.execute(update(Absence).values(first_seen_at=AS_OF + timedelta(days=1)))
         later = await build_features(session, targets, AS_OF)
         assert all(f.home_absences is None and f.away_absences is None for f in later.fixtures)
         assert all(m.home_absences is None and m.away_absences is None for m in later.history)
+
+
+async def _mark_estimated(session: AsyncSession) -> None:
+    """Toutes les absences deviennent « vues après le match » (backfill)."""
+    await session.execute(
+        update(Absence).values(
+            first_seen_at=datetime(2026, 12, 26, tzinfo=UTC),
+            availability="estimated",
+            available_at_estimated=select(Fixture.kickoff_at - timedelta(hours=2))
+            .where(Fixture.id == Absence.fixture_id)
+            .scalar_subquery(),
+        )
+    )
+
+
+async def test_estimated_absences_are_used_only_in_replay(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session:
+        ref, targets = await _baseline(session, synth)
+        await _mark_estimated(session)
+
+        # pronostic en temps réel : une absence vue après le match n'existe pas
+        live = await build_features(session, targets, AS_OF)
+        assert all(m.home_absences is None for m in live.history)
+        assert all(f.home_absences is None for f in live.fixtures)
+
+        # rejeu : connue à coup d'envoi - 2 h, et signalée comme estimée
+        replay = await build_features(session, targets, AS_OF, replay=True)
+        assert any(m.home_absences is not None for m in replay.history)
+        assert all(f.home_absences is None for f in replay.fixtures)  # coup d'envoi - 2 h > as_of
+        target = next(f for f in replay.fixtures if f.competition == "9001")  # avec absences
+        near = target.kickoff - timedelta(hours=1)
+        close = await build_features(session, [target.match_id], near, replay=True)
+        assert close.fixtures[0].home_absences is not None
+        assert close.fixtures[0].home_absences_availability == "estimated"
+        snap = close.snapshots[target.match_id]
+        assert snap["replay"] is True
+        assert snap["absences"]["home"]["availability"] == "estimated"
+        live_near = await build_features(session, [target.match_id], near)
+        assert live_near.fixtures[0].home_absences is None  # jamais en temps réel
+        too_early = await build_features(
+            session, [target.match_id], target.kickoff - timedelta(hours=3), replay=True
+        )
+        assert too_early.fixtures[0].home_absences is None
 
 
 async def test_result_known_only_after_delay(

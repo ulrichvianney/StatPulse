@@ -144,6 +144,7 @@ async def load_fixtures(
                                 player_id=pid,
                                 type=kind,
                                 fetched_at=known_at,
+                                first_seen_at=known_at,
                             )
                         )
                 if missing > 1:
@@ -154,6 +155,7 @@ async def load_fixtures(
                             player_id=gk,
                             type="Missing Fixture",
                             fetched_at=known_at,
+                            first_seen_at=known_at,
                         )
                     )
     await session.flush()

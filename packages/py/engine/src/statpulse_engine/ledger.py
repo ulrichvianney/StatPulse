@@ -12,6 +12,7 @@ l'ancienne et donne un motif. `verify` recalcule toute la chaîne.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -20,7 +21,14 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from statpulse_core.models import GENESIS_HASH, LedgerDailyHash, LedgerEntry, Prediction
+from statpulse_core.models import (
+    GENESIS_HASH,
+    FeatureSnapshot,
+    LedgerDailyHash,
+    LedgerEntry,
+    ModelVersion,
+    Prediction,
+)
 from statpulse_engine.hashing import canonical_hash, canonical_json, sha256_hex
 
 LEDGER_LOCK_KEY = 727_001  # verrou consultatif : une seule écriture à la fois dans la chaîne
@@ -68,6 +76,36 @@ def _row_hash(row: LedgerEntry) -> str:
         created_at=row.created_at,
         prev_hash=row.prev_hash,
     )
+
+
+def publish_payload(
+    prediction: Prediction, model: ModelVersion, snapshot: FeatureSnapshot, *, replay: bool = False
+) -> dict[str, Any]:
+    """Contenu haché d'une ligne `publish`/`supersede` : tout ce que `verify` recontrôle."""
+    payload: dict[str, Any] = {
+        "fixture_id": prediction.fixture_id,
+        "model_version": model.model_version,
+        "config_hash": model.config_hash,
+        "code_hash": model.code_hash,
+        "as_of": format_ts(prediction.as_of),
+        "status": prediction.status,
+        "feature_snapshot_id": snapshot.id,
+        "feature_hash": snapshot.features_hash,
+        "output_hash": prediction.output_hash,
+        "probabilities": {
+            "home": prediction.p_home,
+            "draw": prediction.p_draw,
+            "away": prediction.p_away,
+        },
+    }
+    if replay:
+        payload["replay"] = True
+    return payload
+
+
+def config_digest(config: dict[str, Any]) -> str:
+    """Empreinte d'une configuration relue de `model_versions` (même forme que ModelConfig)."""
+    return sha256_hex(json.dumps(config, sort_keys=True, separators=(",", ":")))
 
 
 async def lock(session: AsyncSession) -> None:
@@ -229,6 +267,7 @@ async def verify(session: AsyncSession) -> VerifyReport:
     présent et conforme au contenu haché, hashes quotidiens égaux au dernier hash du jour.
     """
     expected_seq, prev_hash, checked = 1, GENESIS_HASH, 0
+    published: set[int] = set()  # pronostics déjà référencés par une ligne
     last_per_day: dict[date, tuple[int, str]] = {}
     after = 0
     while True:
@@ -247,11 +286,12 @@ async def verify(session: AsyncSession) -> VerifyReport:
         if not rows:
             break
         for row in rows:
-            problem = await _check_row(session, row, expected_seq, prev_hash)
+            problem = await _check_row(session, row, expected_seq, prev_hash, published)
             if problem:
                 return VerifyReport(False, checked, row.seq, problem)
             last_per_day[row.created_at.astimezone(UTC).date()] = (row.seq, row.hash)
             expected_seq, prev_hash, checked, after = row.seq + 1, row.hash, checked + 1, row.seq
+        session.expunge_all()  # mémoire bornée sur un long journal
     sealed = (
         await session.execute(select(LedgerDailyHash).order_by(LedgerDailyHash.day))
     ).scalars()
@@ -271,7 +311,11 @@ async def verify(session: AsyncSession) -> VerifyReport:
 
 
 async def _check_row(
-    session: AsyncSession, row: LedgerEntry, expected_seq: int, prev_hash: str
+    session: AsyncSession,
+    row: LedgerEntry,
+    expected_seq: int,
+    prev_hash: str,
+    published: set[int],
 ) -> str | None:
     if row.seq != expected_seq:
         return f"numéro attendu {expected_seq}, trouvé {row.seq} (ligne manquante ou insérée)"
@@ -282,13 +326,37 @@ async def _check_row(
     if row.references_seq is not None and row.references_seq >= row.seq:
         return "référence vers une ligne qui n'est pas antérieure"
     if row.prediction_id is not None:
-        prediction = await session.get(Prediction, row.prediction_id)
-        if prediction is None:
-            return "pronostic référencé introuvable"
-        if canonical_hash(prediction.output) != prediction.output_hash:
-            return "le contenu du pronostic ne correspond plus à son empreinte (pronostic altéré)"
-        if row.payload.get("output_hash") != prediction.output_hash:
-            return "l'empreinte du pronostic ne correspond pas à celle écrite dans le journal"
+        if row.prediction_id in published:
+            return "pronostic déjà référencé par une autre ligne du journal"
+        published.add(row.prediction_id)
+        return await _check_prediction(session, row)
+    return None
+
+
+async def _check_prediction(session: AsyncSession, row: LedgerEntry) -> str | None:
+    """Le pronostic, ses variables figées et sa version de modèle sont-ils ceux du journal ?"""
+    prediction = await session.get(Prediction, row.prediction_id)
+    if prediction is None:
+        return "pronostic référencé introuvable"
+    if canonical_hash(prediction.output) != prediction.output_hash:
+        return "le contenu du pronostic ne correspond plus à son empreinte (pronostic altéré)"
+    snapshot = await session.get(FeatureSnapshot, prediction.feature_snapshot_id)
+    if snapshot is None:
+        return "variables figées du pronostic introuvables"
+    if canonical_hash(snapshot.features) != snapshot.features_hash:
+        return "les variables figées ne correspondent plus à leur empreinte (variables altérées)"
+    model = await session.get(ModelVersion, prediction.model_version_id)
+    if model is None:
+        return "version de modèle du pronostic introuvable"
+    if config_digest(model.config) != model.config_hash:
+        return "la configuration du modèle ne correspond plus à son empreinte (modèle altéré)"
+    expected = publish_payload(prediction, model, snapshot, replay=bool(row.payload.get("replay")))
+    payload = {k: row.payload.get(k) for k in expected}
+    if payload != expected:
+        diff = sorted(k for k in expected if payload[k] != expected[k])
+        return "le pronostic ne correspond pas à la ligne du journal (" + ", ".join(diff) + ")"
+    if prediction.output.get("features_hash") != snapshot.features_hash:
+        return "le pronostic ne référence pas les variables figées publiées"
     return None
 
 
