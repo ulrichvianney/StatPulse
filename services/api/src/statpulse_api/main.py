@@ -4,13 +4,16 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from statpulse_api import __version__
+from statpulse_api.account_email import router as account_email_router
 from statpulse_api.accounts import router as accounts_router
 from statpulse_api.admin_routes import router as admin_router
 from statpulse_api.auth import IdTokenVerifier
+from statpulse_api.mailer import Mailer
 from statpulse_api.me import router as me_router
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
@@ -33,6 +36,7 @@ def create_app(
     store: Store | None = None,
     settings: Settings | None = None,
     verifier: IdTokenVerifier | None = None,
+    mailer: Mailer | None = None,
 ) -> FastAPI:
     """Construit l'API. Les tests passent un moteur, un mode et un stockage ; sinon `.env`."""
 
@@ -44,7 +48,7 @@ def create_app(
         db = create_engine(conf, mode=chosen) if own_engine else engine
         st = store or await make_store(conf)
         app.state.runtime = Runtime(
-            engine=db, mode=chosen, store=st, settings=conf, verifier=verifier
+            engine=db, mode=chosen, store=st, settings=conf, verifier=verifier, mailer=mailer
         )
         yield
         if own_engine and db is not None:
@@ -78,8 +82,21 @@ def create_app(
             mode=rt.mode,
         )
 
+    # Le site (SITE_URL) appelle l'API depuis le navigateur pour les liens par e-mail
+    # (suppression du compte, mot de passe) : seule son origine est autorisée, sans cookie.
+    site = (settings or get_settings()).site_url.rstrip("/")
+    if site:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[site],
+            allow_methods=["GET", "POST"],
+            allow_headers=["content-type"],
+            allow_credentials=False,
+        )
+
     app.include_router(router)
     app.include_router(accounts_router)
+    app.include_router(account_email_router)
     app.include_router(me_router)
     app.include_router(admin_router)
     return app

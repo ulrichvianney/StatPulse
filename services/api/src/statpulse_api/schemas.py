@@ -195,6 +195,26 @@ class RefreshRequest(BaseModel):
     refresh_token: Annotated[str, Field(max_length=200)]
 
 
+class EmailLinkRequest(BaseModel):
+    """Demande d'un lien par e-mail (suppression du compte, nouveau mot de passe)."""
+
+    email: Annotated[str, Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+    locale: Locale = "fr"
+
+
+class EmailLinkAccepted(BaseModel):
+    message: str
+
+
+class EmailLinkConfirm(BaseModel):
+    token: Annotated[str, Field(min_length=20, max_length=200)]
+
+
+class PasswordReset(BaseModel):
+    token: Annotated[str, Field(min_length=20, max_length=200)]
+    password: Annotated[str, Field(min_length=10, max_length=128)]
+
+
 class Tokens(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"

@@ -105,11 +105,12 @@ class AuditLog(Base):
 
 class AccountDeletion(Base):
     """Trace d'une suppression de compte, sans donnée personnelle : empreinte de l'identifiant,
-    date, origine (l'utilisateur lui-même, ou un administrateur sur demande). Ajout seul."""
+    date, origine (l'utilisateur dans l'app, sur le site après confirmation par e-mail, ou un
+    administrateur sur demande). Ajout seul."""
 
     __tablename__ = "account_deletions"
     __table_args__ = (
-        CheckConstraint("source IN ('self', 'admin')", name="ck_account_deletion_source"),
+        CheckConstraint("source IN ('self', 'web', 'admin')", name="ck_account_deletion_source"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

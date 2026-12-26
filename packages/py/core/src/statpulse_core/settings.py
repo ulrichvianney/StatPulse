@@ -59,6 +59,19 @@ class Settings(BaseSettings):
     apple_client_ids: str = ""
     google_client_ids: str = ""
     revenuecat_vip_entitlement: str = "vip"
+    # E-mails transactionnels (docs/adr/0014) : SMTP générique (Brevo, Resend, Postmark…).
+    # Sans SMTP_HOST, aucun e-mail ne part (journalisé, sans l'adresse). `site_url` : adresse
+    # publique du site, pour les liens envoyés. `email_hash_key` : clé HMAC des empreintes
+    # d'adresse des comptes Apple/Google (32 caractères au moins ; sans elle, pas d'empreinte).
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    email_from: str = ""
+    site_url: str = ""
+    email_hash_key: SecretStr | None = None
+    email_link_minutes: int = 60
     # Back-office (docs/adr/0013) : clé de chiffrement des secrets TOTP (32 caractères
     # minimum ; sans elle, /v1/admin répond 503), sessions courtes (inactivité, durée
     # maximale), essais de connexion par minute et IP, verrouillage du compte après N échecs,

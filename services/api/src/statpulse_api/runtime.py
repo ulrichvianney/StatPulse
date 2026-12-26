@@ -121,6 +121,7 @@ class Runtime:
     settings: Settings
     sessions: async_sessionmaker[AsyncSession] | None = None
     verifier: Any = None  # vérificateur des jetons Apple/Google (tests : un faux)
+    mailer: Any = None  # envoi des e-mails (tests : OutboxMailer)
 
     def __post_init__(self) -> None:
         if self.engine is not None and self.sessions is None:
@@ -132,6 +133,13 @@ class Runtime:
 
             self.verifier = JwksVerifier(self.settings)
         return self.verifier
+
+    def email_sender(self) -> Any:
+        if self.mailer is None:
+            from statpulse_api.mailer import SmtpMailer
+
+            self.mailer = SmtpMailer(self.settings)
+        return self.mailer
 
 
 def runtime(request: Request) -> Runtime:

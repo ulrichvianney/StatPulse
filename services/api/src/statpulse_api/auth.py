@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -182,6 +183,25 @@ async def revoke_token(session: AsyncSession, token: str) -> None:
 class Identity:
     provider: Provider
     subject: str
+    email: str | None = None  # adresse vérifiée par le fournisseur (jamais stockée en clair)
+
+
+def email_hash(email: str | None, settings: Settings) -> str | None:
+    """Empreinte HMAC d'une adresse (EMAIL_HASH_KEY) ; None sans adresse ou sans clé."""
+    key = settings.email_hash_key.get_secret_value() if settings.email_hash_key else ""
+    if not email or len(key) < 32:
+        return None
+    normalized = email.strip().lower().encode()
+    return hmac.new(key.encode(), b"statpulse:email:" + normalized, "sha256").hexdigest()
+
+
+def verified_email(claims: dict[str, Any]) -> str | None:
+    """Adresse du jeton si le fournisseur l'a vérifiée (Apple envoie "true" en texte)."""
+    email = claims.get("email")
+    verified = claims.get("email_verified")
+    if isinstance(email, str) and "@" in email and verified in (True, "true"):
+        return email.strip().lower()
+    return None
 
 
 class IdTokenVerifier(Protocol):
@@ -227,7 +247,7 @@ class JwksVerifier:
             raise HTTPException(503, f"connexion {provider} momentanément indisponible") from exc
         except jwt.PyJWTError as exc:
             raise AuthError("jeton d'identité invalide") from exc
-        return Identity(provider, str(claims["sub"]))
+        return Identity(provider, str(claims["sub"]), verified_email(claims))
 
 
 # --------------------------------------------------------------------------- lecteur courant

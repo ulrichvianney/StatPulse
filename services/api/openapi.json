@@ -832,6 +832,166 @@
         }
       }
     },
+    "/v1/account/deletion-request": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Request Deletion",
+        "description": "Envoie un lien de confirmation de suppression à l'adresse tapée, si elle correspond à un\ncompte (e-mail, ou adresse vérifiée Apple/Google). Réponse identique dans tous les cas.",
+        "operationId": "requestAccountDeletion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailLinkAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/deletion-confirm": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Confirm Deletion",
+        "description": "Supprime le compte du lien (même effet que dans l'app) ; trace anonymisée `web`.",
+        "operationId": "confirmAccountDeletion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "Lien invalide, expiré ou déjà utilisé"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password-reset-request": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Request Password Reset",
+        "description": "Envoie un lien pour choisir un nouveau mot de passe (comptes e-mail seulement).\nRéponse identique dans tous les cas.",
+        "operationId": "requestPasswordReset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailLinkAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password-reset": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Reset Password",
+        "description": "Fixe le nouveau mot de passe et déconnecte tous les appareils (jetons révoqués).",
+        "operationId": "resetPassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "Lien invalide, expiré ou déjà utilisé"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/devices": {
       "post": {
         "tags": [
@@ -2941,6 +3101,59 @@
         ],
         "title": "DeviceRef"
       },
+      "EmailLinkAccepted": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "EmailLinkAccepted"
+      },
+      "EmailLinkConfirm": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 20,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "EmailLinkConfirm"
+      },
+      "EmailLinkRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "title": "Email"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "fr",
+              "en"
+            ],
+            "title": "Locale",
+            "default": "fr"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "EmailLinkRequest",
+        "description": "Demande d'un lien par e-mail (suppression du compte, nouveau mot de passe)."
+      },
       "EntitlementOut": {
         "properties": {
           "entitlement": {
@@ -4307,6 +4520,28 @@
           "data"
         ],
         "title": "PagedEnvelope[FixtureSummary]"
+      },
+      "PasswordReset": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 20,
+            "title": "Token"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "PasswordReset"
       },
       "Prediction": {
         "properties": {
