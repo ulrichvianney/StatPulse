@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     # hebdomadaire préparé mais désactivé (règle 6).
     statpulse_beat_enabled: bool = False
     statpulse_retrain_enabled: bool = False
+    # Publication externe des hashes quotidiens (docs/adr/0010) : dépôt public
+    # « propriétaire/statpulse-ledger », jeton à portée minimale (Contents: write, ce dépôt seul).
+    ledger_publish_repo: str = ""
+    ledger_publish_branch: str = "main"
+    ledger_publish_token: SecretStr | None = None
     # Comptes (docs/adr/0008) : jetons d'accès courts signés avec JWT_SECRET, jetons de
     # rafraîchissement révocables ; identifiants d'app acceptés pour Apple et Google (séparés
     # par des virgules : bundle id iOS, client id OAuth) ; droit RevenueCat qui donne le VIP.

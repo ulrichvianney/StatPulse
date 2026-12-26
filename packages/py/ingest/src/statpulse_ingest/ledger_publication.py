@@ -1,0 +1,118 @@
+"""Publication externe des jours scellés du journal de production (ADR 0010).
+
+Un fichier par jour, `days/AAAA/AAAA-MM-JJ.json`, au contenu déterministe : le relire et le
+comparer au hash en base suffit à vérifier que l'historique n'a pas été réécrit. La chaîne démo
+n'est jamais publiée.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from statpulse_core.models import LedgerDailyHash, LedgerEntry, LedgerPublication
+from statpulse_core.settings import Settings
+from statpulse_engine import ledger
+from statpulse_providers.github_ledger import GitHubLedgerPublisher
+
+Sessions = async_sessionmaker[AsyncSession]
+BATCH = 30  # jours publiés au plus par exécution (rattrapage progressif)
+
+
+class PublicationDisabled(Exception):
+    """Dépôt ou jeton non configuré."""
+
+
+def day_path(day: date) -> str:
+    return f"days/{day.year:04d}/{day.isoformat()}.json"
+
+
+def day_document(day: date, last_seq: int, last_hash: str, entries: int) -> bytes:
+    """Contenu publié (déterministe : aucune heure de publication, clés triées)."""
+    doc = {
+        "schema": 1,
+        "chain": "production",
+        "day": day.isoformat(),
+        "last_seq": last_seq,
+        "last_hash": last_hash,
+        "entries_that_day": entries,
+        "genesis_hash": ledger.genesis_hash("normal"),
+        "verify": "Recalculer la chaîne (sha256) jusqu'à last_seq doit redonner last_hash.",
+    }
+    return (json.dumps(doc, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def build_publisher(settings: Settings) -> GitHubLedgerPublisher:
+    token = settings.ledger_publish_token
+    if not settings.ledger_publish_repo or token is None or not token.get_secret_value():
+        raise PublicationDisabled("LEDGER_PUBLISH_REPO et LEDGER_PUBLISH_TOKEN non configurés")
+    return GitHubLedgerPublisher(
+        settings.ledger_publish_repo,
+        token.get_secret_value(),
+        branch=settings.ledger_publish_branch,
+    )
+
+
+async def pending(session: AsyncSession, limit: int = BATCH) -> list[LedgerDailyHash]:
+    """Jours scellés de la production pas encore publiés, du plus ancien au plus récent."""
+    if await ledger.chain_mode(session) != "normal":
+        return []  # la démo n'a rien à publier
+    stmt = (
+        select(LedgerDailyHash)
+        .where(~LedgerDailyHash.day.in_(select(LedgerPublication.day)))
+        .order_by(LedgerDailyHash.day)
+        .limit(limit)
+    )
+    return list((await session.execute(stmt)).scalars())
+
+
+async def _entries(session: AsyncSession, day: date) -> int:
+    start, end = ledger_day_bounds(day)
+    count = await session.execute(
+        select(func.count())
+        .select_from(LedgerEntry)
+        .where(LedgerEntry.created_at >= start, LedgerEntry.created_at < end)
+    )
+    return int(count.scalar_one())
+
+
+def ledger_day_bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, time(0), tzinfo=UTC)
+    return start, start + timedelta(days=1)
+
+
+async def publish_pending(
+    sessions: Sessions, publisher: GitHubLedgerPublisher, *, dry_run: bool = False
+) -> dict[str, Any]:
+    """Publie les jours scellés en attente ; un conflit arrête tout (alerte à traiter)."""
+    async with sessions() as session:
+        days = await pending(session)
+        docs = [
+            (d.day, day_document(d.day, d.last_seq, d.last_hash, await _entries(session, d.day)))
+            for d in days
+        ]
+    if dry_run:
+        return {"pending": [day.isoformat() for day, _ in docs], "published": 0}
+    published = 0
+    already = 0
+    for (day, content), sealed in zip(docs, days, strict=True):
+        result = await publisher.publish(
+            day_path(day), content, f"Journal StatPulse : hash scellé du {day.isoformat()}"
+        )
+        async with sessions() as session, session.begin():
+            session.add(
+                LedgerPublication(
+                    day=day,
+                    last_hash=sealed.last_hash,
+                    path=result.path,
+                    url=result.url,
+                    commit_sha=result.commit_sha,
+                )
+            )
+        published += int(result.created)
+        already += int(not result.created)
+    return {"published": published, "already_present": already, "days": len(docs)}

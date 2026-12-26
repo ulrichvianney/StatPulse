@@ -25,6 +25,7 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
     "near-kickoff": {"task": "statpulse.near_kickoff", "schedule": crontab(minute="*/5")},
     "settle": {"task": "statpulse.settle", "schedule": crontab(minute="*/15")},
     "seal": {"task": "statpulse.seal", "schedule": crontab(hour=0, minute=5)},
+    "publish-hashes": {"task": "statpulse.publish_hashes", "schedule": crontab(hour=0, minute=20)},
     "weekly-retrain": {
         "task": "statpulse.weekly_retrain",
         "schedule": crontab(day_of_week=1, hour=4, minute=0),
