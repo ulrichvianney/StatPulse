@@ -29,6 +29,7 @@ class Page(BaseModel):
 
 class Competition(BaseModel):
     id: int
+    api_sports_id: int = Field(description="Identifiant public stable (39 = Premier League...).")
     name: str
     country: str | None
     kind: Literal["league", "cup"]
