@@ -49,8 +49,22 @@ async function rememberMeta(response: Response) {
   }
 }
 
+// au-delà, une requête est abandonnée : l'écran passe à « Réessayer » au lieu de charger sans fin
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+async function fetchWithTimeout(request: Request): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  request.signal?.addEventListener?.("abort", () => controller.abort());
+  try {
+    return await globalThis.fetch(new Request(request, { signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // `fetch` résolu à chaque appel (et non capturé au chargement) : remplaçable dans les tests
-export const api = createApiClient(API_URL, (request) => globalThis.fetch(request));
+export const api = createApiClient(API_URL, fetchWithTimeout);
 
 api.use({
   async onRequest({ request }) {

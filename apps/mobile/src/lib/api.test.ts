@@ -104,4 +104,22 @@ describe("client API", () => {
     await api.api.PUT("/v1/me/notifications", { body: { followed_updates: true, new_predictions: false } });
     expect(seen).toEqual(["Bearer renouvelé"]);
   });
+
+  it("abandonne une requête sans réponse après le délai", async () => {
+    jest.useFakeTimers();
+    try {
+      const api = load(
+        (req) =>
+          new Promise<Response>((_, reject) => {
+            req.signal.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      );
+      // attente posée avant d'avancer l'horloge : le rejet n'est jamais « non géré »
+      const rejected = expect(api.api.GET("/v1/competitions")).rejects.toThrow("aborted");
+      await jest.advanceTimersByTimeAsync(api.REQUEST_TIMEOUT_MS + 10);
+      await rejected;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

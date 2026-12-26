@@ -1,6 +1,7 @@
 // États explicites des écrans : chargement (squelettes), vide, erreur réseau, hors ligne.
 import { useNetInfo } from "@react-native-community/netinfo";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { ApiError } from "@/lib/api";
 import { useMessages } from "@/stores/locale";
@@ -22,10 +23,37 @@ export function SkeletonCard({ lines = 3 }: { lines?: number }) {
   );
 }
 
-export function SkeletonList({ count = 3 }: { count?: number }) {
+// après ce délai, le chargement le dit (réseau lent, serveur qui tarde)
+export const SLOW_AFTER_MS = 5_000;
+
+/** Indicateur de chargement visible et lu, avec un message si cela traîne. */
+export function LoadingNote() {
   const t = useMessages();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const label = slow ? t.common.slow : t.common.loading;
   return (
-    <View className="gap-4" accessible accessibilityLabel={t.common.loading} accessibilityRole="progressbar">
+    <View
+      className="flex-row items-center gap-2"
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityLiveRegion="polite"
+      testID="loading"
+    >
+      <ActivityIndicator size="small" color={colors.primary} />
+      <Text className="font-body text-md text-muted">{label}</Text>
+    </View>
+  );
+}
+
+export function SkeletonList({ count = 3 }: { count?: number }) {
+  return (
+    <View className="gap-4">
+      <LoadingNote />
       {Array.from({ length: count }, (_, i) => (
         <SkeletonCard key={i} />
       ))}

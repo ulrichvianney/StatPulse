@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { ApiError } from "@/lib/api";
 import { useMetaStore } from "@/stores/meta";
 import { DemoBanner } from "./demo-banner";
 import { probabilitiesLabel, widthClass } from "./probability-bar";
-import { EmptyState, ErrorState, SkeletonList } from "./states";
+import { EmptyState, ErrorState, LoadingNote, SkeletonList, SLOW_AFTER_MS } from "./states";
 
 describe("bandeau démo", () => {
   afterEach(() => useMetaStore.setState({ mode: null, now: null }));
@@ -56,5 +56,24 @@ describe("barre de probabilités", () => {
     expect(label).toBe("Arsenal 52\u202f%, nul 25\u202f%, Chelsea 23\u202f%");
     expect(widthClass(0.523)).toBe("w-[52%]");
     expect(widthClass(1.2)).toBe("w-[100%]");
+  });
+});
+
+describe("chargement visible", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("affiche « Chargement… », puis signale un serveur lent", async () => {
+    jest.useFakeTimers();
+    await render(<LoadingNote />);
+    expect(screen.getByText("Chargement…")).toBeTruthy();
+    await act(async () => {
+      jest.advanceTimersByTime(SLOW_AFTER_MS + 10);
+    });
+    expect(screen.getByText("Le serveur met du temps à répondre…")).toBeTruthy();
+  });
+
+  it("la liste en chargement montre l'indicateur", async () => {
+    await render(<SkeletonList />);
+    expect(screen.getByTestId("loading")).toBeTruthy();
   });
 });
