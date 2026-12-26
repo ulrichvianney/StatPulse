@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 type Account = { email: string; password: string; secret: string };
+type AppAccount = { email: string; password: string; token: string };
 
-export function accounts(): Record<"admin" | "viewer", Account> {
+export function accounts(): Record<"admin" | "viewer", Account> & Record<"app_reset" | "app_delete", AppAccount> {
   const path = process.env.E2E_ACCOUNTS;
   if (!path) throw new Error("E2E_ACCOUNTS : fichier écrit par services/api/scripts/e2e_seed.py");
   return JSON.parse(readFileSync(path, "utf8"));
