@@ -8,6 +8,8 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from statpulse_api import __version__
+from statpulse_api.accounts import router as accounts_router
+from statpulse_api.auth import IdTokenVerifier
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
 from statpulse_core.clock import Mode
@@ -28,6 +30,7 @@ def create_app(
     mode: Mode | None = None,
     store: Store | None = None,
     settings: Settings | None = None,
+    verifier: IdTokenVerifier | None = None,
 ) -> FastAPI:
     """Construit l'API. Les tests passent un moteur, un mode et un stockage ; sinon `.env`."""
 
@@ -38,7 +41,9 @@ def create_app(
         own_engine = engine is None and bool(conf.database_url)
         db = create_engine(conf, mode=chosen) if own_engine else engine
         st = store or await make_store(conf)
-        app.state.runtime = Runtime(engine=db, mode=chosen, store=st, settings=conf)
+        app.state.runtime = Runtime(
+            engine=db, mode=chosen, store=st, settings=conf, verifier=verifier
+        )
         yield
         if own_engine and db is not None:
             await db.dispose()
@@ -72,6 +77,7 @@ def create_app(
         )
 
     app.include_router(router)
+    app.include_router(accounts_router)
     return app
 
 

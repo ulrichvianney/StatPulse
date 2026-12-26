@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     # hebdomadaire préparé mais désactivé (règle 6).
     statpulse_beat_enabled: bool = False
     statpulse_retrain_enabled: bool = False
+    # Comptes (docs/adr/0008) : jetons d'accès courts signés avec JWT_SECRET, jetons de
+    # rafraîchissement révocables ; identifiants d'app acceptés pour Apple et Google (séparés
+    # par des virgules : bundle id iOS, client id OAuth) ; droit RevenueCat qui donne le VIP.
+    jwt_access_minutes: int = 15
+    jwt_refresh_days: int = 30
+    auth_rate_limit_per_minute: int = 10
+    apple_client_ids: str = ""
+    google_client_ids: str = ""
+    revenuecat_vip_entitlement: str = "vip"
 
 
 @lru_cache

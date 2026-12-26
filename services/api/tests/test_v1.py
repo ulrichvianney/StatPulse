@@ -19,7 +19,7 @@ import pytest_asyncio
 from engine_db_support import load_fixtures, load_reference
 from engine_support import Synthetic
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -27,11 +27,12 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from statpulse_api import auth
 from statpulse_api.main import create_app
 from statpulse_api.runtime import MemoryStore, RedisStore
 from statpulse_core import clock, demo
 from statpulse_core.db import normalize_async_url
-from statpulse_core.models import Fixture, LedgerEntry, Prediction
+from statpulse_core.models import Entitlement, Fixture, LedgerEntry, Prediction, User
 from statpulse_core.settings import Settings
 from statpulse_engine import demo_ops
 
@@ -39,7 +40,12 @@ START = datetime(2024, 11, 8, 8, 0, tzinfo=UTC)
 
 
 def _settings(**overrides: Any) -> Settings:
-    base: dict[str, Any] = {"database_url": None, "redis_url": None, **overrides}
+    base: dict[str, Any] = {
+        "database_url": None,
+        "redis_url": None,
+        "jwt_secret": "j" * 48,
+        **overrides,
+    }
     return Settings(_env_file=None, **base)  # type: ignore[call-arg]
 
 
@@ -187,9 +193,14 @@ async def test_demo_api_shows_only_what_was_known(
     played_id = with_prediction[0]["id"]
     detail = (await client.get(f"/v1/fixtures/{played_id}")).json()["data"]
     assert len(detail["home_detail"]["form"]) <= 5
-    r = await client.get(f"/v1/fixtures/{played_id}/prediction")
+    anonymous = (await client.get(f"/v1/fixtures/{played_id}/prediction")).json()["data"]
+    assert anonymous["access"] == "discovery" and anonymous["locked"] is True
+    assert "probabilities" in anonymous and "factors" not in anonymous
+    vip = await _vip_headers(engine)
+    r = await client.get(f"/v1/fixtures/{played_id}/prediction", headers=vip)
     assert r.status_code == 200
     pred = r.json()["data"]
+    assert pred["locked"] is False
     async with AsyncSession(demo_engine) as session:
         entry = (
             await session.execute(select(LedgerEntry).where(LedgerEntry.seq == pred["ledger_seq"]))
@@ -211,6 +222,103 @@ async def test_demo_api_shows_only_what_was_known(
     assert (await client.get("/v1/fixtures/999999/prediction")).status_code == 404
     backtest = (await client.get("/v1/track-record/backtest")).json()["data"]
     assert backtest["kind"] == "backtest" and backtest["matches"] == 5256
+
+
+async def _vip_headers(engine: AsyncEngine, vip: bool = True) -> dict[str, str]:
+    """Compte créé en base ; droit VIP tel qu'un webhook RevenueCat l'aurait écrit."""
+    async with AsyncSession(engine) as session, session.begin():
+        user = User(country="FR", adult_confirmed_at=datetime.now(UTC))
+        session.add(user)
+        await session.flush()
+        if vip:
+            session.add(
+                Entitlement(
+                    user_id=user.id,
+                    entitlement="vip",
+                    expires_at=datetime.now(UTC) + timedelta(days=30),
+                    last_event_id=f"evt-{user.id}",
+                    last_event_at=datetime.now(UTC),
+                )
+            )
+        user_id = user.id
+    token, _ = auth.issue_access(user_id, _settings())
+    return {"Authorization": f"Bearer {token}"}
+
+
+VIP_FIELDS = {
+    "confidence",
+    "double_chance",
+    "over_25",
+    "under_25",
+    "btts",
+    "most_likely_score",
+    "expected_goals",
+    "data_quality",
+    "factors",
+}
+
+
+async def test_free_account_never_receives_vip_fields(
+    played: tuple[AsyncEngine, AsyncEngine], client_for: Any
+) -> None:
+    """Prompt phase 3 : un compte gratuit ne reçoit jamais les champs VIP, quels que soient
+    les paramètres envoyés."""
+    engine, demo_engine = played
+    client = await client_for(
+        engine=demo_engine, mode="demo", settings=_settings(), store=MemoryStore()
+    )
+    vip = await _vip_headers(engine)
+    free = await _vip_headers(engine, vip=False)
+    # un droit expiré ne compte pas
+    expired = await _vip_headers(engine)
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(Entitlement)
+            .where(Entitlement.last_event_id == f"evt-{_sub(expired)}")
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+    tricks = [
+        {},
+        {"vip": "true", "access": "vip", "fields": "all", "locked": "false", "plan": "vip"},
+    ]
+    trick_headers = {"X-VIP": "true", "X-Entitlement": "vip", "Cookie": "vip=1"}
+    # VIP d'abord : la réponse complète est en cache quand le compte gratuit lit
+    full = (await client.get("/v1/fixtures", params={"date": "2024-11-09"}, headers=vip)).json()
+    locked_ids = [m["id"] for m in full["data"] if m["prediction"]["access"] == "vip"]
+    assert locked_ids and all(m["prediction"]["probabilities"] for m in full["data"])
+    target = locked_ids[0]
+    vip_pred = (await client.get(f"/v1/fixtures/{target}/prediction", headers=vip)).json()["data"]
+    assert set(vip_pred) >= VIP_FIELDS and vip_pred["locked"] is False
+
+    for headers in ({}, free, expired):
+        for params in tricks:
+            h = {**headers, **trick_headers} if params else headers
+            listed = (
+                await client.get("/v1/fixtures", params={"date": "2024-11-09", **params}, headers=h)
+            ).json()["data"]
+            for m in listed:
+                summary = m["prediction"]
+                if summary["access"] == "vip":
+                    assert summary["locked"] is True
+                    assert "probabilities" not in summary and "confidence" not in summary
+                else:
+                    assert "confidence" not in summary and summary["probabilities"]
+            for path in (f"/v1/fixtures/{target}", f"/v1/fixtures/{target}/prediction"):
+                body = (await client.get(path, params=params, headers=h)).json()["data"]
+                if path.endswith("prediction"):
+                    assert not VIP_FIELDS & set(body), body
+                    assert "probabilities" not in body and body["locked"] is True
+                    assert body["ledger_hash"] == vip_pred["ledger_hash"]  # vérifiable par tous
+                else:
+                    assert "probabilities" not in body["prediction"]
+    # compte VIP : le cache n'a pas été pollué par les lectures gratuites
+    again = (await client.get(f"/v1/fixtures/{target}/prediction", headers=vip)).json()["data"]
+    assert again == vip_pred
+
+
+def _sub(headers: dict[str, str]) -> str:
+    token = headers["Authorization"].removeprefix("Bearer ")
+    return str(auth.decode_access(token, _settings()))
 
 
 async def test_cache_etag_and_demo_advance_invalidation(

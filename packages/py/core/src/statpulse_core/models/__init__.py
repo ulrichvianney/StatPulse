@@ -1,5 +1,12 @@
 """Modèles SQLAlchemy. Toutes les dates sont stockées en UTC (règle 8)."""
 
+from statpulse_core.models.accounts import (
+    AuthIdentity,
+    Entitlement,
+    RefreshToken,
+    RevenueCatEvent,
+    User,
+)
 from statpulse_core.models.base import ANY, Base, utcnow
 from statpulse_core.models.features import FeatureSnapshot, TeamMatchStat
 from statpulse_core.models.ledger import (
@@ -39,6 +46,11 @@ from statpulse_core.models.reference import (
 __all__ = [
     "ANY",
     "Absence",
+    "AuthIdentity",
+    "Entitlement",
+    "RefreshToken",
+    "RevenueCatEvent",
+    "User",
     "Base",
     "Competition",
     "GENESIS_HASH",
