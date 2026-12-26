@@ -1,0 +1,60 @@
+# Parcours sans compte, contre l'API en mode démo (démo démarrée, pronostics publiés, voir README).
+# Premier lancement -> matchs du jour -> fiche complète d'un match découverte -> match VIP
+# verrouillé -> track record (réel puis backtest) -> écran VIP sans clé RevenueCat.
+appId: ${APP_ID}
+name: Sans compte
+---
+- runFlow: common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+- extendedWaitUntil:
+    visible:
+      id: demo-banner
+    timeout: 30000
+- assertVisible:
+    id: matches-day
+# premier match du jour : découverte (premiers coups d'envoi), fiche complète
+- tapOn:
+    id: "match-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: most-likely-score
+    timeout: 20000
+- assertVisible:
+    id: probabilities
+- assertNotVisible:
+    id: locked-card
+- back
+# troisième match : réservé aux abonnés, contenu verrouillé
+- scrollUntilVisible:
+    element:
+      id: "match-.*"
+      index: 2
+    direction: DOWN
+- tapOn:
+    id: "match-.*"
+    index: 2
+- extendedWaitUntil:
+    visible:
+      id: locked-card
+    timeout: 20000
+- assertNotVisible:
+    id: most-likely-score
+- back
+- tapOn:
+    id: tab-track-record
+- extendedWaitUntil:
+    visible:
+      id: track-live
+    timeout: 20000
+- tapOn:
+    id: tab-backtest
+- assertVisible:
+    id: track-backtest
+- tapOn:
+    id: tab-matches
+- tapOn:
+    id: vip-cta
+- assertVisible:
+    id: vip-unavailable

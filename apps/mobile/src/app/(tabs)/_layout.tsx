@@ -27,6 +27,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: t.tabs.matches,
+          tabBarButtonTestID: "tab-matches",
           tabBarIcon: ({ color }) => <MatchesIcon color={String(color)} />,
         }}
       />
@@ -34,6 +35,7 @@ export default function TabsLayout() {
         name="track-record"
         options={{
           title: t.tabs.trackRecord,
+          tabBarButtonTestID: "tab-track-record",
           tabBarIcon: ({ color }) => <ChartIcon color={String(color)} />,
         }}
       />
@@ -41,6 +43,7 @@ export default function TabsLayout() {
         name="account"
         options={{
           title: t.tabs.account,
+          tabBarButtonTestID: "tab-account",
           tabBarIcon: ({ color }) => <UserIcon color={String(color)} />,
         }}
       />

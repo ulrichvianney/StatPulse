@@ -31,7 +31,7 @@ export default function OnboardingScreen() {
     <Screen edges={["top", "bottom"]}>
       <View className="flex-row justify-end">
         {!last ? (
-          <Pressable onPress={done} accessibilityRole="button" className="min-h-11 justify-center px-2">
+          <Pressable onPress={done} accessibilityRole="button" testID="onboarding-skip" className="min-h-11 justify-center px-2">
             <Text className="font-body-semibold text-md text-muted">{t.onboarding.skip}</Text>
           </Pressable>
         ) : (

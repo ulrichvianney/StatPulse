@@ -1,0 +1,103 @@
+# Inscription par e-mail (18+ et pays), déconnexion, reconnexion, puis suppression du compte en
+# deux temps, contre l'API locale. Chaque exécution crée un compte jetable.
+appId: ${APP_ID}
+name: Inscription, connexion, suppression
+---
+- runScript:
+    file: scripts/account.js
+- runFlow: common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+- tapOn:
+    id: tab-account
+- tapOn:
+    id: auth-register
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- tapOn:
+    id: birth-date
+- inputText: "15/06/1990"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- runFlow: common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000
+- assertVisible: ".*${output.email}.*"
+# déconnexion
+- scrollUntilVisible:
+    element:
+      id: logout
+    direction: DOWN
+- tapOn:
+    id: logout
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
+# reconnexion
+- scrollUntilVisible:
+    element:
+      id: auth-login
+    direction: UP
+- tapOn:
+    id: auth-login
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- hideKeyboard
+- tapOn:
+    id: auth-submit
+- runFlow: common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000
+# suppression en deux temps
+- scrollUntilVisible:
+    element:
+      id: delete-start
+    direction: DOWN
+- tapOn:
+    id: delete-start
+- tapOn:
+    id: delete-confirm
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
+# le compte supprimé ne permet plus de se connecter
+- scrollUntilVisible:
+    element:
+      id: auth-login
+    direction: UP
+- tapOn:
+    id: auth-login
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- hideKeyboard
+- tapOn:
+    id: auth-submit
+- extendedWaitUntil:
+    visible:
+      id: auth-error
+    timeout: 20000
+- assertNotVisible:
+    id: profile

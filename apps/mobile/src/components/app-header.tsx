@@ -17,6 +17,7 @@ export function AppHeader({ showVip = true }: { showVip?: boolean }) {
         <Link href="/vip" asChild>
           <Pressable
             accessibilityRole="button"
+            testID="vip-cta"
             className="min-h-11 flex-row items-center rounded-pill bg-primary px-4 active:opacity-80"
           >
             <Text className="font-body-bold text-md text-on-primary">{t.common.becomeVip}</Text>

@@ -277,7 +277,7 @@ function AuthForm() {
         testID="password"
       />
       {mode === "register" ? <ProfileFields birth={birth} setBirth={setBirth} country={country} setCountry={setCountry} /> : null}
-      {error ? <Text accessibilityRole="alert" className="font-body text-md text-danger">{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" className="font-body text-md text-danger" testID="auth-error">{error}</Text> : null}
       <Button label={mode === "register" ? t.account.submitRegister : t.account.submitLogin} onPress={submit} busy={busy} testID="auth-submit" />
       <SocialButtons
         locale={locale}
