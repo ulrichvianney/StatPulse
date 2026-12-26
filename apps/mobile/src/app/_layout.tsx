@@ -14,6 +14,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { colors } from "@statpulse/ui-tokens";
 import { useNotificationRouting } from "@/lib/notifications";
+import { usePurchasesSync } from "@/lib/purchases";
 import { persistOptions, queryClient, wireQueryManagers } from "@/lib/query";
 import { restoreSession } from "@/lib/session";
 
@@ -32,6 +33,7 @@ export default function RootLayout() {
   });
 
   useNotificationRouting();
+  usePurchasesSync();
 
   useEffect(() => {
     if (loaded || failed) SplashScreen.hideAsync().catch(() => undefined);
