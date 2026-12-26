@@ -8,7 +8,7 @@ export function preferredLocale(acceptLanguage: string | null): "fr" | "en" {
       const [tagPart, q] = part.trim().split(";q=");
       return { lang: tagPart.toLowerCase().slice(0, 2), q: q ? Number(q) : 1 };
     })
-    .filter((x) => x.lang && !Number.isNaN(x.q))
+    .filter((x) => x.lang && !Number.isNaN(x.q) && x.q > 0) // q=0 : langue refusée
     .sort((a, b) => b.q - a.q);
   const hit = ranked.find((x) => LOCALES.includes(x.lang));
   return hit?.lang === "en" ? "en" : "fr";

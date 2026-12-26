@@ -8,9 +8,12 @@ export function proxy(request: NextRequest) {
   if (LOCALES.some((l) => pathname === `/${l}` || pathname.startsWith(`/${l}/`))) return;
   const url = request.nextUrl.clone();
   url.pathname = `/${preferredLocale(request.headers.get("accept-language"))}${pathname === "/" ? "" : pathname}`;
-  return NextResponse.redirect(url);
+  const response = NextResponse.redirect(url);
+  response.headers.set("Vary", "Accept-Language"); // la cible dépend de la langue du navigateur
+  return response;
 }
 
 export const config = {
-  matcher: ["/((?!_next|admin|api|favicon.ico|robots.txt|sitemap.xml|downloads|.*\\..*).*)"],
+  // préfixes exclus suivis de « / » ou de la fin : `/administration` est bien redirigé
+  matcher: ["/((?!(?:_next|admin|api|downloads)(?:/|$)|.*\\..*).*)"],
 };

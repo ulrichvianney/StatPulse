@@ -43,7 +43,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2" aria-label={h.previewTitle}>
+      <section className="grid gap-4 md:grid-cols-2">
         <Card title={h.notTitle}>
           <ul className="grid content-start gap-2">
             {h.not.map((line) => (
@@ -59,7 +59,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
             <p className="text-sm text-muted">{h.previewCompetition}</p>
             <div className="flex items-center justify-between font-display text-lg font-semibold">
               <span>{h.previewHome}</span>
-              <span className="text-sm text-subtle">vs</span>
+              <span className="text-sm text-subtle">{t.competitions.vs}</span>
               <span>{h.previewAway}</span>
             </div>
             <ProbabilityBar

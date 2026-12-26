@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { COMPETITIONS } from "./competitions";
+import { COMPETITIONS, competitionByBacktestName } from "./competitions";
 import { binLabel, decimal, percent } from "./format";
 import { fill, messages } from "./messages";
 import { preferredLocale } from "./negotiate";
@@ -52,12 +53,30 @@ describe("textes du site", () => {
   });
 });
 
+describe("fichier de référence du backtest", () => {
+  const reference = JSON.parse(
+    readFileSync(new URL("../../../../data/reference/backtest_reference.json", import.meta.url), "utf8"),
+  ) as { by_competition: { competition: string }[] };
+  const sources = ["../app/[lang]/track-record/page.tsx", "../app/[lang]/competitions/[slug]/page.tsx"].map((f) =>
+    readFileSync(new URL(f, import.meta.url), "utf8"),
+  );
+
+  it("n'affiche pas ses textes de travail (notes, méthode) tels quels", () => {
+    for (const source of sources) expect(source).not.toMatch(/\b(b|bt|data)\.(notes|method)\b/);
+  });
+
+  it("n'affiche aucun nom de compétition brut : chacun a son nom traduit", () => {
+    for (const c of reference.by_competition) expect(competitionByBacktestName(c.competition)).toBeDefined();
+  });
+});
+
 describe("langue préférée", () => {
   it("choisit l'anglais seulement s'il passe avant le français", () => {
     expect(preferredLocale("en-GB,en;q=0.9,fr;q=0.8")).toBe("en");
     expect(preferredLocale("fr-FR,fr;q=0.9,en;q=0.8")).toBe("fr");
     expect(preferredLocale("de-DE,en;q=0.5")).toBe("en");
     expect(preferredLocale("de-DE")).toBe("fr");
+    expect(preferredLocale("de, en;q=0")).toBe("fr"); // q=0 : refusé
     expect(preferredLocale(null)).toBe("fr");
   });
 });

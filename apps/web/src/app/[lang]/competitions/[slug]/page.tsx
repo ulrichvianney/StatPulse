@@ -11,6 +11,8 @@ import { fill, hasLocale, locales, messages, type Locale } from "@/lib/messages"
 import { alternates } from "@/lib/site";
 
 const DAYS_AHEAD = 7;
+/** Matchs encore à jouer (reportés, annulés, suspendus, arrêtés ou attribués exclus). */
+const UPCOMING = new Set(["NS", "TBD"]);
 
 export function generateStaticParams() {
   return locales.flatMap((lang) => COMPETITIONS.map((c) => ({ lang, slug: c.slug })));
@@ -75,12 +77,15 @@ async function Upcoming({ info, locale }: { info: CompetitionInfo; locale: Local
   const t = messages[locale];
   const resolved = await resolveId(info);
   if (!resolved) return <Unavailable text={t.common.unavailable} />;
-  const pages = await Promise.all(nextDays(resolved.now, DAYS_AHEAD).map((day) => getFixtures(day, resolved.id)));
+  const pages = await Promise.all(nextDays(resolved.now, DAYS_AHEAD).map((day) => getFixtures(day)));
   if (pages.some((p) => p === null)) return <Unavailable text={t.common.unavailable} />;
   const now = new Date(resolved.now).getTime();
   const fixtures = pages
     .flatMap((p) => p?.data ?? [])
-    .filter((f) => new Date(f.kickoff_at).getTime() > now && f.status !== "PST" && f.status !== "CANC");
+    .filter(
+      (f) =>
+        f.competition.id === resolved.id && UPCOMING.has(f.status) && new Date(f.kickoff_at).getTime() > now,
+    );
   if (!fixtures.length) return <Unavailable text={t.competitions.upcomingEmpty} />;
   return (
     <ul className="grid gap-3" data-testid="upcoming">

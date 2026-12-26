@@ -173,17 +173,16 @@ async function Backtest({ locale }: { locale: Locale }) {
           <p className="text-sm text-faint">{t.track.marketCups}</p>
         </Card>
       ) : null}
-      {locale === "fr" ? (
-        <details className="rounded-card border border-border p-4 text-sm text-muted">
-          <summary className="cursor-pointer font-body-semibold text-soft">{t.track.notesTitle}</summary>
-          <p className="mt-2">{fill(t.track.method, { method: b.method })}</p>
-          <ul className="mt-2 grid list-disc gap-1 pl-5">
-            {b.notes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      {/* notes rédigées dans messages.ts (FR/EN) : celles du fichier de référence ne sont pas
+          affichées telles quelles (texte de travail, en français seulement) */}
+      <details className="rounded-card border border-border p-4 text-sm text-muted">
+        <summary className="cursor-pointer font-body-semibold text-soft">{t.track.notesTitle}</summary>
+        <ul className="mt-2 grid list-disc gap-1 pl-5">
+          {t.track.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }

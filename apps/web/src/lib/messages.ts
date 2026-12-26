@@ -90,7 +90,12 @@ const fr = {
     backtestBadge: "Backtest",
     backtestLead:
       "Résultats du prototype sur les saisons {period}, {n} matchs coupes d'Europe comprises. Calculé sur des saisons passées, pas sur des analyses publiées à l'avance.",
-    method: "Méthode : {method}.",
+    notes: [
+      "Validation glissante : modèle réentraîné chaque lundi, sans aucune donnée postérieure au réentraînement ; réglages choisis sur une saison antérieure, exclue de la mesure.",
+      "Les coupes d'Europe n'ont pas de prix de marché dans la source : pas de comparaison au marché pour elles.",
+      "Pour une partie des matchs récents, le prix de marché retenu est la moyenne du marché disponible dans la source.",
+      "La prise en compte des absences n'améliore pas la précision de façon significative : elle sert aux explications.",
+    ],
     favourite: "Favori du modèle gagnant",
     favouriteNote: "sur les 3 issues possibles",
     highConfidence: "Quand le favori est à {p} ou plus",
@@ -312,7 +317,12 @@ const en: Messages = {
     backtestBadge: "Backtest",
     backtestLead:
       "Prototype results on the {period} seasons, {n} matches including European cups. Computed on past seasons, not on analyses published in advance.",
-    method: "Method: {method}.",
+    notes: [
+      "Walk-forward validation: the model is retrained every Monday, with no data from after the retraining; settings were chosen on an earlier season, left out of the measurement.",
+      "European cups have no market prices in the source, so there is no market comparison for them.",
+      "For some recent matches, the market price used is the market average available in the source.",
+      "Taking absences into account does not improve accuracy significantly: it is used for explanations.",
+    ],
     favourite: "Model favourite wins",
     favouriteNote: "out of 3 possible outcomes",
     highConfidence: "When the favourite is at {p} or more",
