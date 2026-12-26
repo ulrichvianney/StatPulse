@@ -95,7 +95,11 @@ async def register(
 async def login(request: Request, body: schemas.LoginRequest, session: Session) -> schemas.Tokens:
     settings = _settings(request)
     user = (
-        await session.execute(select(User).where(User.email == body.email.strip().lower()))
+        await session.execute(
+            # verrou : une réinitialisation du mot de passe en cours passe avant (aucun jeton
+            # créé avec l'ancien mot de passe ne survit à la révocation)
+            select(User).where(User.email == body.email.strip().lower()).with_for_update()
+        )
     ).scalar_one_or_none()
     if not await auth.verify_password(user.password_hash if user else None, body.password):
         raise HTTPException(401, "e-mail ou mot de passe incorrect")

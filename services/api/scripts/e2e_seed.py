@@ -79,7 +79,7 @@ async def main() -> dict[str, dict[str, str]]:
                 session, email=email, password=password, role=role, enrollment=enrollment, key=key
             )
             accounts[role] = {"email": email, "password": password, "secret": enrollment.secret}
-        now = datetime.now(UTC)
+        now = clock.real_now()
         for purpose in ("reset", "delete"):
             email = f"e2e-app-{purpose}@example.org"
             password = secrets.token_urlsafe(18)

@@ -219,7 +219,7 @@ const fr = {
     webTitle: "Sans l'app",
     webBody: [
       "Tapez l'adresse e-mail de votre compte. Pour un compte créé avec Apple ou Google, tapez l'adresse de ce compte Apple ou Google.",
-      "Vous recevez un lien valable une heure : ouvrez-le, puis confirmez sur la page. Ouvrir le lien ne supprime rien.",
+      "Vous recevez un lien valable un temps limité : ouvrez-le, puis confirmez sur la page. Ouvrir le lien ne supprime rien.",
     ],
     confirmTitle: "Confirmer la suppression",
     confirmLead: "La suppression est immédiate et définitive : votre compte et ses données personnelles sont effacés.",
@@ -256,7 +256,7 @@ const fr = {
   resetPassword: {
     title: "Nouveau mot de passe",
     lead: "Choisissez un nouveau mot de passe pour votre compte StatPulse. Tous vos appareils seront déconnectés.",
-    requestLead: "Tapez l'adresse e-mail de votre compte : vous recevez un lien valable une heure pour choisir un nouveau mot de passe. Les comptes créés avec Apple ou Google n'ont pas de mot de passe StatPulse.",
+    requestLead: "Tapez l'adresse e-mail de votre compte : vous recevez un lien, valable un temps limité, pour choisir un nouveau mot de passe. Les comptes créés avec Apple ou Google n'ont pas de mot de passe StatPulse.",
   },
   emailLink: {
     emailLabel: "Adresse e-mail",
@@ -505,7 +505,7 @@ const en: Messages = {
     webTitle: "Without the app",
     webBody: [
       "Type your account's email address. For an account created with Apple or Google, type the address of that Apple or Google account.",
-      "You receive a link valid for one hour: open it, then confirm on the page. Opening the link deletes nothing.",
+      "You receive a link valid for a limited time: open it, then confirm on the page. Opening the link deletes nothing.",
     ],
     confirmTitle: "Confirm deletion",
     confirmLead: "Deletion is immediate and permanent: your account and its personal data are erased.",
@@ -542,7 +542,7 @@ const en: Messages = {
   resetPassword: {
     title: "New password",
     lead: "Choose a new password for your StatPulse account. All your devices will be signed out.",
-    requestLead: "Type your account's email address: you receive a link valid for one hour to choose a new password. Accounts created with Apple or Google have no StatPulse password.",
+    requestLead: "Type your account's email address: you receive a link, valid for a limited time, to choose a new password. Accounts created with Apple or Google have no StatPulse password.",
   },
   emailLink: {
     emailLabel: "Email address",

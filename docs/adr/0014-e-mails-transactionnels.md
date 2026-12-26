@@ -27,8 +27,9 @@ les retrouver à partir d'une adresse tapée sur le site.
   par e-mail) ; sinon le relais d'Apple bloque les messages.
 - Sans `SMTP_HOST` / `EMAIL_FROM`, rien n'est envoyé : avertissement dans les logs, avec le
   seul objet du message. Les logs ne contiennent jamais l'adresse ni le lien.
-- L'envoi se fait après la réponse (tâche de fond) : le délai de réponse ne révèle pas
-  l'existence d'un compte.
+- La réponse 202 part avant tout travail sur le compte : recherche, création du jeton et
+  envoi se font ensuite en tâche de fond. Le délai de réponse ne révèle donc pas l'existence
+  d'un compte.
 
 ### Liens à usage unique
 
@@ -38,8 +39,11 @@ les retrouver à partir d'une adresse tapée sur le site.
   l'autre ; utilisé ou expiré → 410.
 - Les demandes (`POST /v1/account/deletion-request`, `POST /v1/auth/password-reset-request`)
   répondent **toujours 202** avec le même message ; limites par IP
-  (`AUTH_RATE_LIMIT_PER_MINUTE`) et 3 par minute par adresse. Sans `SITE_URL`, 503 avant toute
-  recherche.
+  (`AUTH_RATE_LIMIT_PER_MINUTE`), 3 par minute et 6 par heure par adresse, et pas de nouveau
+  lien moins d'une minute après le précédent (une boîte ne peut pas être inondée, ni le lien
+  reçu remplacé en boucle). Sans `SITE_URL` (ou sans `EMAIL_HASH_KEY` pour la suppression),
+  503 avant toute recherche : une configuration incomplète se voit au lieu d'échouer en
+  silence.
 - Les liens pointent vers le site (`SITE_URL/{fr|en}/…?token=`). Ces pages ne sont pas
   indexées et n'envoient pas de Referer.
 - CORS de l'API : seule l'origine `SITE_URL` est admise, sans cookie.
@@ -55,6 +59,10 @@ les retrouver à partir d'une adresse tapée sur le site.
   (`EMAIL_HASH_KEY`) de l'adresse que le fournisseur a vérifiée (`email_verified`), mise à jour
   à chaque connexion (`auth_identities.email_hash`). L'adresse en clair n'est jamais stockée.
   Le lien part à l'adresse tapée, qui est celle du compte Apple/Google.
+- Limite connue : une adresse correspond normalement à un seul compte. Si elle correspond à
+  plusieurs (compte e-mail créé avec l'adresse d'un compte Google, ou comptes Apple et Google
+  distincts), le lien vise le compte e-mail en priorité, sinon le premier compte social
+  trouvé ; les autres se suppriment dans l'app ou par une nouvelle demande.
 - Un compte Apple/Google créé avant cette version n'a son empreinte qu'après une nouvelle
   connexion. En attendant, la suppression reste possible dans l'app.
 
@@ -64,6 +72,9 @@ les retrouver à partir d'une adresse tapée sur le site.
 - Lien « Mot de passe oublié ? » sur l'écran de connexion de l'app et page du site
   `/reset-password`. Le nouveau mot de passe (10 caractères au moins) est fixé sur le site ;
   **tous les jetons de rafraîchissement sont révoqués** (tous les appareils déconnectés).
+  La ligne du compte est verrouillée pendant la réinitialisation, comme à la connexion :
+  aucune connexion avec l'ancien mot de passe ne peut créer un jeton qui survit. Un jeton
+  d'accès déjà émis reste valable jusqu'à son expiration (15 minutes par défaut).
 
 ## Conséquences
 

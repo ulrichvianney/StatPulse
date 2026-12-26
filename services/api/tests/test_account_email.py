@@ -11,14 +11,16 @@ from datetime import date, timedelta
 from typing import Any
 
 import httpx
+import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from statpulse_api import auth
 from statpulse_api.mailer import OutboxMailer
 from statpulse_api.main import create_app
-from statpulse_api.runtime import MemoryStore
+from statpulse_api.runtime import MemoryStore, Runtime, _limit
 from statpulse_core.clock import real_now
 from statpulse_core.models import AccountDeletion, AuthIdentity, EmailToken, RefreshToken, User
 from statpulse_core.settings import Settings
@@ -148,8 +150,17 @@ async def test_web_deletion_of_a_social_account_uses_the_email_hash(api: Api) ->
     await _ask(client, "/v1/account/deletion-request", "social@example.com")
     assert outbox.sent[-1].to == "social@example.com"
     token = _token(outbox, "account-deletion/confirm")
-    # un nouveau lien remplace le précédent
+    # moins d'une minute après : pas de nouveau lien (le lien reçu reste valable)
     await _ask(client, "/v1/account/deletion-request", "social@example.com")
+    assert len(outbox.sent) == 1
+    # plus tard, un nouveau lien remplace le précédent
+    async with AsyncSession(engine) as session:
+        await session.execute(
+            update(EmailToken).values(created_at=real_now() - timedelta(minutes=2))
+        )
+        await session.commit()
+    await _ask(client, "/v1/account/deletion-request", "social@example.com")
+    assert len(outbox.sent) == 2
     newer = _token(outbox, "account-deletion/confirm")
     assert (
         await client.post("/v1/account/deletion-confirm", json={"token": token})
@@ -210,9 +221,11 @@ async def test_requests_are_rate_limited_per_address_and_need_site_url(
     engine, _ = migrated
     outbox = OutboxMailer()
     body = {"email": "nobody@example.com"}
-    for app, expected in (
-        (_app(engine, outbox), [202, 202, 202, 429]),
-        (_app(engine, outbox, site_url=""), [503]),
+    for app, path, expected in (
+        (_app(engine, outbox), "/v1/auth/password-reset-request", [202, 202, 202, 429]),
+        (_app(engine, outbox, site_url=""), "/v1/auth/password-reset-request", [503]),
+        # sans clé d'empreinte, aucun compte Apple/Google ne serait retrouvé : 503 explicite
+        (_app(engine, outbox, email_hash_key=None), "/v1/account/deletion-request", [503]),
     ):
         async with (
             app.router.lifespan_context(app),
@@ -220,12 +233,19 @@ async def test_requests_are_rate_limited_per_address_and_need_site_url(
                 transport=httpx.ASGITransport(app=app), base_url="http://t"
             ) as client,
         ):
-            codes = [
-                (await client.post("/v1/auth/password-reset-request", json=body)).status_code
-                for _ in expected
-            ]
+            codes = [(await client.post(path, json=body)).status_code for _ in expected]
         # 3 demandes par minute et par adresse ; sans SITE_URL, 503 avant toute recherche
         assert codes == expected
+
+
+async def test_hourly_limit_per_address() -> None:
+    rt = Runtime(engine=None, mode="normal", store=MemoryStore(), settings=settings())
+    for _ in range(6):
+        await _limit(rt, "rl-mail-h:x", 6, window_seconds=3600)
+    with pytest.raises(HTTPException) as exc:
+        await _limit(rt, "rl-mail-h:x", 6, window_seconds=3600)
+    headers = exc.value.headers or {}
+    assert exc.value.status_code == 429 and int(headers["Retry-After"]) <= 3600
 
 
 # --------------------------------------------------------------------------- sans base
