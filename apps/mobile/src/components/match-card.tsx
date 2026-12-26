@@ -15,11 +15,11 @@ const CONFIDENCE_DOT = { high: "bg-confidence-high", medium: "bg-confidence-medi
 export function AccessBadge({ access }: { access: "discovery" | "vip" }) {
   const t = useMessages();
   return access === "discovery" ? (
-    <Text className="rounded-sm bg-primary-soft px-2 py-0.5 font-body-semibold text-xs text-primary">
+    <Text className="rounded-sm bg-primary-soft px-2 py-0.5 font-body-semibold text-xs text-primary" testID="access-discovery">
       {t.matches.freeAnalysis}
     </Text>
   ) : (
-    <Text className="rounded-sm border border-border-strong px-2 py-0.5 font-body-semibold text-xs text-soft">
+    <Text className="rounded-sm border border-border-strong px-2 py-0.5 font-body-semibold text-xs text-soft" testID="access-vip">
       {t.matches.vip}
     </Text>
   );

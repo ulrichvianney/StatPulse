@@ -1,0 +1,32 @@
+# Lancement à état vierge. Avec un client de développement (DEV_SERVER = adresse de Metro vue
+# depuis l'appareil, par exemple http://localhost:8081 après `adb reverse tcp:8081 tcp:8081`),
+# se connecte à Metro depuis l'écran du client et prépare son menu ; sans DEV_SERVER (build
+# preview), l'app démarre directement.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- runFlow:
+    when:
+      true: ${typeof DEV_SERVER !== 'undefined' && DEV_SERVER !== ''}
+    commands:
+      - tapOn: "http://"
+      - inputText: ${DEV_SERVER.replace('http://', '')}
+      - hideKeyboard
+      - tapOn: "Connect"
+      - extendedWaitUntil:
+          visible: "Continue"
+          timeout: 180000
+      - tapOn: "Continue"
+      # le menu reste ouvert : on masque le bouton flottant « Tools » (posé sur « Passer » de
+      # l'accueil, il ouvrirait le menu à sa place) puis on ferme le menu
+      - scrollUntilVisible:
+          element: "Tools button"
+          direction: DOWN
+      - tapOn: "Tools button"
+      - pressKey: back
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: onboarding-skip
+    timeout: 60000
