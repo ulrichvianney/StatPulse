@@ -947,7 +947,7 @@ export interface components {
          * @description Dernier pronostic publié dans le journal (jamais un calcul à la volée).
          *
          *     Les champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour
-         *     un lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »).
+         *     un lecteur sans droit actif, sauf sur les 2 matchs « découverte » du jour (complets).
          */
         Prediction: {
             /** Fixture Id */

@@ -2468,7 +2468,7 @@
           "confidence_rule"
         ],
         "title": "Prediction",
-        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée).\n\nLes champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour\nun lecteur sans droit actif (le 1N2 reste visible sur les 2 matchs « découverte »)."
+        "description": "Dernier pronostic publié dans le journal (jamais un calcul à la volée).\n\nLes champs facultatifs sont réservés aux abonnés VIP : ils sont absents de la réponse pour\nun lecteur sans droit actif, sauf sur les 2 matchs « découverte » du jour (complets)."
       },
       "PredictionSummary": {
         "properties": {
