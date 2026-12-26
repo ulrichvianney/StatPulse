@@ -79,6 +79,32 @@ suppression de compte. Enfin, l'app est réservée aux personnes de 18 ans et pl
    - lecture : la limite par IP s'ajoute à une limite par compte (jeton valide), ce qui empêche
      de la contourner en changeant d'IP.
 
+9. **Précisions après revue** :
+   - une résiliation, un impayé ou une expiration sans date fixent l'expiration à l'heure de
+     l'événement. Seul un achat non renouvelable peut être « à vie » ;
+   - `TRANSFER` : les comptes d'origine perdent toujours le droit, même vers un identifiant
+     anonyme (jamais deux comptes VIP pour un abonnement). Avec plusieurs sources, le compte
+     cible garde l'expiration la plus tardive ;
+   - un événement qui ne concerne aucun compte StatPulse (inconnu ou supprimé) est journalisé
+     sans contenu (id seul) ;
+   - argon2 tourne dans un thread. Le rafraîchissement a sa propre limite, plus large (NAT
+     mobile), et la connexion est aussi limitée par e-mail visé, quelle que soit l'IP ;
+   - sans `JWT_SECRET`, un en-tête `Bearer` sur une route publique est ignoré (lecture
+     anonyme) ;
+   - `Vary: Authorization` sur toutes les réponses de lecture.
+
+## Limites connues (suite)
+
+- **Achat fait avant la connexion** (identifiant anonyme RevenueCat), ou restauration après une
+  suppression de compte : aucun webhook ne rattache l'achat au compte. L'app (phase 4) doit
+  appeler `Purchases.logIn(id)` avant tout achat. Une relecture de l'abonné par l'API REST
+  RevenueCat (`GET /subscribers/{id}`) à la connexion est prévue dès que la clé serveur
+  RevenueCat existera.
+- Deux rafraîchissements simultanés du même jeton déclenchent la détection de vol : l'app doit
+  sérialiser ses rafraîchissements.
+- Le `nonce` des jetons Apple/Google n'est pas encore vérifié. L'app devra l'envoyer en
+  phase 4.
+
 ## Conséquences
 
 - Sans `JWT_SECRET`, les routes de compte répondent 503. La lecture publique fonctionne.

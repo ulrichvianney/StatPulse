@@ -331,3 +331,73 @@ def test_access_token_is_short_and_typed() -> None:
         auth.decode_access(forged, conf)
     with pytest.raises(HTTPException):
         auth.issue_access(user, settings(jwt_secret="court"))
+
+
+async def test_transfer_cancellation_and_deleted_accounts(
+    api: tuple[httpx.AsyncClient, Any],
+) -> None:
+    client, engine = api
+    a = await _register(client, "a@example.com")
+    b = await _register(client, "b@example.com")
+    ida = (await client.get("/v1/me", headers=_bearer(a))).json()["id"]
+    idb = (await client.get("/v1/me", headers=_bearer(b))).json()["id"]
+    now = datetime.now(UTC) - timedelta(minutes=10)
+    await _hook(client, _event(ida, "INITIAL_PURCHASE", now, now + timedelta(days=30)))
+
+    async def vip(tokens: dict[str, Any]) -> bool:
+        return bool((await client.get("/v1/me", headers=_bearer(tokens))).json()["vip"])
+
+    # restauration sur B : le droit quitte A
+    transfer = _event(
+        ida, "TRANSFER", now + timedelta(minutes=1), None,
+        transferred_from=[ida], transferred_to=[idb],
+    )  # fmt: skip
+    assert (await _hook(client, transfer)).json()["status"] == "applied"
+    assert not await vip(a) and await vip(b)
+    # transfert vers un identifiant anonyme : B perd le droit (pas deux comptes VIP)
+    anon = _event(
+        idb, "TRANSFER", now + timedelta(minutes=2), None,
+        transferred_from=[idb], transferred_to=["$RCAnonymousID:x"],
+    )  # fmt: skip
+    assert (await _hook(client, anon)).json()["status"] == "applied"
+    assert not await vip(b)
+    # résiliation ou impayé sans date d'expiration : jamais un droit à vie
+    await _hook(
+        client, _event(ida, "RENEWAL", now + timedelta(minutes=3), now + timedelta(days=30))
+    )
+    assert await vip(a)
+    cancel = _event(ida, "CANCELLATION", now + timedelta(minutes=4), None)
+    assert (await _hook(client, cancel)).json()["status"] == "applied"
+    assert not await vip(a)
+    # abonnement sans expiration : refusé (seul un achat non renouvelable peut être à vie)
+    odd = _event(ida, "RENEWAL", now + timedelta(minutes=5), None)
+    assert (await _hook(client, odd)).json()["status"] == "ignored"
+    assert not await vip(a)
+    # compte supprimé : les événements suivants ne gardent aucune donnée personnelle
+    assert (await client.delete("/v1/me", headers=_bearer(b))).status_code == 204
+    late = _event(idb, "RENEWAL", now + timedelta(minutes=6), now + timedelta(days=30), id="late")
+    late["event"]["subscriber_attributes"] = {"$email": {"value": "b@example.com"}}
+    assert (await _hook(client, late)).json()["status"] == "ignored"
+    async with AsyncSession(engine) as session:
+        row = await session.get(RevenueCatEvent, "late")
+    assert row is not None and row.payload == {} and row.app_user_id is None
+    # valeur hors format : 400 (pas un 500 que RevenueCat rejouerait sans fin)
+    too_long = _event(ida, "RENEWAL", now, now + timedelta(days=1), id="x" * 300)
+    assert (await _hook(client, too_long)).status_code == 400
+
+
+async def test_public_reading_works_without_jwt_secret(migrated: Any) -> None:
+    engine, _ = migrated
+    app = create_app(
+        engine=engine, mode="normal", settings=settings(jwt_secret=None), store=MemoryStore()
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client,
+    ):
+        r = await client.get("/v1/competitions", headers={"Authorization": "Bearer quelconque"})
+        assert r.status_code == 200
+        assert r.headers["vary"] == "Authorization"
+        assert (
+            await client.get("/v1/me", headers={"Authorization": "Bearer x"})
+        ).status_code == 401

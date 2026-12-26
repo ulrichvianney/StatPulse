@@ -234,15 +234,12 @@ def _token_subject(request: Request, settings: Settings) -> str | None:
     return str(sub) if sub and claims.get("typ") == "access" else None
 
 
-async def auth_rate_limit(request: Request) -> None:
-    """Limite stricte des routes de connexion (devinette de mots de passe), par IP."""
-    rt = runtime(request)
-    limit = rt.settings.auth_rate_limit_per_minute
+async def _limit(rt: Runtime, key: str, limit: int) -> None:
     if limit <= 0:
         return
     window = int(time.time() // 60)
     try:
-        count = await rt.store.incr(f"rl-auth:{client_key(request, rt.settings)}:{window}", 60)
+        count = await rt.store.incr(f"{key}:{window}", 60)
     except Exception:
         return
     if count > limit:
@@ -251,6 +248,32 @@ async def auth_rate_limit(request: Request) -> None:
             "trop de tentatives : réessayer dans une minute",
             headers={"Retry-After": str(60 - int(time.time() % 60))},
         )
+
+
+async def auth_rate_limit(request: Request) -> None:
+    """Limite stricte des routes d'inscription et de connexion, par IP."""
+    rt = runtime(request)
+    key = f"rl-auth:{client_key(request, rt.settings)}"
+    await _limit(rt, key, rt.settings.auth_rate_limit_per_minute)
+
+
+async def login_rate_limit(request: Request) -> None:
+    """Par e-mail visé, quelle que soit l'IP : une attaque répartie sur un compte est freinée."""
+    rt = runtime(request)
+    try:
+        email = str((await request.json()).get("email", "")).strip().lower()
+    except Exception:
+        return
+    if email:
+        digest = hashlib.sha256(email.encode()).hexdigest()[:32]
+        await _limit(rt, f"rl-login:{digest}", rt.settings.auth_rate_limit_per_minute)
+
+
+async def refresh_rate_limit(request: Request) -> None:
+    """Rafraîchissement : limite à part et plus large (NAT mobile : beaucoup d'apps par IP)."""
+    rt = runtime(request)
+    key = f"rl-refresh:{client_key(request, rt.settings)}"
+    await _limit(rt, key, rt.settings.api_rate_limit_per_minute)
 
 
 def cache_key(mode: Mode, epoch: str, path: str, params: dict[str, Any]) -> str:
@@ -281,7 +304,12 @@ def json_response(
     """Réponse JSON avec ETag faible (calculé sur `etag_of`) et Cache-Control ; 304 si connu."""
     etag = 'W/"' + hashlib.sha256(etag_of).hexdigest()[:32] + '"'
     # private : la réponse porte les compteurs de débit du client (et, étape 2, ses droits)
-    out = {"ETag": etag, "Cache-Control": f"private, max-age={max_age}", **headers}
+    out = {
+        "ETag": etag,
+        "Cache-Control": f"private, max-age={max_age}",
+        "Vary": "Authorization",
+        **headers,
+    }
     if _matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=out)
     return Response(body, media_type="application/json", headers=out)

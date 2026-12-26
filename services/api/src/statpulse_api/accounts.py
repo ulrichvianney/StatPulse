@@ -9,11 +9,18 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from statpulse_api import auth, revenuecat, schemas
-from statpulse_api.runtime import auth_rate_limit, rate_limit, runtime, session_dep
+from statpulse_api.runtime import (
+    auth_rate_limit,
+    login_rate_limit,
+    rate_limit,
+    refresh_rate_limit,
+    runtime,
+    session_dep,
+)
 from statpulse_core.clock import real_now
 from statpulse_core.models import AuthIdentity, Entitlement, User
 from statpulse_core.settings import Settings
@@ -61,7 +68,7 @@ async def register(
     _require_adult(body.birth_date)
     user = User(
         email=body.email.strip().lower(),
-        password_hash=auth.hash_password(body.password),
+        password_hash=await auth.hash_password(body.password),
         country=body.country,
         locale=body.locale,
         adult_confirmed_at=real_now(),
@@ -81,7 +88,7 @@ async def register(
     "/auth/login",
     response_model=schemas.Tokens,
     operation_id="login",
-    dependencies=[Depends(auth_rate_limit)],
+    dependencies=[Depends(auth_rate_limit), Depends(login_rate_limit)],
     responses=UNAUTHORIZED,
 )
 async def login(request: Request, body: schemas.LoginRequest, session: Session) -> schemas.Tokens:
@@ -89,9 +96,11 @@ async def login(request: Request, body: schemas.LoginRequest, session: Session) 
     user = (
         await session.execute(select(User).where(User.email == body.email.strip().lower()))
     ).scalar_one_or_none()
-    if not auth.verify_password(user.password_hash if user else None, body.password):
+    if not await auth.verify_password(user.password_hash if user else None, body.password):
         raise HTTPException(401, "e-mail ou mot de passe incorrect")
-    assert user is not None
+    assert user is not None and user.password_hash is not None
+    if auth.needs_rehash(user.password_hash):
+        user.password_hash = await auth.hash_password(body.password)
     tokens = await _tokens(session, user.id, settings)
     await session.commit()
     return tokens
@@ -172,7 +181,7 @@ async def login_google(
     "/auth/refresh",
     response_model=schemas.Tokens,
     operation_id="refreshTokens",
-    dependencies=[Depends(auth_rate_limit)],
+    dependencies=[Depends(refresh_rate_limit)],
     responses=UNAUTHORIZED,
 )
 async def refresh(
@@ -276,7 +285,8 @@ async def revenuecat_webhook(request: Request, session: Session) -> schemas.Webh
     try:
         body = await request.json()
         status = await revenuecat.apply(session, body, _settings(request))
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, DBAPIError) as exc:
+        # corps illisible ou valeur hors format (longueur, \u0000) : 400 plutôt qu'un 500 rejoué
         await session.rollback()
         raise HTTPException(400, "corps de webhook invalide") from exc
     await session.commit()

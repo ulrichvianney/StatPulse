@@ -19,6 +19,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from statpulse_core.clock import real_now
 from statpulse_core.models import Entitlement, RevenueCatEvent, User
 from statpulse_core.settings import Settings
 
@@ -41,9 +42,13 @@ def authorized(header: str | None, settings: Settings) -> bool:
     secret = settings.revenuecat_webhook_secret
     if secret is None or not secret.get_secret_value() or not header:
         return False
-    expected = secret.get_secret_value()
-    value = header.removeprefix("Bearer ").strip()
-    return hmac.compare_digest(value.encode(), expected.encode())
+    expected = secret.get_secret_value().strip()
+    received = header.strip()
+    # RevenueCat envoie la valeur configurée telle quelle : valeur exacte, ou valeur nue si l'un
+    # des deux côtés porte le préfixe « Bearer »
+    candidates = {received, received.removeprefix("Bearer ").strip()}
+    accepted = {expected, expected.removeprefix("Bearer ").strip()}
+    return any(hmac.compare_digest(c.encode(), e.encode()) for c in candidates for e in accepted)
 
 
 def _ms(value: Any) -> datetime | None:
@@ -113,7 +118,7 @@ async def _upsert(
         current.product_id = product_id
         current.last_event_id = event_id
         current.last_event_at = event_at
-        current.updated_at = datetime.now(UTC)
+        current.updated_at = real_now()
     await session.flush()
     return True
 
@@ -125,7 +130,7 @@ async def apply(session: AsyncSession, body: dict[str, Any], settings: Settings)
         raise ValueError("événement RevenueCat sans id ni type")
     event_id = str(event["id"])
     event_type = str(event["type"])
-    event_at = _ms(event.get("event_timestamp_ms")) or datetime.now(UTC)
+    event_at = _ms(event.get("event_timestamp_ms")) or real_now()
     inserted = await session.execute(
         insert(RevenueCatEvent)
         .values(
@@ -145,6 +150,10 @@ async def apply(session: AsyncSession, body: dict[str, Any], settings: Settings)
     row = await session.get(RevenueCatEvent, event_id)
     assert row is not None
     row.status = status
+    if status == "ignored" and not await _concerns_a_user(session, event):
+        # aucun compte StatPulse concerné (inconnu ou supprimé) : on ne garde que l'id
+        row.payload = {}
+        row.app_user_id = None
     await session.flush()
     return status
 
@@ -168,8 +177,12 @@ async def _apply(
     if user_id is None or not names:
         return "ignored"
     expires_at = _ms(event.get("expiration_at_ms"))
-    if event_type == "EXPIRATION" and (expires_at is None or expires_at > event_at):
+    if event_type in EXPIRY_UPDATES and expires_at is None:
+        expires_at = event_at  # jamais « sans expiration » sur une résiliation ou un impayé
+    if event_type == "EXPIRATION" and expires_at is not None and expires_at > event_at:
         expires_at = event_at
+    if event_type in GRANTS and expires_at is None and event_type != "NON_RENEWING_PURCHASE":
+        return "ignored"  # un abonnement sans date d'expiration n'est pas un achat à vie
     applied = [
         await _upsert(
             session,
@@ -195,8 +208,6 @@ async def _transfer(
         for t in _candidate_ids({"aliases": event.get("transferred_to") or []})
         if await session.get(User, t) is not None
     ]
-    if not sources or not targets:
-        return "ignored"
     rows = list(
         (
             await session.execute(select(Entitlement).where(Entitlement.user_id.in_(sources)))
@@ -204,18 +215,47 @@ async def _transfer(
     )
     if not rows:
         return "ignored"
-    for row in rows:
-        await _upsert(
-            session,
-            targets[0],
-            row.entitlement,
-            expires_at=row.expires_at,
-            product_id=row.product_id,
-            event_id=event_id,
-            event_at=event_at,
-        )
+    if targets:
+        # plusieurs sources : on garde, par droit, l'expiration la plus tardive (nulle = à vie)
+        best: dict[str, Entitlement] = {}
+        for row in rows:
+            kept = best.get(row.entitlement)
+            if kept is None or (
+                kept.expires_at is not None
+                and (row.expires_at is None or row.expires_at > kept.expires_at)
+            ):
+                best[row.entitlement] = row
+        for row in best.values():
+            await _upsert(
+                session,
+                targets[0],
+                row.entitlement,
+                expires_at=row.expires_at,
+                product_id=row.product_id,
+                event_id=event_id,
+                event_at=event_at,
+            )
+    # l'achat a quitté ces comptes : ils perdent le droit, même vers un compte anonyme
     await session.execute(delete(Entitlement).where(Entitlement.user_id.in_(sources)))
     return "applied"
+
+
+async def _concerns_a_user(session: AsyncSession, event: dict[str, Any]) -> bool:
+    ids = _candidate_ids(
+        {
+            "aliases": [
+                event.get("app_user_id"),
+                event.get("original_app_user_id"),
+                *(event.get("aliases") or []),
+                *(event.get("transferred_from") or []),
+                *(event.get("transferred_to") or []),
+            ]
+        }
+    )
+    for candidate in ids:
+        if await session.get(User, candidate) is not None:
+            return True
+    return False
 
 
 async def scrub_user(session: AsyncSession, user_id: uuid.UUID) -> None:

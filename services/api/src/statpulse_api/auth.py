@@ -42,15 +42,29 @@ class AuthError(Exception):
 # --------------------------------------------------------------------------- mots de passe
 
 
-def hash_password(password: str) -> str:
-    return _hasher.hash(password)
-
-
-def verify_password(password_hash: str | None, password: str) -> bool:
+def _verify_sync(password_hash: str | None, password: str) -> bool:
     try:
         return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
     except (VerificationError, InvalidHashError):
         return False
+
+
+async def hash_password(password: str) -> str:
+    """argon2 dans un thread : le calcul (volontairement lent) ne bloque pas la boucle."""
+    return await asyncio.to_thread(_hasher.hash, password)
+
+
+async def verify_password(password_hash: str | None, password: str) -> bool:
+    return await asyncio.to_thread(_verify_sync, password_hash, password)
+
+
+def needs_rehash(password_hash: str) -> bool:
+    return _hasher.check_needs_rehash(password_hash)
+
+
+def secret_available(settings: Settings) -> bool:
+    secret = settings.jwt_secret
+    return secret is not None and len(secret.get_secret_value()) >= 32
 
 
 # --------------------------------------------------------------------------- jetons d'accès
@@ -133,11 +147,13 @@ async def rotate_refresh(
             select(RefreshToken).where(RefreshToken.token_hash == _digest(token)).with_for_update()
         )
     ).scalar_one_or_none()
-    if row is None or row.expires_at <= now:
+    if row is None:
         raise AuthError("jeton de rafraîchissement invalide ou expiré")
-    if row.revoked_at is not None:
+    if row.revoked_at is not None:  # avant l'expiration : un jeton volé périmé alerte aussi
         await revoke_family(session, row.family)
         raise AuthError("jeton de rafraîchissement déjà utilisé : session révoquée")
+    if row.expires_at <= now:
+        raise AuthError("jeton de rafraîchissement invalide ou expiré")
     row.revoked_at = now
     new = await issue_refresh(session, row.user_id, settings, family=row.family)
     return row.user_id, new
@@ -207,6 +223,8 @@ class JwksVerifier:
                 issuer=list(ISSUERS[provider]),
                 options={"require": ["exp", "iat", "sub", "iss", "aud"]},
             )
+        except jwt.PyJWKClientConnectionError as exc:  # clés du fournisseur injoignables
+            raise HTTPException(503, f"connexion {provider} momentanément indisponible") from exc
         except jwt.PyJWTError as exc:
             raise AuthError("jeton d'identité invalide") from exc
         return Identity(provider, str(claims["sub"]))
@@ -244,10 +262,11 @@ def _runtime_settings(request: Request) -> Settings:
 
 async def optional_user(request: Request) -> uuid.UUID | None:
     token = bearer(request)
-    if token is None:
-        return None
+    settings = _runtime_settings(request)
+    if token is None or not secret_available(settings):
+        return None  # comptes non configurés : la lecture publique reste anonyme
     try:
-        return decode_access(token, _runtime_settings(request))
+        return decode_access(token, settings)
     except AuthError as exc:
         raise HTTPException(
             401, str(exc), headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}
