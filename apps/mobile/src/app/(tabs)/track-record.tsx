@@ -185,7 +185,7 @@ function Backtest({ data }: { data: BacktestData }) {
           {t.trackRecord.backtest.badge}
         </Text>
         <Text className="flex-1 font-body text-md text-muted">
-          {fill(t.trackRecord.backtest.subtitle, { period: data.period, n: data.all_matches.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })}
+          {fill(t.trackRecord.backtest.subtitle, { period: locale === "fr" ? data.period : data.period.replace(" à ", " to "), n: data.all_matches.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })}
         </Text>
       </View>
       <View className="flex-row gap-3">
