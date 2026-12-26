@@ -48,3 +48,30 @@ def test_model_metrics_come_from_the_file() -> None:
         == ref["league_matches_with_odds"]["log_loss"]
     )
     assert metrics["all_matches"]["log_loss"] == ref["all_matches"]["log_loss"]
+
+
+def test_compared_log_loss_keys_are_required() -> None:
+    ref = reference.backtest_reference()
+    league = dict(ref["league_matches_with_odds"])
+    league["log_loss"] = {
+        k: v for k, v in league["log_loss"].items() if k != schemas.MARKET_LOSS_KEY
+    }
+    with pytest.raises(ValueError):
+        schemas.Backtest.model_validate({**ref, "league_matches_with_odds": league})
+
+
+def test_cache_version_follows_the_file_content() -> None:
+    import hashlib
+
+    digest = hashlib.sha256(REFERENCE_FILE.read_bytes()).hexdigest()[:16]
+    assert reference.reference_version() == digest
+
+
+def test_engine_publishes_without_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    from statpulse_engine import service
+
+    def missing() -> dict[str, Any]:
+        raise reference.ReferenceMissing("absent")
+
+    monkeypatch.setattr(reference, "model_metrics", missing)
+    assert service._reference_metrics() is None

@@ -10,6 +10,7 @@ import { LockIcon } from "@/components/icons";
 import { widthClass } from "@/components/probability-bar";
 import { Screen } from "@/components/screen";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/states";
+import { ApiError } from "@/lib/api";
 import { decimal, percent, shortHash } from "@/lib/format";
 import { competitionName, dayDate } from "@/lib/matches";
 import { fill } from "@/lib/messages";
@@ -62,7 +63,7 @@ export default function TrackRecordScreen() {
       ) : backtest.isError && !backtest.data ? (
         <ErrorState error={backtest.error} onRetry={() => backtest.refetch()} />
       ) : backtest.data ? (
-        <Backtest data={backtest.data.data} />
+        <Backtest data={backtest.data.data} onRetry={() => void backtest.refetch()} />
       ) : null}
       <SealedDays query={days} />
     </Screen>
@@ -109,7 +110,10 @@ export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
       </Text>
       {bins.map((b) => {
         const bin = b.label ?? (b.range ? `${Math.round(b.range[0] * 100)}-${percent(b.range[1], locale)}` : "");
-        const count = b.count !== undefined ? fill(t.trackRecord.calibrationCount, { n: b.count }) : null;
+        const count =
+          b.count !== undefined
+            ? fill(t.trackRecord.calibrationCount, { n: b.count.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })
+            : null;
         const low = b.count !== undefined && b.count < MIN_BIN_COUNT;
         return (
           <View
@@ -192,9 +196,13 @@ function Live({ record }: { record: LiveRecord }) {
 const MODEL_LOSS = "Combiné B + Elo recalibré";
 const MARKET_LOSS = "Marché (clôture)";
 
-function Backtest({ data }: { data: BacktestData }) {
+function Backtest({ data, onRetry }: { data: BacktestData; onRetry: () => void }) {
   const t = useMessages();
   const locale = useLocale();
+  // réponse d'un ancien format (cache d'avant une mise à jour) : jamais de plantage
+  if (!data?.period?.seasons?.length || !data.all_matches?.calibration_bins) {
+    return <ErrorState error={new ApiError(500, "format")} onRetry={onRetry} />;
+  }
   const tag = locale === "fr" ? "fr-FR" : "en-GB";
   const all = data.all_matches;
   const league = data.league_matches_with_odds;
@@ -202,7 +210,7 @@ function Backtest({ data }: { data: BacktestData }) {
   const period = `${seasons[0]} ${locale === "fr" ? "à" : "to"} ${seasons[seasons.length - 1]}`;
   // libellés du fichier en français (« 20-30 % ») : l'anglais colle le symbole
   const bins = all.calibration_bins.map((b) => ({
-    label: locale === "fr" ? b.bin : b.bin.replace(" %", "%"),
+    label: b.bin.replace(" %", locale === "fr" ? "\u202f%" : "%"),
     mean_predicted: b.predicted,
     observed_rate: b.observed,
     count: b.n,

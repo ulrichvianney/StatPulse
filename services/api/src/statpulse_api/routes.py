@@ -304,7 +304,14 @@ async def get_backtest(request: Request, response: Response, session: Session) -
         checked = schemas.Backtest.model_validate(reference.backtest_reference())
         return {"data": checked.model_dump(mode="json", by_alias=True, exclude_unset=True)}
 
-    return await serve(request, response, session, produce, ttl=LONG_TTL)
+    return await serve(
+        request,
+        response,
+        session,
+        produce,
+        params={"ref": reference.reference_version()},
+        ttl=LONG_TTL,
+    )
 
 
 @router.get(

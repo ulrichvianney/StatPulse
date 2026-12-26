@@ -1,5 +1,6 @@
 // Lectures de l'API via TanStack Query. La clé contient le lecteur (`viewer`) : une réponse
 // filtrée pour un compte gratuit n'est jamais resservie à un compte VIP, et inversement.
+import { getLocales } from "expo-localization";
 import { Platform } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
@@ -50,10 +51,13 @@ export function useTrackRecord() {
 
 /** Drapeaux d'affichage décidés par le serveur (compositions officielles, etc.). */
 export function useAppConfig() {
+  const platform = Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web";
+  // drapeaux par pays : région de l'appareil (2 lettres), sinon tous pays
+  const region = getLocales()[0]?.regionCode?.toUpperCase();
+  const country = region && /^[A-Z]{2}$/.test(region) ? region : undefined;
   return useQuery({
-    queryKey: ["app-config", Platform.OS],
-    queryFn: async () =>
-      unwrap(await api.GET("/v1/config", { params: { query: { platform: Platform.OS === "ios" ? "ios" : "android" } } })),
+    queryKey: ["app-config", platform, country ?? "*"],
+    queryFn: async () => unwrap(await api.GET("/v1/config", { params: { query: { platform, country } } })),
     staleTime: 10 * 60_000,
   });
 }

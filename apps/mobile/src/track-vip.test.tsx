@@ -75,7 +75,19 @@ describe("track record", () => {
     expect(market).toHaveTextContent(new RegExp(`dans ${pct(league.favourite_hit_rate.market_close)} des cas contre ${pct(league.favourite_hit_rate.model_C)}`));
     // log loss sur tous les matchs (coupes comprises), distincte de celle face au marché
     expect(screen.getByTestId("bt-log-loss")).toHaveTextContent(new RegExp(fr(backtest.all_matches.log_loss)));
-    expect(screen.getAllByText(/^\d+ issues$/)).toHaveLength(backtest.all_matches.calibration_bins.length);
+    expect(screen.getAllByText(/^\d{1,3}([\s\u00a0\u202f]\d{3})* issues$/)).toHaveLength(backtest.all_matches.calibration_bins.length);
+  });
+});
+
+describe("track record, ancien format en cache", () => {
+  it("affiche une erreur avec Réessayer au lieu de planter", async () => {
+    jest.mocked(useTrackRecord).mockReturnValue(ok(live) as never);
+    jest.mocked(useLedgerDays).mockReturnValue(ok({ days: [], repository: null }) as never);
+    jest.mocked(useBacktest).mockReturnValue(ok({ kind: "backtest", period: "2023-24 à 2025-26" }) as never);
+    await render(<TrackRecordScreen />);
+    await fireEvent.press(screen.getByRole("tab", { name: "Backtest du prototype" }));
+    expect(screen.queryByTestId("track-backtest")).toBeNull();
+    expect(screen.getByText("Réessayer")).toBeTruthy();
   });
 });
 

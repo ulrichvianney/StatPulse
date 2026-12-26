@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Mode = Literal["normal", "demo"]
 Confidence = Literal["low", "medium", "high"]
@@ -356,12 +356,30 @@ class BacktestFavouriteVsMarket(_Reference):
     market_close: float
 
 
+# libellés lus par l'app et le site pour la comparaison au marché : exigés, sinon erreur
+MODEL_LOSS_KEY = "Combiné B + Elo recalibré"
+MARKET_LOSS_KEY = "Marché (clôture)"
+
+
 class BacktestLeagueWithOdds(_Reference):
     """Matchs de championnat avec cote : comparaison au marché (le marché reste plus précis)."""
 
     matches: int
-    log_loss: dict[str, float] = Field(description="Log loss 1N2 par modèle, libellés en français.")
+    log_loss: dict[str, float] = Field(
+        description=(
+            "Log loss 1N2 par modèle, libellés en français ; contient toujours "
+            f"« {MODEL_LOSS_KEY} » et « {MARKET_LOSS_KEY} »."
+        )
+    )
     favourite_hit_rate: BacktestFavouriteVsMarket
+
+    @field_validator("log_loss")
+    @classmethod
+    def _compared_keys(cls, value: dict[str, float]) -> dict[str, float]:
+        missing = {MODEL_LOSS_KEY, MARKET_LOSS_KEY} - set(value)
+        if missing:
+            raise ValueError(f"log loss sans {sorted(missing)}")
+        return value
 
 
 class BacktestCompetition(_Reference):

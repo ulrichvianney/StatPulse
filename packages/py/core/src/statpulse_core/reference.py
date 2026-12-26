@@ -14,6 +14,7 @@ le répertoire courant puis depuis ce module (dépôt, image Docker où `data/re
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from functools import lru_cache
@@ -46,6 +47,13 @@ def backtest_reference() -> dict[str, Any]:
     with reference_path().open(encoding="utf-8") as f:
         data: dict[str, Any] = json.load(f)
     return data
+
+
+@lru_cache(maxsize=1)
+def reference_version() -> str:
+    """Empreinte du contenu (sha256 court) : entre dans les clés de cache, pour qu'un fichier
+    remplacé (ou un nouveau format) ne soit jamais masqué par une réponse déjà en cache."""
+    return hashlib.sha256(reference_path().read_bytes()).hexdigest()[:16]
 
 
 def model_metrics() -> dict[str, Any]:

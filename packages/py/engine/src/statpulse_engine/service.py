@@ -8,6 +8,7 @@ et une ligne du journal immuable. Publier deux fois le même calcul est sans eff
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -49,10 +50,20 @@ from statpulse_engine.ledger import (
 )
 from statpulse_engine.predictor import EngineError, Predictor
 
+logger = logging.getLogger(__name__)
 OUTPUT_SCHEMA_VERSION = 1
 SCHEDULED = ("NS", "TBD")  # statuts d'un match à venir (ni reporté, ni annulé, ni commencé)
 # Démo : l'heure est simulée dans le passé, les matchs joués depuis étaient alors programmés
 DEMO_PLAYABLE = (*SCHEDULED, "FT", "AET", "PEN")
+
+
+def _reference_metrics() -> dict[str, Any] | None:
+    """Résumé du backtest de référence ; fichier absent : métriques vides, publication maintenue."""
+    try:
+        return reference.model_metrics()
+    except reference.ReferenceMissing:
+        logger.warning("fichier de référence du backtest introuvable : backtest_metrics vide")
+        return None
 
 
 class PublishConflict(Exception):
@@ -195,7 +206,7 @@ async def ensure_model_version(session: AsyncSession, config: ModelConfig) -> Mo
             "elo_map_end": config.elo.map_end.date().isoformat(),
             "retrained": "à chaque pronostic, sur les matchs terminés avant as_of",
         },
-        backtest_metrics=reference.model_metrics() if config.name == "C" else None,
+        backtest_metrics=_reference_metrics() if config.name == "C" else None,
     )
     session.add(mv)
     await session.flush()

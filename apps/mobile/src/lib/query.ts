@@ -48,11 +48,15 @@ export function shouldPersist(query: { queryKey: readonly unknown[]; state: { st
   return !PER_VIEWER.has(root) || query.queryKey[query.queryKey.length - 1] === "anon";
 }
 
+/** À incrémenter quand une réponse persistée change de forme. */
+export const API_SCHEMA_VERSION = 2;
+
 export const persistOptions = {
   persister,
   maxAge: 24 * 60 * 60 * 1000,
-  // une nouvelle version de l'app (schéma de l'API) repart d'un cache vide
-  buster: Application.nativeApplicationVersion ?? "dev",
+  // une nouvelle version de l'app ou du schéma de l'API repart d'un cache vide (une mise à jour
+  // sans nouvelle version native ne doit pas relire un ancien format)
+  buster: `${Application.nativeApplicationVersion ?? "dev"}|api-${API_SCHEMA_VERSION}`,
   dehydrateOptions: { shouldDehydrateQuery: shouldPersist },
 };
 
