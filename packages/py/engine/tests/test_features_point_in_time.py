@@ -228,3 +228,33 @@ async def test_absence_type_changed_after_as_of_changes_nothing(
         await session.execute(update(Absence).values(type_since=AS_OF - timedelta(days=30)))
         known = await build_features(session, targets, AS_OF)
         assert known.fixtures != before.fixtures
+
+
+async def test_estimated_absence_type_changed_later_changes_nothing(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic
+) -> None:
+    """Ligne backfillée (estimée) d'un match passé, puis ré-ingérée avec un autre type."""
+    engine, _ = migrated
+    async with AsyncSession(engine) as session:
+        ref, targets = await _baseline(session, synth)
+        seen = AS_OF - timedelta(days=200)  # backfill bien avant as_of
+        await session.execute(
+            update(Absence).values(
+                first_seen_at=seen,
+                type_since=seen,
+                availability="estimated",
+                available_at_estimated=select(Fixture.kickoff_at - timedelta(hours=2))
+                .where(Fixture.id == Absence.fixture_id)
+                .scalar_subquery(),
+            )
+        )
+        before = await build_features(session, targets, AS_OF)
+        await session.execute(
+            update(Absence)
+            .where(Absence.type == "Questionable")
+            .values(type="Missing Fixture", type_since=AS_OF + timedelta(days=1))
+        )
+        after = await build_features(session, targets, AS_OF)
+        assert after.history == before.history and after.snapshots == before.snapshots
+        replay_after = await build_features(session, targets, AS_OF, replay=True)
+        assert replay_after.history == before.history

@@ -165,11 +165,8 @@ async def build_features(
             and_(Absence.availability == "estimated", Absence.available_at_estimated <= as_of),
         )
     # type valable à as_of : le type courant s'il était déjà connu, sinon le premier observé
-    # (les lignes estimées n'ont, par construction, qu'un type vu après le match)
-    kind_at = case(
-        (or_(Absence.type_since <= as_of, Absence.availability == "estimated"), Absence.type),
-        else_=Absence.first_type,
-    )
+    # (prudent si le type a changé plusieurs fois ; reproductible dans tous les cas)
+    kind_at = case((Absence.type_since <= as_of, Absence.type), else_=Absence.first_type)
     abs_stmt = (
         select(
             Absence.fixture_id, Absence.team_id, Absence.player_id, kind_at, Absence.availability

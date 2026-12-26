@@ -10,7 +10,7 @@ import pytest
 from engine_support import Synthetic
 
 from statpulse_engine import CONFIG_A, CONFIG_B, CONFIG_C, EngineError, Predictor
-from statpulse_engine.confidence import assess_confidence, confidence_caps
+from statpulse_engine.confidence import applied_caps, assess_confidence, confidence_caps
 from statpulse_engine.contracts import DataQuality
 
 AS_OF = datetime(2024, 11, 4)
@@ -179,9 +179,22 @@ def test_confidence_inputs_are_computed_from_history(synth: Synthetic) -> None:
     # une seule saison d'historique : la confiance ne peut pas être « élevée »
     one_season = [m for m in synth.history(AS_OF) if m.season == "2024-25"]
     short = Predictor(replace(CONFIG, elo=replace(CONFIG.elo, map_min_matches=10**6)))
-    for pred in short.fit(one_season, AS_OF).predict(synth.fixtures(AS_OF)):
+    preds = short.fit(one_season, AS_OF).predict(synth.fixtures(AS_OF))
+    for pred in preds:
         assert pred.confidence != "high"
         assert pred.data_quality.seasons_home <= 1
         assert "short_history" in confidence_caps(pred.data_quality)
-        if pred.data_quality.confidence_caps:
-            assert "short_history" in pred.data_quality.confidence_caps
+    # au moins un match dont la base était « élevée » : abaissé à « moyenne », plafond publié
+    capped = [p for p in preds if p.data_quality.confidence_caps]
+    assert capped
+    for pred in capped:
+        assert pred.confidence == "medium"
+        assert "short_history" in pred.data_quality.confidence_caps
+
+
+def test_applied_caps_only_when_they_lower_a_high_confidence() -> None:
+    assert applied_caps(FAV, _quality(40, 40)) == ()  # élevée, aucun plafond
+    assert applied_caps(FAV, _quality(40, 40, goal_model="A")) == ("fallback_model_A",)
+    medium = (0.45, 0.30, 0.25)  # base moyenne : le plafond ne change rien, donc non publié
+    assert applied_caps(medium, _quality(40, 40, goal_model="A")) == ()
+    assert applied_caps(FAV, _quality(5, 40, goal_model="A")) == ()  # base faible

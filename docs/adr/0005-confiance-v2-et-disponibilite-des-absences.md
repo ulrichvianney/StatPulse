@@ -33,9 +33,11 @@ calibrée ; ce n'est pas une probabilité de réussite.
   `availability = 'estimated'` avec `available_at_estimated = coup d'envoi - 2 h`. Le moteur ne
   l'utilise qu'en rejeu (`--replay`, backtests, mode démo), jamais pour un pronostic publié en
   temps réel ; un calcul fait en rejeu ne peut être publié qu'en rejeu.
-- Le type d'une absence (absent / incertain) peut changer entre deux ingestions : `type` est le
+- Le type d'une absence (absent / incertain) peut changer entre deux ingestions (lignes observées
+  comme estimées) : `type` est le
   dernier vu depuis `type_since`, `first_type` le premier ; le moteur lit le type valable à `as_of`.
-  L'équipe de l'absence est figée à la première observation.
+  Approximation prudente : si le type change plusieurs fois, le moteur retient le premier type
+  tant que le dernier n'était pas connu. L'équipe de l'absence est figée à la première observation.
 - La provenance (`observed`, `estimated`, inconnue), au niveau du match, est écrite dans les variables figées et
   dans `data_quality`.
 
