@@ -38,6 +38,7 @@ from statpulse_core.models import (
     Team,
 )
 from statpulse_core.models.base import ANY
+from statpulse_engine import ledger
 from statpulse_engine.settlement import FINISHED, SETTLE_DELAY
 
 DISCOVERY_PER_DAY = 2
@@ -457,6 +458,70 @@ async def ledger_day(
         last_hash=sealed.last_hash if sealed else None,
         entries=int(entries),
         published=published,
+    )
+
+
+async def ledger_day_entries(
+    session: AsyncSession,
+    day: date,
+    now: datetime,
+    mode: Mode,
+    *,
+    after_seq: int | None,
+    limit: int,
+) -> schemas.LedgerDayEntries | None:
+    """Lignes scellées d'un jour terminé à `now` : celles qui suivent le jour scellé précédent,
+    jusqu'au `last_seq` du jour (couverture exacte de la chaîne, sans trou ni recouvrement)."""
+    _, end = day_bounds(day, ZoneInfo("UTC"))
+    if end > now:
+        return None
+    sealed = await session.get(LedgerDailyHash, day)
+    if sealed is None:
+        return None
+    previous = (
+        await session.execute(
+            select(LedgerDailyHash.last_seq)
+            .where(LedgerDailyHash.day < day)
+            .order_by(LedgerDailyHash.day.desc())
+            .limit(1)
+        )
+    ).scalar()
+    first = (previous or 0) + 1
+    start = max(first - 1, after_seq or 0)
+    rows = list(
+        (
+            await session.execute(
+                select(LedgerEntry)
+                .where(LedgerEntry.seq > start, LedgerEntry.seq <= sealed.last_seq)
+                .order_by(LedgerEntry.seq)
+                .limit(limit + 1)
+            )
+        ).scalars()
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return schemas.LedgerDayEntries(
+        day=day,
+        chain="production" if mode == "normal" else "demo",
+        genesis_hash=ledger.genesis_hash(mode),
+        first_seq=first,
+        last_seq=sealed.last_seq,
+        last_hash=sealed.last_hash,
+        entries=[
+            schemas.LedgerChainEntry(
+                seq=r.seq,
+                entry_type=r.entry_type,  # type: ignore[arg-type]
+                prediction_id=r.prediction_id,
+                references_seq=r.references_seq,
+                reason=r.reason,
+                payload=r.payload,
+                created_at=ledger.format_ts(r.created_at),
+                prev_hash=r.prev_hash,
+                hash=r.hash,
+            )
+            for r in rows
+        ],
+        next_after_seq=rows[-1].seq if more else None,
     )
 
 
