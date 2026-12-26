@@ -59,7 +59,8 @@ suppression de compte. Enfin, l'app est réservée aux personnes de 18 ans et pl
 6. **Règle d'accès** (`statpulse_api/gating.py`). Elle est appliquée après le cache, pour
    chaque lecteur, avec une **liste blanche** de champs. Pour un lecteur anonyme ou gratuit :
    - la liste des matchs, la forme, les absences et le track record restent visibles ;
-   - sur les 2 matchs « découverte » du jour, seul le 1N2 est visible ;
+   - sur les 2 matchs « découverte » du jour, le pronostic est complet (depuis l'ADR 0012 ;
+     auparavant seul le 1N2) ;
    - partout ailleurs, `locked: true` et aucun champ de pronostic. Le numéro de ligne et le hash
      du journal restent publics : ils prouvent qu'un pronostic a été publié, sans en révéler le
      contenu.

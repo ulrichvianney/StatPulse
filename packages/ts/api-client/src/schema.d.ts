@@ -144,6 +144,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledger/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ledger Days
+         * @description Derniers jours (UTC) scellés à l'heure de l'app, avec leur publication externe.
+         */
+        get: operations["listLedgerDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ledger/days/{day}": {
         parameters: {
             query?: never;
@@ -455,7 +475,10 @@ export interface components {
             source: string;
             /** Period */
             period: string;
-            /** Matches */
+            /**
+             * Matches
+             * @description Matchs de championnat de la log loss.
+             */
             matches: number;
             /** Log Loss 1X2 */
             log_loss_1x2: {
@@ -463,10 +486,68 @@ export interface components {
             };
             /** Calibration Gap Points */
             calibration_gap_points: number;
+            /**
+             * All Matches
+             * @description Matchs des 7 compétitions, coupes comprises.
+             */
+            all_matches: number;
+            /** Favourite Win Rate */
+            favourite_win_rate: number;
+            high_confidence: components["schemas"]["BacktestHighConfidence"];
+            /** Calibration */
+            calibration: components["schemas"]["BacktestCalibrationBin"][];
+            /** By Competition */
+            by_competition: components["schemas"]["BacktestCompetition"][];
+            market: components["schemas"]["BacktestMarket"];
             /** Note Fr */
             note_fr: string;
             /** Note En */
             note_en: string;
+        };
+        /** BacktestCalibrationBin */
+        BacktestCalibrationBin: {
+            /** Range */
+            range: [
+                number,
+                number
+            ];
+            /** Mean Predicted */
+            mean_predicted: number;
+            /** Observed Rate */
+            observed_rate: number;
+        };
+        /** BacktestCompetition */
+        BacktestCompetition: {
+            /** Api Sports Id */
+            api_sports_id: number;
+            /** Name Fr */
+            name_fr: string;
+            /** Name En */
+            name_en: string;
+            /** Favourite Win Rate */
+            favourite_win_rate: number;
+        };
+        /** BacktestHighConfidence */
+        BacktestHighConfidence: {
+            /**
+             * Threshold
+             * @description Probabilité du favori à partir de laquelle on compte.
+             */
+            threshold: number;
+            /** Matches */
+            matches: number;
+            /** Favourite Win Rate */
+            favourite_win_rate: number;
+        };
+        /**
+         * BacktestMarket
+         * @description Mêmes matchs (cote de clôture connue) : le marché reste plus précis que le modèle.
+         */
+        BacktestMarket: {
+            /** Market Favourite Win Rate */
+            market_favourite_win_rate: number;
+            /** Model Favourite Win Rate */
+            model_favourite_win_rate: number;
         };
         /** CalibrationBucket */
         CalibrationBucket: {
@@ -584,6 +665,11 @@ export interface components {
         Envelope_LedgerDay_: {
             meta: components["schemas"]["Meta"];
             data: components["schemas"]["LedgerDay"];
+        };
+        /** Envelope[LedgerDays] */
+        Envelope_LedgerDays_: {
+            meta: components["schemas"]["Meta"];
+            data: components["schemas"]["LedgerDays"];
         };
         /** Envelope[Prediction] */
         Envelope_Prediction_: {
@@ -758,6 +844,19 @@ export interface components {
             /** Entries */
             entries: number;
             published?: components["schemas"]["ExternalPublication"] | null;
+        };
+        /**
+         * LedgerDays
+         * @description Derniers jours scellés, du plus récent au plus ancien.
+         */
+        LedgerDays: {
+            /** Days */
+            days: components["schemas"]["LedgerDay"][];
+            /**
+             * Repository
+             * @description Dépôt public des hashes (chaîne de production seulement).
+             */
+            repository: string | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -936,7 +1035,7 @@ export interface components {
             published_at: string;
             /**
              * Access
-             * @description `discovery` : 1N2 visible gratuitement (2 matchs par jour) ; `vip` : abonnés.
+             * @description `discovery` : pronostic complet visible gratuitement (2 matchs par jour) ; `vip` : abonnés.
              * @enum {string}
              */
             access: "discovery" | "vip";
@@ -1309,6 +1408,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Backtest_"];
+                };
+            };
+        };
+    };
+    listLedgerDays: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerDays_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -12,7 +12,8 @@ from typing import Any
 
 from statpulse_api.auth import Viewer
 
-# résumé : toujours visibles ; le 1N2 seulement en « découverte » (la confiance est VIP)
+# Match « découverte » (2 par jour, choisis par le serveur) : contenu complet pour tous, c'est
+# l'« Analyse gratuite » de l'app (ADR 0012). Les autres matchs : métadonnées seulement.
 SUMMARY_PUBLIC = ("status", "published_at", "access")
 # pronostic complet : métadonnées vérifiables (ligne du journal), jamais le contenu
 PREDICTION_PUBLIC = (
@@ -27,15 +28,17 @@ PREDICTION_PUBLIC = (
     "access",
     "confidence_rule",
 )
-DISCOVERY_EXTRA = ("probabilities",)
+
+
+def _open(item: dict[str, Any], viewer: Viewer) -> bool:
+    return viewer.vip or item.get("access") == "discovery"
 
 
 def _summary(pred: dict[str, Any], viewer: Viewer) -> dict[str, Any]:
-    if viewer.vip:
+    if _open(pred, viewer):
         return {**pred, "locked": False}
-    keep = SUMMARY_PUBLIC + (DISCOVERY_EXTRA if pred["access"] == "discovery" else ())
-    out = {k: pred[k] for k in keep if k in pred}
-    out["locked"] = pred["access"] != "discovery"
+    out = {k: pred[k] for k in SUMMARY_PUBLIC if k in pred}
+    out["locked"] = True
     return out
 
 
@@ -50,11 +53,10 @@ def fixtures(parts: dict[str, Any], viewer: Viewer) -> dict[str, Any]:
 
 def prediction(parts: dict[str, Any], viewer: Viewer) -> dict[str, Any]:
     data = parts["data"]
-    if viewer.vip:
+    if _open(data, viewer):
         parts["data"] = {**data, "locked": False}
         return parts
-    keep = PREDICTION_PUBLIC + (DISCOVERY_EXTRA if data["access"] == "discovery" else ())
-    out = {k: data[k] for k in keep if k in data}
-    out["locked"] = True  # le reste du pronostic (marchés, explications) est réservé
+    out = {k: data[k] for k in PREDICTION_PUBLIC if k in data}
+    out["locked"] = True  # probabilités, marchés et explications sont réservés
     parts["data"] = out
     return parts

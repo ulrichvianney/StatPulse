@@ -454,3 +454,19 @@ async def ledger_day(
         entries=int(entries),
         published=published,
     )
+
+
+async def ledger_days(
+    session: AsyncSession, now: datetime, mode: Mode, limit: int
+) -> list[schemas.LedgerDay]:
+    """Derniers jours scellés et terminés à `now`, du plus récent au plus ancien."""
+    today = now.astimezone(UTC).date()
+    days = (
+        await session.execute(
+            select(LedgerDailyHash.day)
+            .where(LedgerDailyHash.day < today)
+            .order_by(LedgerDailyHash.day.desc())
+            .limit(limit)
+        )
+    ).scalars()
+    return [await ledger_day(session, day, now, mode) for day in list(days)]

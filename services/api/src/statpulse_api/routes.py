@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from statpulse_api import gating, queries, schemas
+from statpulse_api import backtest, gating, queries, schemas
 from statpulse_api.auth import Viewer, viewer_dep
 from statpulse_api.runtime import (
     app_time,
@@ -268,6 +268,7 @@ async def get_backtest(request: Request, response: Response, session: Session) -
         return {
             "data": schemas.Backtest(
                 **metrics,
+                **backtest.figures(),
                 note_fr=(
                     "Backtest sur des saisons passées, pas des pronostics publiés à l'avance. "
                     "Le marché à la clôture reste plus précis que le modèle."
@@ -280,6 +281,30 @@ async def get_backtest(request: Request, response: Response, session: Session) -
         }
 
     return await serve(request, response, session, produce, ttl=LONG_TTL)
+
+
+@router.get(
+    "/ledger/days",
+    response_model=schemas.Envelope[schemas.LedgerDays],
+    operation_id="listLedgerDays",
+    tags=["journal"],
+)
+async def list_ledger_days(
+    request: Request,
+    response: Response,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=60)] = 14,
+) -> Response:
+    """Derniers jours (UTC) scellés à l'heure de l'app, avec leur publication externe."""
+
+    async def produce(now: datetime) -> dict[str, Any]:
+        rt = runtime(request)
+        days = await queries.ledger_days(session, now, rt.mode, limit)
+        repo = rt.settings.ledger_publish_repo.strip() if rt.mode == "normal" else ""
+        url = f"https://github.com/{repo}" if repo else None
+        return {"data": schemas.LedgerDays(days=days, repository=url), "_ttl": 60}
+
+    return await serve(request, response, session, produce, params={"limit": limit})
 
 
 @router.get(

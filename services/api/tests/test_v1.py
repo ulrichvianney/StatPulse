@@ -10,7 +10,7 @@ import os
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -113,6 +113,7 @@ def test_openapi_exposes_explicit_v1_schemas() -> None:
         "/v1/fixtures/{fixture_id}/prediction",
         "/v1/track-record",
         "/v1/track-record/backtest",
+        "/v1/ledger/days",
         "/v1/ledger/days/{day}",
     } <= paths
     schemas = spec["components"]["schemas"]
@@ -193,9 +194,10 @@ async def test_demo_api_shows_only_what_was_known(
     played_id = with_prediction[0]["id"]
     detail = (await client.get(f"/v1/fixtures/{played_id}")).json()["data"]
     assert len(detail["home_detail"]["form"]) <= 5
+    # match découverte : contenu complet sans compte (ADR 0012)
     anonymous = (await client.get(f"/v1/fixtures/{played_id}/prediction")).json()["data"]
-    assert anonymous["access"] == "discovery" and anonymous["locked"] is True
-    assert "probabilities" in anonymous and "factors" not in anonymous
+    assert anonymous["access"] == "discovery" and anonymous["locked"] is False
+    assert anonymous["probabilities"] and anonymous["factors"] and anonymous["confidence"]
     vip = await _vip_headers(engine)
     r = await client.get(f"/v1/fixtures/{played_id}/prediction", headers=vip)
     assert r.status_code == 200
@@ -220,8 +222,24 @@ async def test_demo_api_shows_only_what_was_known(
     assert day["sealed"] is True and len(day["last_hash"]) == 64
     assert (await client.get("/v1/ledger/days/2024-11-20")).status_code == 404
     assert (await client.get("/v1/fixtures/999999/prediction")).status_code == 404
+    listed = (await client.get("/v1/ledger/days", params={"limit": 5})).json()["data"]
+    assert listed["repository"] is None  # la chaîne démo n'est jamais publiée
+    days = [d["day"] for d in listed["days"]]
+    assert "2024-11-08" in days and days == sorted(days, reverse=True)
+    assert all(d["sealed"] and date.fromisoformat(d["day"]) < now.date() for d in listed["days"])
+    assert next(d for d in listed["days"] if d["day"] == "2024-11-08") == day
+    assert (await client.get("/v1/ledger/days", params={"limit": 0})).status_code == 422
     backtest = (await client.get("/v1/track-record/backtest")).json()["data"]
     assert backtest["kind"] == "backtest" and backtest["matches"] == 5256
+    assert backtest["all_matches"] == 6089 and backtest["favourite_win_rate"] == 0.531
+    assert backtest["high_confidence"] == {
+        "threshold": 0.6,
+        "matches": 1689,
+        "favourite_win_rate": 0.7,
+    }
+    assert len(backtest["calibration"]) == 9 and len(backtest["by_competition"]) == 7
+    market = backtest["market"]
+    assert market["market_favourite_win_rate"] > market["model_favourite_win_rate"]
 
 
 async def _vip_headers(engine: AsyncEngine, vip: bool = True) -> dict[str, str]:
@@ -301,8 +319,9 @@ async def test_free_account_never_receives_vip_fields(
                 if summary["access"] == "vip":
                     assert summary["locked"] is True
                     assert "probabilities" not in summary and "confidence" not in summary
-                else:
-                    assert "confidence" not in summary and summary["probabilities"]
+                else:  # découverte : résumé complet pour tous
+                    assert summary["locked"] is False
+                    assert summary["probabilities"] and "confidence" in summary
             for path in (f"/v1/fixtures/{target}", f"/v1/fixtures/{target}/prediction"):
                 body = (await client.get(path, params=params, headers=h)).json()["data"]
                 if path.endswith("prediction"):
@@ -314,6 +333,12 @@ async def test_free_account_never_receives_vip_fields(
     # compte VIP : le cache n'a pas été pollué par les lectures gratuites
     again = (await client.get(f"/v1/fixtures/{target}/prediction", headers=vip)).json()["data"]
     assert again == vip_pred
+    # match découverte : même contenu pour un compte gratuit que pour un VIP
+    discovery = next(m["id"] for m in full["data"] if m["prediction"]["access"] == "discovery")
+    path = f"/v1/fixtures/{discovery}/prediction"
+    assert (await client.get(path, headers=free)).json()["data"] == (
+        await client.get(path, headers=vip)
+    ).json()["data"]
 
 
 def _sub(headers: dict[str, str]) -> str:
