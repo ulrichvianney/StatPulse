@@ -19,7 +19,6 @@
       "environment": "development",
       "pnpm": "12.9.1",
       "env": { "APP_VARIANT": "development" },
-      "android": { "buildType": "apk" },
       "ios": { "simulator": false }
     },
     "preview": {

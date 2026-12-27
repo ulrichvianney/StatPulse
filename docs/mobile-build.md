@@ -15,7 +15,8 @@ l'émulateur.
   charger (une app de store pointant sur `localhost` serait inutilisable).
 - L'identifiant par défaut `app.statpulse.mobile` est provisoire. Il devient définitif à la
   première publication sur un store : choisir avant un domaine inversé que vous détenez.
-- `eas.json` : quatre profils, chacun lié à l'environnement EAS de même nom (`environment`).
+- `eas.json` : quatre profils, chacun lié à un environnement EAS (`environment`) :
+  `development` pour les deux clients de développement, sinon l'environnement du même nom.
   - `development` : client de développement, APK interne, simulateur iOS.
   - `development-device` : le même client, pour un iPhone enregistré (voir « Client de
     développement sur iPhone »).
@@ -23,7 +24,9 @@ l'émulateur.
   - `production` : stores, numéro de build incrémenté à distance.
 
   Les serveurs EAS installent la version de pnpm fixée par profil (`pnpm`), à garder égale au
-  `packageManager` du `package.json` racine : leur image en fournit une plus ancienne.
+  `packageManager` du `package.json` racine : leur image en fournit une plus ancienne. Node, lui,
+  est celui de l'image : vérifier dans le journal du premier build qu'il respecte `engines`
+  (Node 22 ou plus).
 - `apps/mobile/.env.example` : liste des variables. Les `EXPO_PUBLIC_*` sont intégrées au bundle :
   ce ne sont que des valeurs publiques (URL de l'API, clés SDK RevenueCat, identifiants clients
   OAuth). Aucun secret.
@@ -37,9 +40,11 @@ cd apps/mobile
 eas init                      # crée le projet et affiche son projectId
 ```
 
-`eas init` ne peut pas modifier une configuration dynamique : recopier le projectId (public)
-dans `app.json`, sous `expo.extra.eas.projectId`, et commiter. Ensuite, pour chaque
-environnement EAS (`development`, `preview`, `production`), déclarer les variables publiques :
+`eas init` écrit le projectId (public) dans `app.json`, sous `expo.extra.eas.projectId` ; s'il
+n'y parvient pas à cause de la configuration dynamique, l'y recopier à la main. S'il a aussi
+ajouté `extra.variant`, le retirer : cette valeur est calculée par `app.config.ts`. `app.json`
+entre ensuite dans le dépôt par une branche et une PR. Puis, pour chaque environnement EAS
+(`development`, `preview`, `production`), déclarer les variables publiques :
 
 ```powershell
 eas env:create --name APP_BUNDLE_ID --value <identifiant> --environment production --visibility plaintext
@@ -55,15 +60,30 @@ iPhone : pour un iPhone, utiliser `development-device` (voir « Client de dével
 iPhone »).
 
 EAS envoie l'arbre de travail tel quel, fichiers non suivis compris : seuls les chemins exclus
-par les `.gitignore` restent sur le poste (`.git/info/exclude` n'est pas lu). Avant un build,
-`git status --short` ne doit lister aucun fichier local à garder pour soi.
+par les `.gitignore` du dépôt restent sur le poste. Ni `.git/info/exclude` ni l'exclusion
+globale de git (`core.excludesFile`) ne sont lus, alors que `git status` masque ces fichiers.
+Le plus sûr est de construire depuis une copie propre, par exemple un worktree, depuis la
+racine du dépôt :
+
+```powershell
+git fetch origin
+git worktree add --detach ..\statpulse-build origin/develop
+cd ..\statpulse-build; pnpm install; cd apps/mobile
+# plus tard, pour le mettre à jour : git fetch origin; git checkout --detach origin/develop; pnpm install
+```
+
+Depuis votre copie de travail, tout part chez EAS : les lignes `??` de `git status --short`,
+et les lignes `!!` de `git status --short --ignored` pour lesquelles
+`git check-ignore -v <chemin>` cite `.git/info/exclude` ou le fichier global. Ce qui doit
+rester local va hors du dépôt ou dans un `.gitignore`.
 
 Avant la production, il faut :
 
 - **Apple** : un compte développeur, l'identifiant d'app et la capacité « Sign in with Apple ».
   EAS gère les certificats.
 - **Google Play** : un compte développeur, une première version envoyée à la main, puis une clé
-  de compte de service pour `eas submit`.
+  de compte de service pour `eas submit`, à confier à EAS (`eas credentials`) ou à garder hors
+  du dépôt.
 - **RevenueCat** : les produits hebdomadaire, mensuel et annuel dans l'offre courante, les clés
   SDK publiques iOS et Android, et le webhook signé vers l'API (`REVENUECAT_WEBHOOK_SECRET`
   côté serveur).
@@ -84,29 +104,31 @@ Prérequis :
 
 - un abonnement Apple Developer Program et un compte Expo ;
 - `eas-cli` et le projectId dans `app.json` (voir « Premiers pas EAS ») ;
-- une copie à jour de `develop`, dépendances installées (`pnpm install`) ;
+- une copie propre et à jour de `develop` (voir le worktree plus haut), dépendances installées
+  (`pnpm install`) ;
 - l'iPhone et le PC sur le même Wi-Fi.
 
 Les commandes `eas` se lancent depuis `apps/mobile`, par le titulaire des comptes : EAS demande
 lui-même l'identifiant Apple, le mot de passe et le code de validation.
 
 1. **Identifiant de l'app.** Le premier build enregistre `<APP_BUNDLE_ID>.dev` sur le compte
-   Apple, et à défaut l'identifiant provisoire `app.statpulse.mobile.dev`. De préférence,
-   déclarer d'abord l'identifiant de base retenu :
+   Apple ou, sans `APP_BUNDLE_ID`, l'identifiant provisoire `app.statpulse.mobile.dev`. De
+   préférence, déclarer d'abord l'identifiant de base retenu :
 
    ```powershell
    eas env:create --name APP_BUNDLE_ID --value <identifiant> --environment development --visibility plaintext
    ```
 
-2. **Enregistrer l'iPhone** :
+2. **Enregistrer l'iPhone** chez Expo :
 
    ```powershell
    eas device:create
    ```
 
-   Choisir « Website », ouvrir le lien (ou le QR code) dans Safari sur l'iPhone et autoriser le
-   téléchargement. Installer ensuite le profil : Réglages > Profil téléchargé > Installer. Sur un
-   abonnement Apple récent, un nouvel appareil peut mettre 24 à 72 h à être accepté.
+   Choisir « Website ». EAS affiche un lien et un QR code : ouvrir le lien **dans Safari** sur
+   l'iPhone (l'appareil photo l'ouvre dans le navigateur par défaut, or un profil de
+   configuration ne s'installe que depuis Safari), puis autoriser le téléchargement. Installer
+   ensuite le profil : Réglages > Profil téléchargé > Installer.
 
 3. **Construire** :
 
@@ -114,32 +136,45 @@ lui-même l'identifiant Apple, le mot de passe et le code de validation.
    eas build --profile development-device --platform ios
    ```
 
-   Se connecter au compte Apple quand EAS le propose et vérifier que l'iPhone est coché. EAS
-   crée lui-même le certificat de distribution et le profil de provisionnement. La clé des
-   notifications push peut attendre la bêta.
+   Se connecter au compte Apple quand EAS le propose et vérifier que l'iPhone est coché : c'est
+   ce build qui inscrit l'iPhone sur le compte Apple. EAS crée lui-même le certificat de
+   distribution et le profil de provisionnement. La clé des notifications push peut attendre la
+   bêta. Sur un compte développeur récent, Apple peut mettre 24 à 72 h à accepter un nouvel
+   appareil : si l'app refuse ensuite de s'installer, relancer ce build plus tard.
 
-4. **Installer.** À la fin du build, ouvrir le lien affiché sur l'iPhone (ou scanner le QR code
-   avec l'appareil photo), puis « Installer ». Au premier lancement, iOS 16 et suivants exigent
+4. **Installer.** À la fin du build, ouvrir sur l'iPhone le lien affiché par EAS (ou scanner son
+   QR code avec l'appareil photo), puis « Installer ». Au premier lancement, iOS 16 et suivants exigent
    le mode développeur : Réglages > Confidentialité et sécurité > Mode développeur. L'activer,
    redémarrer, puis confirmer « Activer ».
 
-5. **Rendre l'API et Metro joignables depuis le Wi-Fi.**
+5. **Rendre l'API et Metro joignables depuis le Wi-Fi** (deux terminaux).
    - Adresse du PC : `ipconfig`, ligne « Adresse IPv4 » de la carte Wi-Fi (dans les exemples,
      `192.168.1.20`).
-   - Pour Windows, le Wi-Fi doit être un réseau privé : Paramètres > Réseau et Internet >
+   - Sous Windows, le Wi-Fi doit être un réseau privé : Paramètres > Réseau et Internet >
      Wi-Fi > propriétés du réseau > Type de profil réseau. Au premier lancement de Python et de
      Node, le pare-feu demande l'accès : l'accorder aux réseaux privés seulement. S'il a été
-     refusé, cocher « Privé » pour Python et Node.js dans Panneau de configuration > Pare-feu
-     Windows Defender > Autoriser une application.
-   - L'API, depuis la racine du dépôt. Par défaut, uvicorn n'écoute que `127.0.0.1` :
+     refusé : Panneau de configuration > Pare-feu Windows Defender > Autoriser une application,
+     « Modifier les paramètres » (droits administrateur), puis cocher « Privé » pour Python et
+     Node.js.
+   - Terminal 1 : l'API, à la racine du dépôt. Il lui faut PostgreSQL et Redis démarrés, les
+     migrations appliquées, `JWT_SECRET` dans `.env` (sinon l'inscription répond 503) et des
+     matchs. Le plus simple est le mode démo, comme pour les tests Maestro
+     (`apps/mobile/.maestro/README.md`). Si le conteneur `api` de Docker Compose tourne,
+     l'arrêter d'abord (`docker compose --env-file .env -f infra/docker-compose.yml stop api`) :
+     il occupe déjà le port 8000. Par défaut, uvicorn n'écoute que `127.0.0.1`, invisible de
+     l'iPhone ; `--host` le fait écouter sur la seule carte Wi-Fi :
 
      ```powershell
-     uv run uvicorn statpulse_api.main:app --reload --host 0.0.0.0 --port 8000
+     $env:STATPULSE_MODE = "demo"
+     uv run statpulse demo reset --yes
+     uv run statpulse demo start --date 2025-01-12
+     uv run statpulse demo advance --days 3
+     uv run uvicorn statpulse_api.main:app --host 192.168.1.20 --port 8000
      ```
 
-   - Metro, dans `apps/mobile`. `REACT_NATIVE_PACKAGER_HOSTNAME` fixe l'adresse du QR code :
-     sinon Metro peut prendre une carte virtuelle (WSL, Hyper-V, émulateur). `--clear` vide le
-     cache, où l'adresse de l'API est figée :
+   - Terminal 2 : Metro, dans `apps/mobile`. `REACT_NATIVE_PACKAGER_HOSTNAME` fixe l'adresse du
+     QR code : sinon Expo peut annoncer l'adresse d'une carte réseau virtuelle (WSL, Hyper-V,
+     émulateur). `--clear` vide le cache, où l'adresse de l'API est figée :
 
      ```powershell
      $env:APP_VARIANT = "development"
@@ -148,15 +183,24 @@ lui-même l'identifiant Apple, le mot de passe et le code de validation.
      npx expo start --dev-client --clear
      ```
 
+     Pour ne pas les retaper, ces variables peuvent aller dans `apps/mobile/.env.local`, ignoré
+     par git. `REACT_NATIVE_PACKAGER_HOSTNAME` n'est accepté que dans un fichier `.local` : écrit
+     dans `.env`, il empêche `expo start` de démarrer. Les variables du terminal l'emportent sur
+     celles des fichiers.
+
 6. **Ouvrir.** Scanner le QR code de Metro avec l'appareil photo, ou saisir
    `http://192.168.1.20:8081` dans « Enter URL manually ». Accepter l'accès au réseau local. En
    cas de refus, le rétablir dans Réglages > Confidentialité et sécurité > Réseau local.
 
-La connexion avec Apple demande en plus `<identifiant>.dev` dans `APPLE_CLIENT_IDS` (`.env` de
-l'API). La connexion par e-mail fonctionne sans.
+La connexion avec Apple demande en plus l'identifiant du client de développement dans
+`APPLE_CLIENT_IDS` (`.env` de l'API) : `<identifiant>.dev`, ou `app.statpulse.mobile.dev` sans
+`APP_BUNDLE_ID`. Relancer l'API après avoir modifié `.env`. La connexion par e-mail fonctionne
+sans.
 
-Lancée avec `--host 0.0.0.0`, l'API est joignable depuis tout le réseau local : l'arrêter après
-la séance, et ne jamais la lancer ainsi sur un Wi-Fi public.
+Ainsi lancés, l'API et Metro sont joignables depuis tout le réseau local (Metro sert le code de
+l'app et des points de débogage) : les arrêter après la séance (Ctrl+C dans chaque terminal),
+et ne jamais les lancer ainsi sur un Wi-Fi public. Les autorisations du pare-feu et le profil
+« Privé » restent ensuite : les retirer au besoin depuis les mêmes écrans.
 
 ## Client de développement Android sous Windows
 
