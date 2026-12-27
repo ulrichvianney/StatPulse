@@ -10,6 +10,8 @@ import { fill, useT } from "./ui";
 
 const LINKS = [
   ["/admin", "health"],
+  ["/admin/beta", "beta"],
+  ["/admin/feedback", "feedback"],
   ["/admin/data", "data"],
   ["/admin/journal", "journal"],
   ["/admin/models", "models"],
