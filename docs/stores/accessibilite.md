@@ -14,10 +14,12 @@ corrections et ce qui reste à vérifier sur de vrais appareils.
   d'accessibilité vu par TalkBack est relevé avec `uiautomator dump` : libellé (`content-desc`),
   éléments focalisables, ordre de lecture. La variante `--compressed`, qui ne garde que les nœuds
   importants pour l'accessibilité, vérifie que les éléments décoratifs sont bien ignorés.
-- **Tailles de texte** : réglage système `font_scale` à 1,0, 1,15 et 2,0 sur l'émulateur, avec
-  captures à chaque palier. Le palier 1,3 (le plus grand des réglages d'Android 13) est couvert par
-  les tests, avec la valeur qu'Android transmet réellement : 1,2999999523…, en float. Le seuil
-  d'empilement garde donc une marge.
+- **Tailles de texte** : réglage système `font_scale` à 1,0, 1,15, 1,3 et 2,0 sur l'émulateur,
+  avec captures à chaque palier. Android transmet le palier 1,3 (le plus grand des réglages
+  d'Android 13) en float, 1,2999999523… : le seuil d'empilement garde donc une marge, et les tests
+  utilisent cette valeur.
+- **Petit écran** : largeur de 360 dp simulée sur l'émulateur avec `wm density 480` (densité
+  physique 420), à ×1,0, pour la fiche match (forme sur une rangée).
 - **VoiceOver (iOS)** : les régions « live » n'existent que sur Android. Les messages d'état sont
   donc aussi annoncés avec `AccessibilityInfo.announceForAccessibility`. C'est vérifié par des
   tests Jest, qui tournent avec le préréglage iOS.
