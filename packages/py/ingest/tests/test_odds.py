@@ -165,14 +165,16 @@ async def test_snapshot_from_the_cache_keeps_the_time_the_answer_was_received(
         with respx.mock(base_url=BASE) as api:
             route = api.get("/odds").mock(return_value=httpx.Response(200, json=body))
             done = await snapshot_odds(sessions, provider, [900004], max_age=timedelta(hours=6))
-            assert (done["read"], done["odds"]) == (1, 3)
+            assert (done["read"], done["received"], done["odds"]) == (1, 1, 3)
+            assert "cached" not in done
             assert route.calls[0].request.url.params["bet"] == "1"
             received = await provider.fetched_at("/odds", provider.odds_params(900004, 1))
             again = await snapshot_odds(sessions, provider, [900004], max_age=timedelta(hours=6))
             assert route.call_count == 1  # réponse récente : reprise du cache, sans requête
-            assert again["read"] == 1
-            await snapshot_odds(sessions, provider, [900004], max_age=timedelta(0))
+            assert (again["read"], again["cached"], "received" in again) == (1, 1, False)
+            later = await snapshot_odds(sessions, provider, [900004], max_age=timedelta(0))
             assert route.call_count == 2  # relevé suivant : nouvelle réponse
+            assert (later["received"], "cached" in later) == (1, False)
     finally:
         await provider.aclose()
     rows = await _rows(teams)
@@ -201,7 +203,7 @@ async def test_a_failed_match_does_not_stop_the_others_but_an_outage_does(
             done = await snapshot_odds(
                 sessions, provider, [900003, 900004], max_age=timedelta(hours=6)
             )
-            assert (done["errors"], done["read"], done["odds"]) == (1, 1, 3)
+            assert (done["errors"], done["read"], done["received"], done["odds"]) == (1, 1, 1, 3)
             assert done["error"].startswith("900003: ")
             route.mock(side_effect=httpx.ConnectError("coupure"))
             cut = await snapshot_odds(sessions, provider, [900001, 900002], max_age=timedelta(0))

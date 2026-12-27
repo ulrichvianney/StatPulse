@@ -258,7 +258,9 @@ async def _bounded(
 ) -> None:
     """Appels fournisseur d'une étape préalable, en `budget` secondes au plus : quota atteint,
     erreur ou délai dépassé sont notés sous `status` (motif de l'erreur sous `error`), et la
-    tâche continue (travail en base)."""
+    tâche continue (travail en base). Toute autre erreur de l'étape (réponse de forme
+    inattendue, interblocage en base...) est journalisée et notée de même : elle ne fait jamais
+    tomber le travail qui suit."""
     try:
         async with asyncio.timeout(budget):
             await call()
@@ -268,6 +270,9 @@ async def _bounded(
         info[status] = "paused"
     except ProviderError as exc:
         info.update({status: "error", error: str(exc)})
+    except Exception as exc:
+        log.exception("étape préalable %s : erreur inattendue", status)
+        info.update({status: "error", error: f"{type(exc).__name__}: {exc}"})
 
 
 async def _lineups_step(
@@ -315,7 +320,7 @@ async def _lineups_before_kickoff(
     try:
         await sync.fetch_details(sessions, provider, api_ids, counts, max_age=LINEUPS_MAX_AGE)
     finally:
-        info["lineups"] = {"fixtures": len(api_ids), **counts}
+        info["lineups"] = {"requested": len(api_ids), **counts}
 
 
 async def settle(
@@ -464,7 +469,9 @@ async def odds_snapshots(
     """Toutes les 15 min (plan Pro) : cotes 1N2 de chaque match au créneau des pronostics J-1,
     puis dans le dernier quart d'heure avant le coup d'envoi (clôture). Pour le CLV interne
     seulement : jamais affichées, ni par l'API ni par l'app (ADR 0016). Les cotes n'entrent pas
-    dans le moteur. Tous les relevés en erreur : la tâche échoue, la surveillance alerte."""
+    dans le moteur. Des relevés en erreur sans aucune réponse reçue du fournisseur pendant le
+    passage (une réponse reprise du cache ne compte pas) : la tâche échoue, la surveillance
+    alerte."""
     when = now or clock.real_now()
 
     async def body(info: dict[str, Any]) -> None:
@@ -476,7 +483,7 @@ async def odds_snapshots(
         async with sessions() as session:
             opening_ids, closing_ids = await odds_due(session, when)
         info.update(opening=len(opening_ids), closing=len(closing_ids))
-        tried = failed = 0
+        tried = failed = received = 0
         for label, ids, max_age in (
             ("closing", closing_ids, ODDS_CLOSING_MAX_AGE),
             ("opening", opening_ids, ODDS_OPENING_MAX_AGE),
@@ -491,9 +498,13 @@ async def odds_snapshots(
             info[f"odds:{label}"] = done
             tried += done.get("read", 0) + done.get("errors", 0)
             failed += done.get("errors", 0)
-        if tried and failed >= tried:
+            received += done.get("received", 0)
+        if failed and not received:
             info["status"] = "failed"
-            info["error"] = f"{failed} relevé(s) de cotes sur {tried} en erreur"
+            info["error"] = (
+                f"{failed} relevé(s) de cotes sur {tried} en erreur, aucune réponse reçue du"
+                " fournisseur"
+            )
 
     return await locked(sessions, "odds_snapshots", body)
 

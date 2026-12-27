@@ -53,11 +53,12 @@ async def runtime(
 
     L'ingestion travaille toujours en mode normal et à l'heure réelle, même si le worker est
     configuré en démo : les matchs, absences et quotas sont des faits du monde réel. Le plan
-    est lu sur le compte avant chaque tâche.
+    est lu sur le compte avant chaque tâche (`API_SPORTS_PLAN` si la lecture échoue).
 
     `quick` : pour les tâches dont le travail en base ne doit jamais attendre le fournisseur
-    (recalcul H-45, règlement). Requêtes courtes sans nouvel essai, et plan non lu ici : la
-    tâche le lit elle-même, dans un temps borné, si elle en a besoin.
+    (recalcul H-45, règlement, rattrapage). Requêtes courtes sans nouvel essai, et plan non lu
+    ici : le recalcul le lit lui-même, dans un temps borné ; le règlement n'en a pas besoin
+    (`API_SPORTS_PLAN` reste la valeur du fournisseur).
     """
     engine = create_engine(mode="normal")
     sessions = create_session_factory(engine)
@@ -232,7 +233,12 @@ def odds_snapshots() -> dict[str, Any]:
 
 @app.task(name="statpulse.settle", soft_time_limit=600, time_limit=660)
 def settle() -> dict[str, Any]:
-    """Règlement ; la resynchronisation des jours dus a un temps borné (fournisseur rapide)."""
+    """Règlement ; la resynchronisation des jours dus a un temps borné (fournisseur rapide).
+
+    Sans clé API, le règlement se fait quand même, sur les résultats déjà en base.
+    """
+    if not has_api_key(get_settings()):
+        return run_scheduled(lambda s: scheduled.settle(s, None))
     return run(lambda s, p: scheduled.settle(s, p), quick=True)
 
 
@@ -309,9 +315,14 @@ def watchdog_task() -> dict[str, Any]:
 
 @app.task(name="statpulse.catch_up", soft_time_limit=900, time_limit=960)
 def catch_up() -> dict[str, Any]:
-    """Rattrapage au démarrage : règlement et scellement dus (production, heure réelle)."""
+    """Rattrapage au démarrage : règlement et scellement dus (production, heure réelle).
+
+    Comme le règlement : fournisseur rapide, et sans clé API, rattrapage sur ce qui est en base.
+    """
+    if not has_api_key(get_settings()):
+        return run_scheduled(lambda s: scheduled.catch_up(s, None))
     set_clock(SystemClock())
-    return run(lambda s, p: scheduled.catch_up(s, p))
+    return run(lambda s, p: scheduled.catch_up(s, p), quick=True)
 
 
 def should_catch_up(settings: Any) -> bool:

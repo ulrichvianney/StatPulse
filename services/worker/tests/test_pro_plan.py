@@ -216,7 +216,7 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
     done = await scheduled.near_kickoff(sessions, PRO, now=near)
     # les matchs de 17 h, à plus d'une heure, ne sont pas demandés
     assert asked == [at_three]
-    assert done["lineups"] == {"fixtures": len(at_three), "details": len(at_three)}
+    assert done["lineups"] == {"requested": len(at_three), "details": len(at_three)}
     # le recalcul qui suit les voit : publiés à H-45 (pas de pronostic J-1 ici), les pronostics
     # disent les compositions connues pour ce match seulement
     assert done["published_late"] == len(at_three)
@@ -284,6 +284,15 @@ async def test_recalculation_does_not_wait_for_a_silent_or_unreadable_provider(
     )
     assert noted["lineups_status"] == "error" and noted["unchanged"] == len(at_three)
 
+    async def malformed(*args: Any, **kwargs: Any) -> None:
+        raise KeyError("fixture")  # réponse de forme inattendue
+
+    monkeypatch.setattr(sync, "fetch_details", malformed)
+    odd = await scheduled.near_kickoff(sessions, PRO, now=near + timedelta(minutes=10))
+    assert (odd["lineups_status"], odd["lineups_error"]) == ("error", "KeyError: 'fixture'")
+    assert odd["unchanged"] == len(at_three)  # le recalcul s'est fait quand même
+    assert (await _last_run(engine, "near_kickoff")).status == "success"
+
 
 # --------------------------------------------------------------------------- règlement
 
@@ -310,6 +319,14 @@ async def test_settlement_does_not_wait_for_a_silent_provider(
     assert resynced == [DAY.date()]
     assert done["resync"] == "timeout" and done["settled"] > 0  # réglés quand même
     assert (await _last_run(engine, "settle")).status == "success"
+
+    async def deadlocked(sessions: Any, provider: Any, day: date) -> None:
+        raise RuntimeError("deadlock detected")  # interblocage avec une autre tâche
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", deadlocked)
+    again = await scheduled.settle(sessions, PRO, now=DAY + timedelta(days=1, hours=6, minutes=15))
+    assert (again["resync"], again["resync_error"]) == ("error", "RuntimeError: deadlock detected")
+    assert (await _last_run(engine, "settle")).status == "success"  # règlement fait quand même
 
 
 # --------------------------------------------------------------------------- cotes
@@ -343,7 +360,7 @@ async def test_odds_are_taken_at_the_day_before_slot_then_in_the_last_quarter_ho
                         captured_at=at,
                     )
                 )
-        return {"read": len(api_ids)}
+        return {"read": len(api_ids), "received": len(api_ids)}
 
     monkeypatch.setattr(sync, "snapshot_odds", snapshot)
     at_three, at_five, at_seven = [await _kicking_off(engine, h) for h in (15, 17, 19)]
@@ -364,7 +381,7 @@ async def test_odds_are_taken_at_the_day_before_slot_then_in_the_last_quarter_ho
     at = DAY - timedelta(hours=6)  # vendredi 18:00 UTC : créneau des pronostics J-1
     first = await scheduled.odds_snapshots(sessions, PRO, now=at)
     assert (first["opening"], first["closing"]) == (len(saturday), 0)
-    assert first["odds:opening"] == {"read": len(saturday)}
+    assert first["odds:opening"] == {"read": len(saturday), "received": len(saturday)}
     assert [(sorted(ids), age) for ids, age in taken] == [
         (saturday, scheduled.ODDS_OPENING_MAX_AGE)
     ]
@@ -402,8 +419,38 @@ async def test_odds_are_taken_at_the_day_before_slot_then_in_the_last_quarter_ho
     at = DAY + timedelta(hours=16, minutes=45)  # clôture des matchs de 17 h, tous en erreur
     failed = await scheduled.odds_snapshots(sessions, PRO, now=at)
     assert failed["status"] == "failed"
-    assert failed["error"] == f"{len(at_five)} relevé(s) de cotes sur {len(at_five)} en erreur"
+    assert failed["error"] == (
+        f"{len(at_five)} relevé(s) de cotes sur {len(at_five)} en erreur, aucune réponse reçue"
+        " du fournisseur"
+    )
     assert (await _last_run(engine, "odds_snapshots")).status == "failed"  # la surveillance alerte
+
+    async def cached_then_broken(
+        sessions: Any, provider: Any, api_ids: list[int], *, max_age: timedelta
+    ) -> dict[str, Any]:
+        # une réponse vide de la veille reprise du cache, puis le fournisseur en erreur
+        return {"read": 1, "cached": 1, "errors": 1, "error": f"{api_ids[0]}: HTTP 500"}
+
+    monkeypatch.setattr(sync, "snapshot_odds", cached_then_broken)
+    at = DAY + timedelta(hours=18, minutes=45)  # clôture des matchs de 19 h
+    hidden = await scheduled.odds_snapshots(sessions, PRO, now=at)
+    # le cache ne prouve pas que le fournisseur répond : la panne alerte quand même
+    assert hidden["status"] == "failed"
+    assert hidden["error"] == (
+        "1 relevé(s) de cotes sur 2 en erreur, aucune réponse reçue du fournisseur"
+    )
+
+    async def partly_broken(
+        sessions: Any, provider: Any, api_ids: list[int], *, max_age: timedelta
+    ) -> dict[str, Any]:
+        return {"read": 1, "received": 1, "errors": 1, "error": f"{api_ids[0]}: HTTP 500"}
+
+    monkeypatch.setattr(sync, "snapshot_odds", partly_broken)
+    at = DAY + timedelta(hours=18, minutes=50)  # clôture toujours due : rien n'a été écrit
+    partial = await scheduled.odds_snapshots(sessions, PRO, now=at)
+    assert partial["odds:closing"]["errors"] == 1
+    # le fournisseur a répondu au moins une fois : erreur isolée, notée sans alerte
+    assert (await _last_run(engine, "odds_snapshots")).status == "success"
 
 
 async def test_odds_quota_pauses_the_task(
@@ -483,3 +530,59 @@ def test_recalculation_does_not_need_the_api_key() -> None:
     assert not tasks.has_api_key(_settings(api_sports_key=None))
     assert not tasks.has_api_key(_settings(api_sports_key="  "))
     assert tasks.has_api_key(_settings(api_sports_key="cle-de-test"))
+
+
+def test_kickoff_settlement_and_catch_up_tasks_never_wait_for_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Câblage Celery : recalcul H-45, règlement et rattrapage prennent le fournisseur rapide
+    (le recalcul relit le plan lui-même) ; sans clé API, ils tournent sans fournisseur."""
+    runs: list[tuple[str, bool]] = []
+    called: list[tuple[str, Any, dict[str, Any]]] = []
+
+    def fake_run(job: Any, *, quick: bool = False) -> Any:
+        runs.append(("run", quick))
+        return asyncio.run(job("sessions", PRO))
+
+    def fake_run_scheduled(job: Any) -> Any:
+        runs.append(("run_scheduled", False))
+        return asyncio.run(job("sessions"))
+
+    def record(name: str) -> Any:
+        async def job(sessions: Any, provider: Any = None, **kw: Any) -> dict[str, Any]:
+            called.append((name, provider, kw))
+            return {"ok": name}
+
+        return job
+
+    monkeypatch.setattr(tasks, "run", fake_run)
+    monkeypatch.setattr(tasks, "run_scheduled", fake_run_scheduled)
+    for name in ("near_kickoff", "settle", "catch_up"):
+        monkeypatch.setattr(scheduled, name, record(name))
+
+    monkeypatch.setattr(tasks, "get_settings", lambda: _settings(api_sports_key="cle-de-test"))
+    assert [tasks.near_kickoff(), tasks.settle(), tasks.catch_up()] == [
+        {"ok": "near_kickoff"},
+        {"ok": "settle"},
+        {"ok": "catch_up"},
+    ]
+    assert runs == [("run", True)] * 3
+    assert called == [
+        ("near_kickoff", PRO, {"refresh_plan": True}),
+        ("settle", PRO, {}),
+        ("catch_up", PRO, {}),
+    ]
+
+    runs.clear()
+    called.clear()
+    monkeypatch.setattr(tasks, "get_settings", lambda: _settings(api_sports_key=None))
+    tasks.near_kickoff()
+    tasks.settle()
+    tasks.catch_up()
+    # sans clé, le fournisseur n'est jamais construit : rien ne lève avant le travail en base
+    assert runs == [("run_scheduled", False)] * 3
+    assert [(name, provider) for name, provider, _ in called] == [
+        ("near_kickoff", None),
+        ("settle", None),
+        ("catch_up", None),
+    ]

@@ -389,13 +389,15 @@ async def snapshot_odds(
     une réponse en cache n'écrit donc pas un second relevé. Une réponse vide (cotes pas encore
     ouvertes) n'écrit rien. Une erreur sur un match est comptée (`errors`) sans arrêter les
     suivants, sauf fournisseur injoignable ; le quota arrête la tâche après le dernier match
-    écrit. `read` : matchs lus, du réseau ou du cache.
+    écrit. `read` : matchs lus, dont `received` reçus du fournisseur pendant ce passage et
+    `cached` repris du cache (une panne ne se voit qu'aux premiers).
     """
     async with track_job(sessions, "snapshot_odds", {"fixtures": len(api_ids)}) as info:
         counts: Counter[str] = Counter()
         try:
             for api_id in api_ids:
                 params = provider.odds_params(api_id, ODDS_BET_MATCH_WINNER)
+                before = await provider.fetched_at("/odds", params)
                 try:
                     body = await _with_rate_limit(
                         lambda api_id=api_id: provider.odds(  # type: ignore[misc]
@@ -411,7 +413,10 @@ async def snapshot_odds(
                     if isinstance(exc, NetworkFailure):
                         break  # fournisseur injoignable : les autres au passage suivant
                     continue
-                captured_at = await provider.fetched_at("/odds", params) or clock.real_now()
+                received_at = await provider.fetched_at("/odds", params)
+                # une réponse reçue pendant ce passage remplace la ligne du cache (autre heure)
+                counts["received" if received_at != before else "cached"] += 1
+                captured_at = received_at or clock.real_now()
                 async with sessions() as session, session.begin():
                     counts.update(await ingest_odds(session, body, captured_at=captured_at))
                 counts["read"] += 1
