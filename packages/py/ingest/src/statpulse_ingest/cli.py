@@ -21,7 +21,7 @@ from statpulse_engine import backtest, demo_ops, ledger, service
 from statpulse_engine.cli_support import parse_as_of, render_text
 from statpulse_engine.features import FeatureError
 from statpulse_engine.predictor import EngineError
-from statpulse_ingest import sync
+from statpulse_ingest import logos, sync
 from statpulse_ingest.report import build_report, format_report
 from statpulse_ingest.seed import DEFAULT_ALIASES_CSV, seed_team_aliases, seed_teams
 from statpulse_ingest.unmatched import (
@@ -57,6 +57,8 @@ demo_app = typer.Typer(help="Mode démonstration : matchs passés rejoués sur u
 app.add_typer(demo_app, name="demo")
 admin_app = typer.Typer(help="Comptes du back-office (créés ici uniquement, TOTP obligatoire).")
 app.add_typer(admin_app, name="admin")
+logos_app = typer.Typer(help="Logos des équipes (téléchargés une fois, servis par l'API).")
+app.add_typer(logos_app, name="logos")
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -203,6 +205,64 @@ def ingest_backfill(
     else:
         typer.echo(f"Terminé : {len(info.get('completed', []))} étapes.")
     typer.echo("Voir le résultat : uv run statpulse data-report (--details avec le plan Pro)")
+
+
+@logos_app.command("fetch")
+def logos_fetch(
+    days: Annotated[int, typer.Option("--days", min=0, max=60, help="matchs des N jours")] = 7,
+    all_: Annotated[
+        bool, typer.Option("--all", help="toutes les équipes connues (une fois, au départ)")
+    ] = False,
+    refresh: Annotated[
+        bool, typer.Option("--refresh", help="retélécharge aussi les logos déjà enregistrés")
+    ] = False,
+    limit: Annotated[int | None, typer.Option("--limit", min=1, help="nombre maximal")] = None,
+) -> None:
+    """Télécharge les logos manquants (images contrôlées, jamais d'erreur enregistrée).
+
+    Fonctionne même si le drapeau `team_logos_enabled` est désactivé : on peut remplir la table
+    avant d'activer l'affichage.
+    """
+
+    async def job(sessions: Sessions, provider: ApiSportsProvider) -> logos.LogoRun:
+        return await logos.sync_team_logos(
+            sessions,
+            provider,
+            now=datetime.now(UTC),  # ingestion : heure réelle
+            days=days,
+            all_teams=all_,
+            refresh=refresh,
+            limit=limit,
+        )
+
+    run = _run(_provider_job(job), "normal", clock=False)
+    typer.echo(f"Logos enregistrés : {run.stored}.")
+    if run.missing:
+        typer.echo(f"Sans logo valable chez le fournisseur : {len(run.missing)} équipe(s).")
+    if run.stopped:
+        reason = {
+            "quota": "quota du fournisseur atteint",
+            "rate_limited": "limite par minute du fournisseur",
+            "network": "connexion coupée",
+        }.get(run.stopped, run.stopped)
+        typer.echo(
+            f"Arrêté avant la fin ({reason}) : relancer plus tard reprend où il s'est arrêté."
+        )
+        raise typer.Exit(1)
+
+
+@logos_app.command("status")
+def logos_status_command() -> None:
+    """Drapeau, logos enregistrés, équipes encore sans logo."""
+
+    async def job(sessions: Sessions) -> dict[str, int | bool]:
+        async with sessions() as session:
+            return await logos.logo_status(session)
+
+    status = _run(job, "normal", clock=False)
+    typer.echo(f"Affichage (team_logos_enabled) : {'activé' if status['enabled'] else 'désactivé'}")
+    typer.echo(f"Logos enregistrés              : {status['stored']}")
+    typer.echo(f"Équipes sans logo              : {status['without_logo']}")
 
 
 @app.command("data-report")
