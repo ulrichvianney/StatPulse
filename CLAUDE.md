@@ -86,9 +86,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   saisons 2024 à 2022 ; plan Pro : de la saison en cours à 2015, avec le détail des matchs, voir
   `docs/adr/0016-plan-pro-detail-des-matchs.md`)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
-  J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage) actives seulement si
-  `STATPULSE_BEAT_ENABLED=true`
-  (`docs/adr/0009-worker-planifie.md`)
+  J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage ; avec le plan Pro,
+  détail des matchs la nuit, compositions avant H-45, cotes pour le CLV interne) actives
+  seulement si `STATPULSE_BEAT_ENABLED=true`
+  (`docs/adr/0009-worker-planifie.md`, `docs/adr/0016-plan-pro-detail-des-matchs.md`)
 - `uv run statpulse demo start --date 2025-01-15` · `demo advance --days 3` · `demo status` ·
   `demo reset --yes` : mode démo (horloge simulée, chaîne de journal séparée dans le schéma
   `demo`, voir `docs/adr/0006-mode-demo.md`) ; le code lit l'heure via `statpulse_core.clock`,

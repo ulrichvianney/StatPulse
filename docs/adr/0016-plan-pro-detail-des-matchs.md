@@ -26,9 +26,9 @@ jamais bloqué par la réserve. Le plan est gratuit si l'abonnement est inactif 
 contient « free », Pro si le nom est donné ; sans nom (absent ou vide), le plan configuré est
 gardé. La limite du jour et les requêtes déjà faites passent dans la table de quota.
 
-La CLI l'appelle avant chaque backfill et dans `provider status` : pour elle,
-`API_SPORTS_PLAN` n'est que la valeur de départ, et un écart avec le compte est journalisé. Le
-worker suit encore `API_SPORTS_PLAN` ; il lira le compte de la même façon avec la PR du worker.
+La CLI l'appelle avant chaque backfill et dans `provider status`, le worker avant chaque tâche
+qui appelle le fournisseur : `API_SPORTS_PLAN` n'est que la valeur de départ, gardée si
+`/status` ne répond pas, et un écart avec le compte est journalisé.
 
 ### Couverture par saison
 
@@ -51,14 +51,18 @@ tables :
   que les joueurs absents de la première, à leur propre heure.
 - `player_match_stats` : minutes, note, buts, passes décisives (un nombre absent ne remplace
   pas la valeur connue) et la ligne complète du fournisseur (remplacée par la dernière lecture
-  non vide).
+  non vide). API-Sports donne `null` pour zéro but ou passe : une relecture ne retirerait donc
+  pas un but compté pendant le match puis retiré. Sans effet en pratique : le worker ne lit le
+  détail qu'avant le coup d'envoi (compositions, sans stats joueurs) et après la fin.
 - `fixture_details`, le marqueur : statut du match au moment de la lecture, et indicateurs
   `has_*` qui ne repassent jamais à faux.
 
 Un match demandé mais absent de la réponse est redemandé une fois au passage suivant
 (`fixture_details.missing_reads`), puis plus jamais : une absence passagère du fournisseur est
 rattrapée, une absence durable ne coûte pas une requête à chaque reprise. Le rapport le compte
-comme sans tirs cadrés.
+comme sans tirs cadrés. Même règle pour un match terminé en base que le fournisseur ne donne
+plus terminé (statut corrigé après coup, que la garde ne laisse pas passer, voir Backfill) :
+sans elle, il serait relu à chaque passage.
 
 Les relectures (match lu avant sa fin, ou absent d'une réponse) sont toujours demandées au
 fournisseur : un lot de mêmes ids a la même clé de cache que la lecture incomplète, et la
@@ -79,9 +83,16 @@ appel.
 - Le cache brut des saisons passées est relu sans limite d'âge : relancer le backfill ne coûte
   rien. Celui de la saison en cours est redemandé passé un âge maximal (matchs 1 h, référence
   et absences 6 h, stats joueurs 3 jours), pour ne pas rejouer un état périmé par-dessus les
-  mises à jour du worker.
-- Un match terminé ne repasse jamais « à venir » ou « en cours » : une réponse plus ancienne
-  ne change ni son statut ni son coup d'envoi.
+  mises à jour du worker. Celui de la saison précédente est redemandé une fois s'il date d'avant
+  sa fin (1er juillet) : sa dernière lecture peut précéder ses derniers matchs, reports et
+  décisions.
+- Garde des statuts finals : terminé (`FT`, `AET`, `PEN`) ou décidé (`AWD` tapis vert, `WO`
+  forfait, `CANC` annulé). Un match final ne repasse jamais à venir, en cours, reporté ou
+  arrêté : une réponse plus ancienne ne change ni son statut ni son coup d'envoi. Une décision
+  remplace en revanche un match terminé (attribué après coup, il sort de l'historique du
+  moteur). Un match donné terminé à tort puis reporté reste donc terminé jusqu'à ce qu'il soit
+  joué : sans la date de chaque réponse, une correction ne se distingue pas d'une réponse
+  ancienne.
 
 ### Porte de couverture
 
@@ -110,9 +121,32 @@ de A à C.
 
 ### Cotes
 
-`odds(fixture=…, bet=1)` (vainqueur du match) existe dans le connecteur, **pour un usage interne
-seulement** : mesure du CLV, jamais affichées, ni par l'API ni par l'app. Leur collecte arrive
-avec la PR du worker.
+`odds(fixture=…, bet=1)` (vainqueur du match) sert **à un usage interne seulement** : mesure du
+CLV, jamais affichées, ni par l'API ni par l'app, et jamais lues par le moteur. Une ligne par
+bookmaker et par issue dans `odds_snapshots`, avec l'heure du relevé (`captured_at`,
+point-in-time) et celle de la dernière mise à jour chez le fournisseur
+(`provider_updated_at`, migration 0017) : une cote « de clôture » peut dater de plusieurs
+heures chez lui.
+
+### Worker (plan Pro)
+
+Avec le plan gratuit (lu sur le compte, voir plus haut), rien de ce qui suit n'est appelé.
+
+- **Nuit (03:00 UTC)** : après les matchs du jour, détail des matchs terminés de la saison en
+  cours, par lots de 20 ; la première semaine de juillet, aussi pour la saison qui vient de
+  finir. Puis stats joueurs de la saison précédente, qui donnent l'importance des absents
+  (saison N-1) : une réponse en cache lue avant la fin de cette saison est redemandée, une fois.
+- **Avant le coup d'envoi (toutes les 5 min)** : détail des matchs de l'heure qui vient dont
+  une équipe n'a pas encore sa composition, relu à chaque passage (cache de 4 min), puis
+  recalcul H-45. Les compositions lues n'entrent que dans l'indice de confiance
+  (`data_quality.lineups_known`), pas dans les probabilités. Le détail lu avant le match est
+  relu après sa fin, la nuit suivante.
+- **Cotes (toutes les 15 min)** : un relevé quand le match entre dans les 30 h qui précèdent son
+  coup d'envoi, puis un dans l'heure qui précède. Une réponse vide (cotes pas encore ouvertes)
+  reste en cache : redemandée au plus toutes les 6 h la veille, à chaque passage dans la
+  dernière heure. Environ deux requêtes par match.
+- **Surveillance** : alerte quand plus de 5 % des matchs terminés de la semaine (passé 30 h)
+  n'ont pas les tirs cadrés des deux équipes.
 
 ## Estimations (plan Pro)
 
@@ -130,13 +164,8 @@ avec la PR du worker.
 
 - Rapprochement groupé des équipes inconnues (coupes d'Europe, anciennes saisons), avec
   aperçu avant écriture.
-- Worker :
-  - lecture du plan sur le compte, comme la CLI ;
-  - détail des matchs de la veille, et alerte si des matchs terminés restent sans tirs cadrés ;
-  - compositions officielles avant le coup d'envoi ;
-  - relevés de cotes à l'ouverture et avant le coup d'envoi (CLV interne) ;
-  - ensuite, activation de `official_lineups_available` (bandeau « avec les compositions
-    officielles »).
+- Une fois les premières compositions lues en production, activation de
+  `official_lineups_available` (bandeau « avec les compositions officielles »).
 - Acceptation :
   - backtest walk-forward 2023-24 → 2025-26 sur les données réelles, avec le moteur de
     production ;
@@ -155,9 +184,13 @@ avec la PR du worker.
     cadrés baisse à mesure que l'historique vieillit ;
   - le repli A n'arrive que lorsqu'une équipe a moins de 5 matchs avec tirs cadrés dans la
     fenêtre de 1 100 jours, soit environ trois ans plus tard ;
-  - entre les deux, rien ne le signale dans `data_quality`.
+  - entre les deux, aucune note ne le signale dans `data_quality` : seuls les compteurs
+    `sot_matches_home` et `sot_matches_away` baissent.
 
-  D'où deux règles : les tâches planifiées ne sont activées qu'avec un worker qui lit le
-  détail de chaque nuit, et le worker alerte quand des matchs terminés restent sans tirs
-  cadrés.
+  D'où deux règles : les tâches planifiées ne sont activées qu'avec le worker qui lit le
+  détail chaque nuit, et la surveillance alerte quand des matchs terminés restent sans tirs
+  cadrés (section Worker).
+- Le bandeau « avec les compositions officielles » dit que le recalcul H-45 connaît les
+  compositions ; elles n'entrent pas dans les probabilités. Les y faire entrer serait un
+  changement du moteur, soumis au backtest (règle 6).
 - La procédure serveur est dans `docs/exploitation/production.md`, section 13.
