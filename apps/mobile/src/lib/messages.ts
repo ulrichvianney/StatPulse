@@ -347,6 +347,21 @@ const fr = {
     privacy: { title: "Confidentialité", body: "[À COMPLÉTER] Politique de confidentialité : données collectées (e-mail, pays, langue, jetons de notification, avis envoyés depuis l'app avec leur capture facultative), finalités, durée de conservation, droits d'accès et de suppression (suppression du compte depuis l'app), sous-traitants (hébergement, RevenueCat, Expo)." },
     legal: { title: "Mentions légales", body: "[À COMPLÉTER] Éditeur, directeur de la publication, hébergeur, contact." },
   },
+  days: {
+    label: "Jours",
+    calendar: "Choisir une date dans le calendrier",
+    backToToday: "Revenir à aujourd'hui",
+  },
+  calendar: {
+    title: "Choisir une date",
+    previousMonth: "Mois précédent",
+    nextMonth: "Mois suivant",
+    close: "Fermer",
+    legend: "Un point marque les jours qui ont des matchs.",
+    noMatch: "aucun match",
+    oneMatch: "1 match",
+    manyMatches: "{n} matchs",
+  },
 };
 
 type Messages = typeof fr;
@@ -693,6 +708,21 @@ const en: DeepShape<Messages> = {
     terms: { title: "Terms of use", body: "[À COMPLÉTER] StatPulse terms of use: purpose of the service (statistical analysis for information only, with no guaranteed outcome), adults (18+) only, VIP subscription and renewal, liability, governing law." },
     privacy: { title: "Privacy", body: "[À COMPLÉTER] Privacy policy: data collected (email, country, language, notification tokens, feedback sent from the app with its optional screenshot), purposes, retention, access and deletion rights (account deletion in the app), processors (hosting, RevenueCat, Expo)." },
     legal: { title: "Legal notice", body: "[À COMPLÉTER] Publisher, publication director, host, contact." },
+  },
+  days: {
+    label: "Days",
+    calendar: "Pick a date in the calendar",
+    backToToday: "Back to today",
+  },
+  calendar: {
+    title: "Pick a date",
+    previousMonth: "Previous month",
+    nextMonth: "Next month",
+    close: "Close",
+    legend: "A dot marks the days with matches.",
+    noMatch: "no match",
+    oneMatch: "1 match",
+    manyMatches: "{n} matches",
   },
 };
 
