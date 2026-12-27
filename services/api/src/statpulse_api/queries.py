@@ -38,7 +38,7 @@ from statpulse_core.models import (
     Team,
 )
 from statpulse_core.models.base import ANY
-from statpulse_engine import ledger
+from statpulse_engine import ledger, settlement
 from statpulse_engine.settlement import FINISHED, SETTLE_DELAY
 
 DISCOVERY_PER_DAY = 2
@@ -563,3 +563,19 @@ async def flag_enabled(
         default=None,
     )
     return bool(best and best.enabled)
+
+
+async def track_record(session: AsyncSession, now: datetime) -> schemas.TrackRecord:
+    """Track record à `now` (heure de l'app) : le même pour l'API publique et le back-office."""
+    record = await settlement.track_record(session, until=now)
+    return schemas.TrackRecord(
+        settled=record.settled,
+        min_settled=settlement.MIN_SETTLED_FOR_TRACK_RECORD,
+        enough_data=record.enough_data,
+        favourite_win_rate=record.favourite_win_rate,
+        log_loss=record.log_loss,
+        brier=record.brier,
+        calibration=[schemas.CalibrationBucket(**b) for b in record.calibration],
+        by_competition=[schemas.CompetitionRecord(**c) for c in record.by_competition],
+        replays_excluded=record.replays_excluded,
+    )

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from statpulse_api import admin_schemas as s
-from statpulse_api import schemas
+from statpulse_api import queries
 from statpulse_api.accounts import delete_account
 from statpulse_api.admin_auth import (
     Admin,
@@ -54,7 +54,7 @@ from statpulse_core.models import (
     User,
 )
 from statpulse_core.settings import Settings
-from statpulse_engine import ledger, service, settlement
+from statpulse_engine import ledger, service
 from statpulse_engine.features import FeatureError
 from statpulse_engine.predictor import EngineError
 from statpulse_ingest import report, unmatched
@@ -692,7 +692,11 @@ async def admin_feedback_screenshot(feedback_id: int, ctx: Viewer, db: Session) 
     return Response(
         content=data,
         media_type="image/jpeg",
-        headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'"},
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -727,6 +731,7 @@ async def admin_beta(request: Request, ctx: Viewer, db: Session) -> s.BetaDashbo
         ),
     )
 
+    target = aliased(LedgerEntry)
     live = (
         LedgerEntry.entry_type.in_(("publish", "supersede")),
         LedgerEntry.payload["replay"].astext.is_(None),
@@ -741,28 +746,26 @@ async def admin_beta(request: Request, ctx: Viewer, db: Session) -> s.BetaDashbo
     predictions = s.BetaPredictions(
         published=await count(matches),
         published_7d=await count(matches.where(LedgerEntry.created_at > now - timedelta(days=7))),
+        # annulations de pronostics publiés (pas celles des rejeux, exclus comme ci-dessus)
         cancelled=await count(
             select(func.count())
             .select_from(LedgerEntry)
-            .where(LedgerEntry.entry_type == "cancel", LedgerEntry.created_at <= now)
+            .join(target, target.seq == LedgerEntry.references_seq)
+            .where(
+                LedgerEntry.entry_type == "cancel",
+                LedgerEntry.created_at <= now,
+                target.payload["replay"].astext.is_(None),
+            )
         ),
         last_published_at=await db.scalar(select(func.max(LedgerEntry.created_at)).where(*live)),
         last_sealed_day=await db.scalar(select(func.max(LedgerDailyHash.day))),
-        last_external_day=await db.scalar(select(func.max(LedgerPublication.day))),
+        # la publication externe ne concerne que la chaîne de production (`public`)
+        last_external_day=None
+        if rt.mode == "demo"
+        else await db.scalar(select(func.max(LedgerPublication.day))),
     )
 
-    record = await settlement.track_record(db, until=now)
-    track = schemas.TrackRecord(
-        settled=record.settled,
-        min_settled=settlement.MIN_SETTLED_FOR_TRACK_RECORD,
-        enough_data=record.enough_data,
-        favourite_win_rate=record.favourite_win_rate,
-        log_loss=record.log_loss,
-        brier=record.brier,
-        calibration=[schemas.CalibrationBucket(**b) for b in record.calibration],
-        by_competition=[schemas.CompetitionRecord(**c) for c in record.by_competition],
-        replays_excluded=record.replays_excluded,
-    )
+    track = await queries.track_record(db, now)
 
     total, last_7d, with_screenshot = (
         await db.execute(
