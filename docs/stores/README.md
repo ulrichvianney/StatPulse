@@ -1,0 +1,58 @@
+# Préparation des stores (phase 6, étape 4) — brouillons à valider
+
+| Livrable | Fichier |
+| --- | --- |
+| Fiches FR et EN (titre, sous-titre, description, mots-clés, notes de version) | [`apps/mobile/store/`](../../apps/mobile/store/) |
+| Réponses aux questionnaires (classification d'âge, sécurité des données Google, confidentialité Apple) | [`questionnaires.md`](questionnaires.md) |
+| Captures d'écran à produire et icône définitive | [`captures.md`](captures.md) |
+| Revue d'accessibilité (lecteurs d'écran, texte agrandi) | [`accessibilite.md`](accessibilite.md) |
+
+## Fiches
+
+Un fichier par champ, au format de fastlane (`deliver` pour Apple, `supply` pour Google) : on
+copie chaque fichier dans la console, et un envoi automatique reste possible plus tard.
+
+```
+apps/mobile/store/apple/<fr-FR|en-US>/   name, subtitle, promotional_text, keywords,
+                                          description, release_notes, support_url, privacy_url
+apps/mobile/store/google/<fr-FR|en-US>/  title, short_description, full_description,
+                                          changelogs/default
+```
+
+Le test `apps/mobile/src/store-listings.test.ts` vérifie les limites des consoles (titre et
+sous-titre 30 caractères, texte promotionnel 170, description 4 000, mots-clés Apple 100 octets,
+description courte Google 80, notes de version Google 500) et les règles de contenu :
+- aucun mot de pari : la liste commune avec les textes de l'app (`apps/mobile/test/forbidden-words.ts` :
+  « gagner », « gains », « parier », « cote », « miser », « bookmaker », « bet », « odds »,
+  « code promo », noms d'opérateurs…), plus les interdits propres aux fiches (« pari »,
+  « gagnant », « tips », « gambling », « prono »…), avec des limites de mot qui tiennent compte
+  des accents ; « Paris Saint-Germain » reste possible ;
+- « pronostic » hors des titres et des mots-clés, aucune mention de l'autre store ;
+- « 18 ans et plus » (ou « (18+) ») et « sans garantie de résultat » dans chaque description ;
+- liens des conditions et de la confidentialité dans la description Apple, URL d'assistance et
+  de confidentialité (guideline 3.1.2) ;
+- aucun fichier de fiche hors de ceux que le test contrôle.
+
+Notes de version Google : `changelogs/default.txt` sert à toutes les versions ; un fichier
+`changelogs/<versionCode>.txt` le remplace pour une version donnée.
+
+## À valider ou compléter
+
+1. **Nom dans les stores** : « StatPulse : analyse football » / « StatPulse: Football Analysis »
+   (30 caractères au plus). Le nom affiché sous l'icône reste « StatPulse » (`APP_NAME`).
+2. **« Pronostic » écarté des titres et des mots-clés** : le mot est employé dans l'app, mais dans
+   les stores il rapproche StatPulse des apps de paris. Les fiches parlent d'« analyse » et de
+   « probabilités ».
+3. **`[DOMAINE]`** : à remplacer par votre domaine dans les descriptions Apple et dans
+   `questionnaires.md` une fois le serveur en ligne.
+4. **Classification d'âge Apple** : « Gambling : Oui » (recommandé, 18+) ou « Non » avec
+   l'option « 18+ » imposée ; le choix est expliqué dans `questionnaires.md`.
+5. **Pages légales** : conditions d'utilisation et politique de confidentialité sont encore des
+   brouillons (« [À COMPLÉTER] ») ; elles doivent être finalisées avant la première soumission.
+6. **Icône** : celle du modèle Expo est encore en place ; cahier des charges dans `captures.md`.
+7. **Page d'assistance** : `https://[DOMAINE]/<fr|en>/support` (obligatoire chez Apple) reste à
+   créer sur le site.
+8. **Connexion Google** : la portée `profile` (nom et photo dans le jeton, jamais conservés) est
+   déclarée telle quelle ; la retirer est un changement à part, à décider.
+9. **Suppression chez RevenueCat** : la fiche du client n'est pas effacée par l'app ; manuel en
+   attendant une suppression automatique (voir `questionnaires.md`).

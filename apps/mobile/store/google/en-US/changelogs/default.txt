@@ -1,0 +1,1 @@
+First beta release: probabilities and factors for matches in 7 competitions, a public and verifiable history, notifications for the matches you follow with a daily cap and a pause. Spotted something? Account → Send feedback.
