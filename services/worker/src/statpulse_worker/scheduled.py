@@ -9,30 +9,33 @@ Chaque tâche :
 - respecte le quota du fournisseur : `QuotaExceeded` met la tâche en pause proprement
   (`job_runs.status = paused`) au lieu d'échouer.
 
-Les heures : synchronisation de nuit 03:00 UTC, pronostics J-1 18:00 UTC, recalcul H-45 toutes
-les 5 min, règlement toutes les 15 min (3 h après le coup d'envoi), scellement 00:05 UTC.
+Les heures : synchronisation de nuit 03:00 UTC (avec le détail des matchs terminés, plan Pro),
+pronostics J-1 18:00 UTC, recalcul H-45 toutes les 5 min (précédé des compositions officielles,
+plan Pro), relevé des cotes toutes les 15 min (plan Pro, CLV interne), règlement toutes les
+15 min (3 h après le coup d'envoi), scellement 00:05 UTC.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, literal, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
-from statpulse_core.models import Fixture, JobRun, Prediction
+from statpulse_core.models import Fixture, JobRun, Lineup, OddsSnapshot, Prediction
 from statpulse_engine import ledger, schedule, settlement
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
-from statpulse_providers import ApiSportsProvider, ProviderError, QuotaExceeded
-from statpulse_providers.config import API_SPORTS_COMPETITIONS, api_sports_season
+from statpulse_providers import ApiSportsProvider, Plan, ProviderError, QuotaExceeded
+from statpulse_providers.config import API_SPORTS_COMPETITIONS, api_sports_season, season_start
 from statpulse_providers.expo_push import ExpoPushClient
 from statpulse_providers.github_ledger import GitHubLedgerPublisher, LedgerPublishConflict
 from statpulse_worker import notifications
@@ -42,6 +45,28 @@ log = logging.getLogger("statpulse.worker")
 NIGHT_MAX_AGE = timedelta(hours=20)  # absences relues chaque nuit (le cache sinon n'expire pas)
 RESYNC_EVERY = timedelta(hours=3)
 FROZEN_STATUSES = ("PST", "CANC", "ABD", "AWD", "WO", "SUSP", "INT")
+NOT_STARTED = ("NS", "TBD")
+# Compositions officielles : publiées environ une heure avant le coup d'envoi ; relues à chaque
+# passage du recalcul (toutes les 5 min) tant qu'une équipe n'a pas la sienne.
+LINEUPS_AHEAD = timedelta(minutes=60)
+LINEUPS_MAX_AGE = timedelta(minutes=4)
+# Cotes (CLV interne) : un relevé la veille, puis un dans l'heure qui précède le coup d'envoi.
+# Une réponse vide (cotes pas encore ouvertes) reste en cache : la veille, redemandée au plus
+# toutes les 6 h ; dans la dernière heure, à chaque passage (toutes les 15 min).
+ODDS_OPENING_AHEAD = timedelta(hours=30)
+ODDS_OPENING_MAX_AGE = timedelta(hours=6)
+ODDS_CLOSING_AHEAD = timedelta(minutes=60)
+ODDS_CLOSING_MAX_AGE = timedelta(minutes=10)
+
+
+# Bascule de saison au 1er juillet : la première semaine, la saison qui vient de finir est encore
+# détaillée la nuit (un match du 30 juin est lu le 1er juillet).
+SEASON_OVERLAP = timedelta(days=7)
+
+
+def is_pro(provider: ApiSportsProvider | None) -> bool:
+    """Plan Pro : détail des matchs, compositions et cotes de la saison en cours."""
+    return provider is not None and provider.plan is Plan.PRO
 
 
 def lock_key(name: str) -> int:
@@ -112,8 +137,17 @@ def _fail_if_nothing_worked(info: dict[str, Any], calls: int) -> None:
 async def night_sync(
     sessions: Sessions, provider: ApiSportsProvider, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Résultats de la veille, calendrier du jour et du lendemain, absences de la saison."""
-    today = (now or clock.real_now()).astimezone(UTC).date()
+    """Résultats de la veille, calendrier du jour et du lendemain, absences de la saison, puis,
+    avec le plan Pro :
+    - détail des matchs terminés (tirs cadrés, compositions, stats joueurs par match) ; il vient
+      après les matchs du jour, qui font passer ceux de la veille à « terminé ». Sans lui, le
+      modèle C compterait les nouveaux matchs sur les buts seuls (ADR 0016). La première semaine
+      de juillet, la saison qui vient de finir est encore détaillée (match du 30 juin) ;
+    - stats joueurs de la saison précédente, qui donnent l'importance des absents (saison N-1) :
+      relues une fois après la fin de la saison, puis lues du cache.
+    """
+    real_now = now or clock.real_now()
+    today = real_now.astimezone(UTC).date()
 
     async def body(info: dict[str, Any]) -> None:
         for offset in (-1, 0, 1):
@@ -133,6 +167,28 @@ async def night_sync(
                 ),
             )
         _fail_if_nothing_worked(info, calls=3 + len(API_SPORTS_COMPETITIONS))
+        if info.get("status") == "failed" or not is_pro(provider):
+            return  # clé refusée : inutile d'insister ; plan gratuit : pas de détail
+        detailed = sorted({api_sports_season(today - SEASON_OVERLAP), season})
+        for year in detailed:
+            for comp in API_SPORTS_COMPETITIONS:
+                await _each(
+                    info,
+                    f"details:{comp.api_sports_id}/{year}",
+                    lambda c=comp.api_sports_id, y=year: sync.sync_fixture_details(  # type: ignore[misc]
+                        sessions, provider, c, y
+                    ),
+                )
+        # une réponse en cache lue avant la fin de la saison précédente est redemandée
+        since_end = real_now - season_start(season)
+        for comp in API_SPORTS_COMPETITIONS:
+            await _each(
+                info,
+                f"player_stats:{comp.api_sports_id}/{season - 1}",
+                lambda c=comp.api_sports_id: sync.sync_player_stats(  # type: ignore[misc]
+                    sessions, provider, c, season - 1, max_age=since_end
+                ),
+            )
 
     return await locked(sessions, "night_sync", body)
 
@@ -151,17 +207,67 @@ async def day_before(sessions: Sessions, *, now: datetime | None = None) -> dict
     return await locked(sessions, "day_before", body)
 
 
-async def near_kickoff(sessions: Sessions, *, now: datetime | None = None) -> dict[str, Any]:
-    """Toutes les 5 min : recalcul des matchs qui commencent dans les 45 min.
+async def near_kickoff(
+    sessions: Sessions,
+    provider: ApiSportsProvider | None = None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Toutes les 5 min : compositions officielles (plan Pro), puis recalcul des matchs qui
+    commencent dans les 45 min.
 
     Une ligne `supersede` n'est écrite que si une probabilité 1N2 bouge d'au moins 0,5 point ;
-    sinon rien. Les compositions officielles ne sont pas disponibles avec le plan gratuit.
+    sinon rien. Les compositions sont lues avant le recalcul, qui les voit donc
+    (`data_quality.lineups_known`). Quota atteint ou fournisseur en erreur : le recalcul se
+    fait quand même. Plan gratuit : pas de compositions.
     """
 
     async def body(info: dict[str, Any]) -> None:
+        if provider is not None and is_pro(provider):
+            try:
+                await _lineups_before_kickoff(sessions, provider, now or clock.real_now(), info)
+            except QuotaExceeded:
+                info["lineups_status"] = "paused"
+            except ProviderError as exc:
+                info.update(lineups_status="error", lineups_error=str(exc))
         info.update(await schedule.recalc_near_kickoff(sessions, now=now))
 
     return await locked(sessions, "near_kickoff", body)
+
+
+async def _lineups_before_kickoff(
+    sessions: Sessions, provider: ApiSportsProvider, when: datetime, info: dict[str, Any]
+) -> None:
+    """Détail (`ids`) des matchs qui commencent dans l'heure et dont une équipe au moins n'a pas
+    encore sa composition. Le détail lu avant le match est relu après sa fin (night_sync)."""
+    teams_known = (
+        select(func.count(func.distinct(Lineup.team_id)))
+        .where(Lineup.fixture_id == Fixture.id)
+        .scalar_subquery()
+    )
+    async with sessions() as session:
+        api_ids = [
+            int(i)
+            for i in (
+                await session.execute(
+                    select(Fixture.api_sports_id)
+                    .where(
+                        Fixture.kickoff_at > when,
+                        Fixture.kickoff_at <= when + LINEUPS_AHEAD,
+                        Fixture.status.in_(NOT_STARTED),
+                        teams_known < 2,
+                    )
+                    .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
+                )
+            ).scalars()
+        ]
+    if not api_ids:
+        return
+    counts: Counter[str] = Counter()
+    try:
+        await sync.fetch_details(sessions, provider, api_ids, counts, max_age=LINEUPS_MAX_AGE)
+    finally:
+        info["lineups"] = {"fixtures": len(api_ids), **counts}
 
 
 async def settle(
@@ -259,6 +365,73 @@ async def publish_hashes(
             info["error"] = str(exc)
 
     return await locked(sessions, "publish_hashes", body)
+
+
+# --------------------------------------------------------------------------- cotes
+
+
+async def odds_due(session: AsyncSession, when: datetime) -> tuple[list[int], list[int]]:
+    """Ids API-Sports des matchs à relever : (la veille, dans l'heure qui précède).
+
+    La veille : pas encore de relevé, coup d'envoi dans les 30 h. Dans l'heure : pas de relevé
+    pris depuis une heure avant le coup d'envoi.
+    """
+    last = (
+        select(func.max(OddsSnapshot.captured_at))
+        .where(OddsSnapshot.fixture_id == Fixture.id)
+        .scalar_subquery()
+    )
+    closing = and_(
+        Fixture.kickoff_at <= when + ODDS_CLOSING_AHEAD,
+        or_(last.is_(None), last < Fixture.kickoff_at - literal(ODDS_CLOSING_AHEAD)),
+    )
+    rows = await session.execute(
+        select(Fixture.api_sports_id, closing)
+        .where(
+            Fixture.status.in_(NOT_STARTED),
+            Fixture.kickoff_at > when,
+            or_(and_(Fixture.kickoff_at <= when + ODDS_OPENING_AHEAD, last.is_(None)), closing),
+        )
+        .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
+    )
+    opening_ids: list[int] = []
+    closing_ids: list[int] = []
+    for api_id, is_closing in rows.all():
+        (closing_ids if is_closing else opening_ids).append(int(api_id))
+    return opening_ids, closing_ids
+
+
+async def odds_snapshots(
+    sessions: Sessions, provider: ApiSportsProvider | None, *, now: datetime | None = None
+) -> dict[str, Any]:
+    """Toutes les 15 min (plan Pro) : cotes 1N2 de chaque match la veille, puis dans l'heure qui
+    précède le coup d'envoi (clôture). Pour le CLV interne seulement : jamais affichées, ni par
+    l'API ni par l'app (ADR 0016). Les cotes n'entrent pas dans le moteur."""
+    when = now or clock.real_now()
+
+    async def body(info: dict[str, Any]) -> None:
+        if provider is None or not is_pro(provider):
+            info.update(
+                status="skipped", reason="plan gratuit : pas de cotes de la saison en cours"
+            )
+            return
+        async with sessions() as session:
+            opening_ids, closing_ids = await odds_due(session, when)
+        info.update(opening=len(opening_ids), closing=len(closing_ids))
+        for label, ids, max_age in (
+            ("closing", closing_ids, ODDS_CLOSING_MAX_AGE),
+            ("opening", opening_ids, ODDS_OPENING_MAX_AGE),
+        ):
+            if ids:
+                await _each(
+                    info,
+                    f"odds:{label}",
+                    lambda ids=ids, max_age=max_age: sync.snapshot_odds(  # type: ignore[misc]
+                        sessions, provider, ids, max_age=max_age
+                    ),
+                )
+
+    return await locked(sessions, "odds_snapshots", body)
 
 
 # --------------------------------------------------------------------------- notifications

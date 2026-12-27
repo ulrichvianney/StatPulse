@@ -1,6 +1,7 @@
 """Tâches Celery. Chaque tâche d'ingestion écrit dans `job_runs` (voir statpulse_ingest)."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date, datetime
@@ -16,10 +17,28 @@ from statpulse_core.settings import get_settings
 from statpulse_engine import demo_ops, service
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
-from statpulse_providers import ApiSportsProvider, build_api_sports
+from statpulse_providers import ApiSportsProvider, ProviderError, build_api_sports
 from statpulse_providers.expo_push import ExpoPushClient
 from statpulse_worker import scheduled, watchdog
 from statpulse_worker.app import REDIS_URL, app
+
+log = logging.getLogger("statpulse.worker")
+
+
+async def read_plan(provider: ApiSportsProvider) -> None:
+    """Plan réel lu sur le compte (`/status`, qui ne consomme rien), comme la CLI.
+
+    Le fournisseur injoignable ou la clé refusée ne bloquent pas la tâche : le plan configuré
+    (`API_SPORTS_PLAN`) est gardé, et l'appel suivant dira ce qu'il en est.
+    """
+    try:
+        await provider.refresh_status()
+    except ProviderError as exc:
+        log.warning(
+            "api_sports : /status illisible (%s), plan configuré %s gardé",
+            type(exc).__name__,
+            provider.plan.value,
+        )
 
 
 @asynccontextmanager
@@ -27,12 +46,14 @@ async def runtime() -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], Api
     """Sessions et fournisseur construits depuis la configuration (clé côté serveur seulement).
 
     L'ingestion travaille toujours en mode normal et à l'heure réelle, même si le worker est
-    configuré en démo : les matchs, absences et quotas sont des faits du monde réel.
+    configuré en démo : les matchs, absences et quotas sont des faits du monde réel. Le plan
+    est lu sur le compte avant chaque tâche.
     """
     engine = create_engine(mode="normal")
     sessions = create_session_factory(engine)
     provider = build_api_sports(get_settings(), sessions)
     try:
+        await read_plan(provider)
         yield sessions, provider
     finally:
         await provider.aclose()
@@ -152,8 +173,10 @@ def run_scheduled[T](
     return asyncio.run(main())
 
 
-@app.task(name="statpulse.night_sync", soft_time_limit=900, time_limit=960)
+@app.task(name="statpulse.night_sync", soft_time_limit=1800, time_limit=1860)
 def night_sync() -> dict[str, Any]:
+    """30 min : début juillet, la relecture des stats joueurs de la saison écoulée coûte
+    quelques centaines de requêtes (plan Pro) ; le reste de l'année, quelques minutes."""
     return run(lambda s, p: scheduled.night_sync(s, p))
 
 
@@ -162,9 +185,27 @@ def day_before() -> dict[str, Any]:
     return run_scheduled(scheduled.day_before)
 
 
+def has_api_key(settings: Any) -> bool:
+    key = settings.api_sports_key
+    return key is not None and bool(key.get_secret_value().strip())
+
+
 @app.task(name="statpulse.near_kickoff", soft_time_limit=240, time_limit=280)
 def near_kickoff() -> dict[str, Any]:
-    return run_scheduled(scheduled.near_kickoff)
+    """Compositions officielles (plan Pro) puis recalcul H-45 : chaîne de production.
+
+    Sans clé API, le recalcul se fait quand même, sans compositions.
+    """
+    if not has_api_key(get_settings()):
+        return run_scheduled(scheduled.near_kickoff)
+    set_clock(SystemClock())  # production : jamais l'horloge démo d'une tâche précédente
+    return run(lambda s, p: scheduled.near_kickoff(s, p))
+
+
+@app.task(name="statpulse.odds_snapshots", soft_time_limit=600, time_limit=660)
+def odds_snapshots() -> dict[str, Any]:
+    """Cotes 1N2 la veille et avant le coup d'envoi (plan Pro) : CLV interne, jamais affichées."""
+    return run(lambda s, p: scheduled.odds_snapshots(s, p))
 
 
 @app.task(name="statpulse.settle", soft_time_limit=600, time_limit=660)

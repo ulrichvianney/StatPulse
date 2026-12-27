@@ -52,6 +52,7 @@ def test_beat_is_enabled_only_by_configuration() -> None:
         "statpulse.night_sync",
         "statpulse.day_before",
         "statpulse.near_kickoff",
+        "statpulse.odds_snapshots",
         "statpulse.settle",
         "statpulse.seal",
         "statpulse.publish_hashes",
