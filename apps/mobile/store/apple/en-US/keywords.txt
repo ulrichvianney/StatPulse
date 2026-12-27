@@ -1,1 +1,1 @@
-soccer,statistics,stats,likely score,expected goals,xG,form,absences,injuries,league,calibration
+soccer,statistics,stats,likely score,expected goals,form,absences,injuries,league,calibration

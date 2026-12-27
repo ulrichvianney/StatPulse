@@ -6,28 +6,28 @@ Every match in numbers
 • Probability of a home win, a draw and an away win
 • More than 2.5 goals, both teams scoring, expected goals
 • Most likely score
-• Confidence level and data quality shown for every match
+• Confidence level and data quality shown for every analysed match
 
 The why, not just the number
-• Recent form of both teams
+• Each team's last 5 results
+• Each team's attack and defence, Elo rating, home advantage, newly promoted sides
 • Absences weighted by each player's importance last season: minutes played, goals and assists, position
-• Schedule and match context
 • Weight of each factor, in probability points
 
 An honest, verifiable history
-• Every analysis is logged before kick-off and can no longer be changed
+• Every version of an analysis is logged before kick-off and can no longer be changed
 • Every day, the log's fingerprint is sealed and published: anyone can check that no past analysis was edited
 • Calibration on display: what the model announced versus what actually happened
 • Figures are published as they are, including when they don't flatter us
 
 Competitions
-Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Champions League and Europa League.
+Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Champions League and Europa League. StatPulse is not affiliated with any competition or club.
 
 Free, with a VIP option
-Every day, two matches get the full analysis for free. The VIP subscription opens the full analysis of every match: probabilities, the measured impact of absences and detailed factors. Weekly, monthly or yearly plans renew automatically unless cancelled at least 24 hours before the end of the current period, in your App Store account settings.
+Every matchday, two matches get the full analysis for free. The VIP subscription opens the full analysis of every match: probabilities, the measured impact of absences and detailed factors. Weekly, monthly or yearly plans renew automatically unless cancelled at least 24 hours before the end of the current period, in your App Store account settings.
 
 Notifications under your control
-Follow the matches you care about and get their updates. You set a daily maximum and can pause everything.
+Follow the matches you care about and get an alert when their analysis is recalculated before kick-off. You set a daily maximum and can pause everything.
 
 In English and French.
 

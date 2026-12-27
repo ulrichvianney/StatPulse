@@ -1,1 +1,1 @@
-foot,statistiques,score probable,buts attendus,xG,forme,absences,blessés,championnat,calibration
+foot,statistiques,score probable,buts attendus,forme,absences,blessés,championnat,calibration
