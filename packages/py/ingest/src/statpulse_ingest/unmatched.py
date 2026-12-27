@@ -17,17 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from statpulse_core.models import Team, TeamAlias, UnmatchedEntity
 from statpulse_ingest.names import name_tokens, normalize_name
-from statpulse_ingest.reference_data import ALL_COUNTRY_NAMES, country_code
-from statpulse_providers.config import API_SPORTS_COMPETITIONS
-
-# Un club vu dans un championnat prend le pays de ce championnat (convention du prototype :
-# Swansea est « ENG:… »), même si une coupe d'Europe est lue ensuite (clé `league` du contexte,
-# voir resolver.py). Vu seulement en coupe d'Europe, il prend le pays lu dans `/teams`.
-LEAGUE_COUNTRY_CODES: dict[int, str] = {
-    c.api_sports_id: code
-    for c in API_SPORTS_COMPETITIONS
-    if c.kind == "league" and (code := country_code(c.country)) is not None
-}
+from statpulse_ingest.reference_data import ALL_COUNTRY_NAMES, LEAGUE_COUNTRY_CODES, country_code
 
 # Mots trop courants dans les noms de clubs pour signaler une ressemblance à eux seuls.
 GENERIC_TOKENS = frozenset(
@@ -161,7 +151,7 @@ async def plan_adoptions(session: AsyncSession) -> list[Adoption]:
     linked = await _linked_ids(session)
     taken = {key for key, _ in known}
     by_country: dict[str, list[tuple[str, set[str]]]] = defaultdict(list)
-    by_name: dict[str, set[str]] = defaultdict(set)  # nom normalisé -> clés, tous pays
+    by_name: dict[str, set[str]] = defaultdict(set)  # nom normalisé -> clés (prévues comprises)
     for key, names in known:
         by_country[key.split(":", 1)[0]].append((key, names))
         for known_name in names:
@@ -183,24 +173,26 @@ async def plan_adoptions(session: AsyncSession) -> list[Adoption]:
         if code is None:
             plans.append(Adoption(entity, None, "pays inconnu"))
             continue
-        key = f"{code}:{name}"
+        key, normalized = f"{code}:{name}", normalize_name(name)
         similar = sorted(
             k for k, names in by_country[code] if any(similar_names(name, n) for n in names)
         )
-        homonyms = sorted(by_name.get(normalize_name(name), set()))
+        # même nom dans un autre pays : équipe connue, ou club déjà prévu dans cette liste
+        homonyms = sorted(k for k in by_name.get(normalized, ()) if not k.startswith(f"{code}:"))
         twins = sorted(k for k, n in planned[code] if similar_names(name, n))
         if key in taken:
             plans.append(Adoption(entity, None, "clé déjà prise", sorted({key, *similar})))
         elif similar:
             plans.append(Adoption(entity, None, "ressemble à une équipe connue", similar))
         elif homonyms:
-            plans.append(Adoption(entity, None, "même nom qu'une équipe d'un autre pays", homonyms))
+            plans.append(Adoption(entity, None, "même nom qu'un club d'un autre pays", homonyms))
         elif (entity.context or {}).get("reason") == "ambigu":
             plans.append(Adoption(entity, None, "nom porté par plusieurs équipes connues"))
         elif twins:
             plans.append(Adoption(entity, None, "ressemble à un autre club de la liste", twins))
         else:
             planned[code].append((key, name))
+            by_name[normalized].add(key)
             plans.append(Adoption(entity, key))
     return plans
 
@@ -217,7 +209,7 @@ async def adopt_team(session: AsyncSession, entity_id: int, key: str | None = No
     if (linked := await _linked_key(session, entity)) is not None:
         raise UnmatchedError(
             f"l'identifiant {entity.external_id} est déjà rattaché à {linked} : "
-            f"`map {entity.id} \"{linked}\"` s'il s'agit du même club"
+            "le rattacher à cette équipe s'il s'agit du même club"
         )
     internal_key = key or _default_key(entity)
     if await session.scalar(select(Team.id).where(Team.internal_key == internal_key)):

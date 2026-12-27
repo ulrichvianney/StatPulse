@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from statpulse_core.models import Team, TeamAlias, UnmatchedEntity, utcnow
 from statpulse_ingest.names import normalize_name
-from statpulse_ingest.unmatched import LEAGUE_COUNTRY_CODES
+from statpulse_ingest.reference_data import LEAGUE_COUNTRY_CODES
 
 log = logging.getLogger("statpulse.ingest")
 
@@ -59,12 +59,18 @@ async def record_unmatched(
 
 
 class TeamResolver:
-    """Charge les alias en mémoire (quelques centaines de lignes) puis résout sans requête."""
+    """Charge les alias en mémoire (quelques centaines de lignes) puis résout sans requête.
+
+    Un identifiant déjà en attente dans `unmatched_entities` n'est jamais rattaché ensuite par
+    son nom : une équipe de même nom apparue entre-temps peut être un homonyme d'un autre pays.
+    `unmatched map` ou `adopt` décide, avant que le moindre match soit écrit sous ce club.
+    """
 
     def __init__(self, provider: str) -> None:
         self.provider = provider
         self._by_id: dict[str, int] = {}
         self._by_name: dict[str, set[int]] = defaultdict(set)
+        self._queued: set[str] = set()  # identifiants en attente dans la file
         self.unmatched: set[str] = set()
 
     @classmethod
@@ -81,6 +87,15 @@ class TeamResolver:
             resolver._index_name(name, team_id)
         for team_id, name in (await session.execute(select(Team.id, Team.name))).all():
             resolver._index_name(name, team_id)
+        queued = await session.execute(
+            select(UnmatchedEntity.external_id).where(
+                UnmatchedEntity.provider == provider,
+                UnmatchedEntity.entity_type == "team",
+                UnmatchedEntity.resolved.is_(False),
+                UnmatchedEntity.external_id.is_not(None),
+            )
+        )
+        resolver._queued = {ext for ext in queued.scalars() if ext is not None}
         return resolver
 
     def _index_name(self, name: str | None, team_id: int) -> None:
@@ -101,7 +116,7 @@ class TeamResolver:
         if ext in self._by_id:
             return self._by_id[ext]
         candidates = self._by_name.get(normalize_name(name), set())
-        if len(candidates) == 1:
+        if len(candidates) == 1 and ext not in self._queued:
             (team_id,) = candidates
             # Le nom correspond à une seule équipe : on mémorise l'identifiant fournisseur.
             await session.execute(
@@ -111,7 +126,13 @@ class TeamResolver:
             )
             self._by_id[ext] = team_id
             return team_id
-        ctx = {**(context or {}), "reason": "ambigu" if candidates else "inconnu"}
+        if len(candidates) > 1:
+            reason = "ambigu"
+        elif candidates:
+            reason = "à confirmer"  # en attente avant que ce nom soit connu : `map` décide
+        else:
+            reason = "inconnu"
+        ctx = {**(context or {}), "reason": reason}
         if ctx.get("competition") in LEAGUE_COUNTRY_CODES:
             # gardé à part : une coupe d'Europe lue ensuite ne change pas le pays du club
             ctx["league"] = ctx["competition"]

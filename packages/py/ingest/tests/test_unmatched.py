@@ -120,7 +120,7 @@ async def test_plan_then_adopt_only_what_is_safe(teams: AsyncEngine) -> None:
         "106": ("ressemble à un autre club de la liste", ["POR:Vitória Guimarães"]),
         "107": ("nom impossible à comparer", []),
         "108": ("identifiant déjà rattaché", ["POR:Sporting CP"]),
-        "109": ("même nom qu'une équipe d'un autre pays", ["ENG:Man United"]),
+        "109": ("même nom qu'un club d'un autre pays", ["ENG:Man United"]),
         "110": ("nom porté par plusieurs équipes connues", []),
     }
 
@@ -262,6 +262,48 @@ async def test_a_league_read_keeps_the_club_country_after_a_cup_read(teams: Asyn
     assert entity.context is not None
     assert (entity.context["league"], entity.context["competition"]) == (39, 2)
     assert team_country_code(entity) == "ENG"
+
+
+async def test_two_new_clubs_of_the_same_name_in_two_countries_wait_for_a_choice(
+    teams: AsyncEngine,
+) -> None:
+    async with async_sessionmaker(teams)() as s, s.begin():
+        s.add(_entity("201", "Dinamo", competition=2, country="Georgia"))
+        s.add(_entity("202", "Dinamo", competition=3, country="Belarus"))
+    async with async_sessionmaker(teams)() as s:
+        plans = {p.entity.external_id: p for p in await plan_adoptions(s)}
+    assert plans["201"].key == "GEO:Dinamo"
+    assert (plans["202"].key, plans["202"].reason, plans["202"].similar) == (
+        None,
+        "même nom qu'un club d'un autre pays",
+        ["GEO:Dinamo"],
+    )
+
+
+async def test_a_queued_identifier_is_never_linked_by_name_afterwards(teams: AsyncEngine) -> None:
+    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    async with sessions() as s, s.begin():
+        resolver = await TeamResolver.load(s, "api_sports")
+        assert await resolver.resolve(s, 950, "Omega Rovers", context={"competition": 39}) is None
+    async with sessions() as s, s.begin():  # puis une équipe du même nom apparaît (homonyme ?)
+        s.add(Team(internal_key="WAL:Omega Rovers", name="Omega Rovers", country="Wales"))
+    async with sessions() as s, s.begin():
+        resolver = await TeamResolver.load(s, "api_sports")
+        # en attente : aucun match écrit sous cette équipe tant que `map` n'a pas tranché
+        assert await resolver.resolve(s, 950, "Omega Rovers", context={"competition": 39}) is None
+        # identifiant jamais vu : rattaché par son nom, comme avant
+        assert await resolver.resolve(s, 951, "Omega Rovers", context={"competition": 39})
+    async with sessions() as s:
+        aliases = set((await s.execute(select(TeamAlias.external_id))).scalars())
+        (entity,) = await list_unmatched(s)
+        (plan,) = await plan_adoptions(s)
+    assert aliases == {"951"}
+    assert entity.external_id == "950" and entity.context is not None
+    assert entity.context["reason"] == "à confirmer" and entity.occurrences == 2
+    assert (plan.reason, plan.similar) == (
+        "même nom qu'un club d'un autre pays",
+        ["WAL:Omega Rovers"],
+    )
 
 
 async def test_names_without_latin_letters_never_link_by_name(teams: AsyncEngine) -> None:

@@ -5,6 +5,7 @@ n'importe jamais `research/`. Clé interne = « PAYS:Nom » (convention du proto
 """
 
 from statpulse_ingest.names import normalize_name
+from statpulse_providers.config import API_SPORTS_COMPETITIONS
 
 COUNTRY_NAMES = {
     "ENG": "England",
@@ -90,6 +91,16 @@ def country_code(name: str | None) -> str | None:
         return None
     key = normalize_name(name)
     return _COUNTRY_BY_NAME.get(key) or _COUNTRY_VARIANTS.get(key)
+
+
+# Un club vu dans un championnat prend le pays de ce championnat (convention du prototype :
+# Swansea est « ENG:… »), même si une coupe d'Europe est lue ensuite (clé `league` du contexte,
+# voir resolver.py). Vu seulement en coupe d'Europe, il prend le pays lu dans `/teams`.
+LEAGUE_COUNTRY_CODES: dict[int, str] = {
+    c.api_sports_id: code
+    for c in API_SPORTS_COMPETITIONS
+    if c.kind == "league" and (code := country_code(c.country)) is not None
+}
 
 
 # clé interne -> (nom, code pays, alias openfootball)
