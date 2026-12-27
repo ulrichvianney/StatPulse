@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import respx
 from pydantic import SecretStr
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from statpulse_core.models import OddsSnapshot
@@ -130,32 +130,82 @@ async def test_unusable_odds_are_skipped_and_counted(teams: AsyncEngine) -> None
     assert (row.outcome, row.odd, row.provider_updated_at) == ("away", Decimal("3.600"), None)
 
 
-async def test_snapshot_reuses_a_recent_answer_and_counts_requests(teams: AsyncEngine) -> None:
+async def test_odds_that_are_not_finite_numbers_are_skipped(teams: AsyncEngine) -> None:
     await _fixtures(teams)
-    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    body = odds_body(900004, [("Cote A", ["NaN", "Infinity", "3.60"])])
+    counts = await _odds(teams, body, AT)  # une comparaison avec NaN lèverait une exception
+    assert (counts["odds"], counts["odds_skipped_value"]) == (1, 2)
+
+
+def _provider(engine: AsyncEngine, **kw: Any) -> ApiSportsProvider:
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     async def no_sleep(_: float) -> None:
         return None
 
-    provider = ApiSportsProvider(
+    return ApiSportsProvider(
         SecretStr("cle-de-test"),
         store=RawPayloadStore(sessions),
         quota=QuotaGuard(sessions, "api_sports", default_limit=7500),
         plan=Plan.PRO,
         http=httpx.AsyncClient(base_url=BASE),
         sleep=no_sleep,
+        **kw,
     )
+
+
+async def test_snapshot_from_the_cache_keeps_the_time_the_answer_was_received(
+    teams: AsyncEngine,
+) -> None:
+    await _fixtures(teams)
+    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    provider = _provider(teams)
     body = odds_body(900004, [("Cote A", ["2.10", "3.40", "3.60"])])
     try:
         with respx.mock(base_url=BASE) as api:
             route = api.get("/odds").mock(return_value=httpx.Response(200, json=body))
             done = await snapshot_odds(sessions, provider, [900004], max_age=timedelta(hours=6))
-            assert (done["requested"], done["odds"]) == (1, 3)
+            assert (done["read"], done["odds"]) == (1, 3)
             assert route.calls[0].request.url.params["bet"] == "1"
-            await snapshot_odds(sessions, provider, [900004], max_age=timedelta(hours=6))
+            received = await provider.fetched_at("/odds", provider.odds_params(900004, 1))
+            again = await snapshot_odds(sessions, provider, [900004], max_age=timedelta(hours=6))
             assert route.call_count == 1  # réponse récente : reprise du cache, sans requête
+            assert again["read"] == 1
+            await snapshot_odds(sessions, provider, [900004], max_age=timedelta(0))
+            assert route.call_count == 2  # relevé suivant : nouvelle réponse
     finally:
         await provider.aclose()
-    async with sessions() as s:
-        total = await s.scalar(select(func.count()).select_from(OddsSnapshot))
-    assert total == 6  # deux relevés, chacun à son heure
+    rows = await _rows(teams)
+    # la réponse reprise du cache garde l'heure de sa réception : pas de second relevé déguisé
+    assert len(rows) == 6
+    times = sorted({r.captured_at for r in rows})
+    assert len(times) == 2 and times[0] == received
+
+
+async def test_a_failed_match_does_not_stop_the_others_but_an_outage_does(
+    teams: AsyncEngine,
+) -> None:
+    await _fixtures(teams)
+    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    provider = _provider(teams, retry_waits=())
+    body = odds_body(900004, [("Cote A", ["2.10", "3.40", "3.60"])])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.params["fixture"] == "900003":
+            return httpx.Response(200, json={"errors": {"fixture": "inconnu"}, "response": []})
+        return httpx.Response(200, json=body)
+
+    try:
+        with respx.mock(base_url=BASE) as api:
+            route = api.get("/odds").mock(side_effect=answer)
+            done = await snapshot_odds(
+                sessions, provider, [900003, 900004], max_age=timedelta(hours=6)
+            )
+            assert (done["errors"], done["read"], done["odds"]) == (1, 1, 3)
+            assert done["error"].startswith("900003: ")
+            route.mock(side_effect=httpx.ConnectError("coupure"))
+            cut = await snapshot_odds(sessions, provider, [900001, 900002], max_age=timedelta(0))
+            # injoignable : les suivants attendent le passage suivant
+            assert (cut["errors"], "read" in cut, route.call_count) == (1, False, 3)
+    finally:
+        await provider.aclose()

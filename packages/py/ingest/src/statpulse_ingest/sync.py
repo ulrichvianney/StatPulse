@@ -34,7 +34,14 @@ from statpulse_ingest.normalize import (
     upsert_competition,
 )
 from statpulse_ingest.resolver import TeamResolver
-from statpulse_providers import ApiSportsProvider, Plan, QuotaExceeded, RateLimited
+from statpulse_providers import (
+    ApiSportsProvider,
+    NetworkFailure,
+    Plan,
+    ProviderError,
+    QuotaExceeded,
+    RateLimited,
+)
 from statpulse_providers.config import (
     API_SPORTS_COMPETITIONS,
     FIXTURES_IDS_BATCH,
@@ -377,23 +384,37 @@ async def snapshot_odds(
 ) -> dict[str, Any]:
     """Cotes 1N2 de ces matchs (une requête par match), pour le CLV interne : jamais affichées.
 
-    `max_age` : une réponse en cache plus récente est reprise sans requête. Une réponse vide
-    (cotes pas encore ouvertes) n'écrit rien ; le quota arrête la tâche après le dernier match
-    écrit.
+    `max_age` : une réponse en cache plus récente est reprise sans requête. Chaque relevé porte
+    l'heure à laquelle la réponse a été reçue du fournisseur, pas celle de la lecture : relire
+    une réponse en cache n'écrit donc pas un second relevé. Une réponse vide (cotes pas encore
+    ouvertes) n'écrit rien. Une erreur sur un match est comptée (`errors`) sans arrêter les
+    suivants, sauf fournisseur injoignable ; le quota arrête la tâche après le dernier match
+    écrit. `read` : matchs lus, du réseau ou du cache.
     """
     async with track_job(sessions, "snapshot_odds", {"fixtures": len(api_ids)}) as info:
         counts: Counter[str] = Counter()
         try:
             for api_id in api_ids:
-                body = await _with_rate_limit(
-                    lambda api_id=api_id: provider.odds(  # type: ignore[misc]
-                        fixture=api_id, bet=ODDS_BET_MATCH_WINNER, max_age=max_age
-                    ),
-                    sleep,
-                )
+                params = provider.odds_params(api_id, ODDS_BET_MATCH_WINNER)
+                try:
+                    body = await _with_rate_limit(
+                        lambda api_id=api_id: provider.odds(  # type: ignore[misc]
+                            fixture=api_id, bet=ODDS_BET_MATCH_WINNER, max_age=max_age
+                        ),
+                        sleep,
+                    )
+                except QuotaExceeded:
+                    raise
+                except ProviderError as exc:
+                    counts["errors"] += 1
+                    info.setdefault("error", f"{api_id}: {exc}")
+                    if isinstance(exc, NetworkFailure):
+                        break  # fournisseur injoignable : les autres au passage suivant
+                    continue
+                captured_at = await provider.fetched_at("/odds", params) or clock.real_now()
                 async with sessions() as session, session.begin():
-                    counts.update(await ingest_odds(session, body, captured_at=clock.real_now()))
-                counts["requested"] += 1
+                    counts.update(await ingest_odds(session, body, captured_at=captured_at))
+                counts["read"] += 1
         finally:
             info.update(counts)
     return info
