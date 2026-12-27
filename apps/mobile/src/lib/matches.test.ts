@@ -65,5 +65,8 @@ describe("matches", () => {
     expect(spokenPoints(-3.5, "fr", fr)).toBe("\u22123,5 points");
     expect(spokenPoints(1, "en", en)).toBe("+1 point");
     expect(spokenPoints(0.4, "en", en)).toBe("+0.4 points");
+    expect(spokenPoints(-1, "en", en)).toBe("\u22121 point");
+    expect(spokenPoints(0, "fr", fr)).toBe("0 point");
+    expect(spokenPoints(-0.04, "en", en)).toBe("0 points");
   });
 });

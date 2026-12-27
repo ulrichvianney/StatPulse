@@ -174,7 +174,7 @@ function checkProfile(birth: string, country: string, t: ReturnType<typeof useMe
   return { birth_date: date, country };
 }
 
-function AuthForm() {
+export function AuthForm() {
   const t = useMessages();
   const locale = useLocale();
   const [mode, setMode] = useState<"register" | "login">("register");
@@ -259,7 +259,7 @@ function AuthForm() {
         </Text>
         <Text className="font-body text-base text-soft">{t.account.profileBody}</Text>
         <ProfileFields birth={birth} setBirth={setBirth} country={country} setCountry={setCountry} />
-        {error ? <LiveText key={errorShown} alert className="font-body text-md text-danger">{error}</LiveText> : null}
+        {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger">{error}</LiveText> : null}
         <Button label={t.account.continue} onPress={finishSocial} busy={busy} />
         <Button label={t.account.cancel} onPress={() => setPending(null)} variant="secondary" />
       </View>
@@ -304,8 +304,8 @@ function AuthForm() {
           <Text className="font-body-semibold text-md text-primary underline">{t.account.forgot}</Text>
         </Pressable>
       ) : null}
-      {info ? <LiveText key={infoShown} className="font-body text-md text-soft" testID="auth-info">{info}</LiveText> : null}
-      {error ? <LiveText key={errorShown} alert className="font-body text-md text-danger" testID="auth-error">{error}</LiveText> : null}
+      {info ? <LiveText key={`info-${infoShown}`} className="font-body text-md text-soft" testID="auth-info">{info}</LiveText> : null}
+      {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger" testID="auth-error">{error}</LiveText> : null}
       <Button label={mode === "register" ? t.account.submitRegister : t.account.submitLogin} onPress={submit} busy={busy} testID="auth-submit" />
       <SocialButtons
         locale={locale}
@@ -386,7 +386,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
               {t.account.deletion.title}
             </Text>
             <Text className="font-body text-md text-soft">{t.account.deletion.body}</Text>
-            {error ? <LiveText key={errorShown} alert className="font-body text-md text-danger">{error}</LiveText> : null}
+            {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger">{error}</LiveText> : null}
             <Button label={t.account.deletion.confirm} variant="danger" busy={busy} onPress={remove} testID="delete-confirm" />
             <Button label={t.account.cancel} variant="secondary" onPress={() => setConfirming(false)} />
           </>
@@ -473,7 +473,7 @@ export function NotificationSettings() {
         </View>
       )}
       {message ? (
-        <LiveText key={messageShown} alert className="font-body text-sm text-warning" testID="notifications-message">
+        <LiveText key={`message-${messageShown}`} alert className="font-body text-sm text-warning" testID="notifications-message">
           {message}
         </LiveText>
       ) : null}
@@ -571,7 +571,7 @@ export function ResponsibleGaming() {
           <SkeletonCard lines={2} />
         </View>
       )}
-      {error ? <LiveText key={errorShown} alert className="font-body text-sm text-warning">{error}</LiveText> : null}
+      {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-sm text-warning">{error}</LiveText> : null}
       <Text className="font-body text-sm text-soft">{r.help}</Text>
       <Pressable accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(HELP_URL)} className="min-h-11 justify-center">
         <Text className="font-body-semibold text-md text-primary">{r.helpLink}</Text>

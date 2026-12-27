@@ -199,6 +199,25 @@ describe("annonces aux lecteurs d'écran", () => {
     expect(announce).toHaveBeenCalledTimes(2);
   });
 
+  it("le numéro d'affichage n'avance que si le même message revient", async () => {
+    let live!: ReturnType<typeof useLiveMessage>;
+    function Probe() {
+      live = useLiveMessage();
+      return null;
+    }
+    await render(<Probe />);
+    await act(async () => live[1]("Adresse e-mail invalide."));
+    expect(live[2]).toBe(0);
+    // autre message : même LiveText, seul le texte change (lu par la région live)
+    await act(async () => live[1]("Mot de passe trop court."));
+    expect([live[0], live[2]]).toEqual(["Mot de passe trop court.", 0]);
+    await act(async () => {
+      live[1](null);
+      live[1]("Mot de passe trop court.");
+    });
+    expect(live[2]).toBe(1);
+  });
+
   it("hors ligne : une seule annonce, quel que soit le nombre d'écrans montés ; le retour en ligne réarme", async () => {
     const netinfo = jest.requireMock<{ useNetInfo: jest.Mock }>("@react-native-community/netinfo");
     const online = netinfo.useNetInfo();

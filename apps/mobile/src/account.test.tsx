@@ -1,12 +1,14 @@
 // Compte et lecteurs d'écran : un seul arrêt par interrupteur, avertissement des notifications
-// lu (et relu au même refus), plafond et pause annoncés après un réglage, jamais à l'ouverture.
-import { fireEvent, render, screen } from "@testing-library/react-native";
+// lu (et relu au même refus), plafond et pause annoncés après un réglage, jamais à l'ouverture,
+// info et erreur de connexion jamais confondues.
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AccessibilityInfo } from "react-native";
-import { NotificationSettings, ResponsibleGaming } from "@/app/(tabs)/account";
+import { AuthForm, NotificationSettings, ResponsibleGaming } from "@/app/(tabs)/account";
 import { api } from "@/lib/api";
 import { messages } from "@/lib/messages";
 import { enablePush } from "@/lib/notifications";
 import { useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
+import { queryClient } from "@/lib/query";
 
 jest.mock("expo-router", () => ({ Link: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/lib/queries", () => ({ useNotificationPreferences: jest.fn(), useResponsibleGaming: jest.fn() }));
@@ -27,6 +29,7 @@ afterEach(() => {
   announce.mockRestore();
   put.mockRestore();
 });
+afterAll(() => queryClient.clear()); // minuteries de ramassage (24 h) : Jest doit pouvoir sortir
 
 describe("notifications", () => {
   beforeEach(() => {
@@ -85,5 +88,35 @@ describe("jeu responsable", () => {
     await render(<ResponsibleGaming />);
     expect(screen.getByTestId("paused-until")).toBeTruthy();
     expect(announce).not.toHaveBeenCalled();
+  });
+});
+
+describe("connexion", () => {
+  it("info « lien envoyé » puis échecs de connexion : l'info reste seule et n'est pas relue", async () => {
+    const errors = jest.spyOn(console, "error");
+    const post = jest.spyOn(api, "POST").mockImplementation((async (path: string) =>
+      path === "/v1/auth/password-reset-request"
+        ? { response: { status: 202 } }
+        : { error: { detail: "invalid credentials" }, response: { status: 401 } }) as never);
+    const spoken = (text: string) => announce.mock.calls.filter(([m]) => m === text).length;
+    try {
+      await render(<AuthForm />);
+      await fireEvent.press(screen.getByTestId("auth-login"));
+      await fireEvent.changeText(screen.getByTestId("email"), "lecteur@example.com");
+      await fireEvent.changeText(screen.getByTestId("password"), "mot-de-passe-faux");
+      await fireEvent.press(screen.getByTestId("auth-forgot"));
+      await screen.findByTestId("auth-info");
+      await fireEvent.press(screen.getByTestId("auth-submit"));
+      const error = String((await screen.findByTestId("auth-error")).props.children);
+      await fireEvent.press(screen.getByTestId("auth-submit")); // même erreur : relue
+      await waitFor(() => expect(spoken(error)).toBe(2));
+      expect(screen.getAllByTestId("auth-info")).toHaveLength(1);
+      expect(screen.getAllByTestId("auth-error")).toHaveLength(1);
+      expect(spoken(messages.fr.account.forgotSent)).toBe(1);
+      expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    } finally {
+      post.mockRestore();
+      errors.mockRestore();
+    }
   });
 });

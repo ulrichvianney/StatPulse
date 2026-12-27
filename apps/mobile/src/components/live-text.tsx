@@ -24,14 +24,23 @@ export function useAnnounce(message: string | null | undefined, { initial = true
 }
 
 /**
- * Message d'état affiché après une action, avec un numéro d'affichage à passer en `key` du
- * `LiveText` : la même erreur deux fois de suite (deux envois refusés) est relue, alors que
- * React ne rendrait rien de nouveau pour une valeur inchangée.
+ * Message d'état affiché après une action, avec un numéro d'affichage à mettre dans la `key` du
+ * `LiveText` (préfixée, ex. `error-${n}`, pour ne jamais croiser celle d'un message voisin).
+ * Le numéro n'avance que si le même message revient (deux envois refusés) : le texte est alors
+ * remonté et relu, alors que React ne rendrait rien de nouveau. Un message différent garde le
+ * même `LiveText` et n'en change que le texte, ce que TalkBack lit le plus sûrement.
  */
 export function useLiveMessage(): [string | null, (message: string | null) => void, number] {
-  const [state, setState] = useState<{ message: string | null; shown: number }>({ message: null, shown: 0 });
+  const [state, setState] = useState<{ message: string | null; last: string | null; shown: number }>({
+    message: null,
+    last: null,
+    shown: 0,
+  });
   const show = useCallback(
-    (message: string | null) => setState((s) => ({ message, shown: message ? s.shown + 1 : s.shown })),
+    (message: string | null) =>
+      setState((s) =>
+        message ? { message, last: message, shown: message === s.last ? s.shown + 1 : s.shown } : { ...s, message: null },
+      ),
     [],
   );
   return [state.message, show, state.shown];

@@ -68,7 +68,7 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
         </Text>
       </Pressable>
       {message ? (
-        <LiveText key={messageShown} className="text-center font-body text-sm text-muted">
+        <LiveText key={`message-${messageShown}`} className="text-center font-body text-sm text-muted">
           {message}
         </LiveText>
       ) : null}
