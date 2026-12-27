@@ -331,6 +331,19 @@ async def test_inactive_subscription_counts_as_free(make_env: Any, api: respx.Mo
         await env.provider.fixtures(ids=[1])
 
 
+@pytest.mark.parametrize("name", [None, "", "  "])
+async def test_unknown_plan_name_keeps_the_configured_plan(
+    make_env: Any, api: respx.MockRouter, name: str | None
+) -> None:
+    env: Env = await make_env(Plan.FREE)
+    body = load("status_pro.json")
+    body["response"]["subscription"]["plan"] = name  # rien ne prouve un plan payant
+    api.get("/status").mock(return_value=httpx.Response(200, json=body))
+    assert await env.provider.detect_plan() is Plan.FREE
+    env.provider.plan = Plan.PRO
+    assert await env.provider.detect_plan() is Plan.PRO
+
+
 async def test_odds_ask_a_single_market(make_env: Any, api: respx.MockRouter) -> None:
     env: Env = await make_env(Plan.PRO, limit=7500)
     route = api.get("/odds").mock(
