@@ -1,6 +1,15 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
+// Image Docker de production (infra/Dockerfile.web, docs/adr/0015) : sortie autonome, traçage
+// des dépendances depuis la racine du mono-repo (paquets du workspace compris).
+const standalone =
+  process.env.NEXT_OUTPUT === "standalone"
+    ? { output: "standalone" as const, outputFileTracingRoot: path.resolve(process.cwd(), "../..") }
+    : {};
+
 const nextConfig: NextConfig = {
+  ...standalone,
   cacheComponents: true,
   partialPrefetching: true,
   // Les paquets du workspace sont publiés en TypeScript source.

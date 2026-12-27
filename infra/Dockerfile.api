@@ -12,12 +12,17 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 
 # Le workspace uv a besoin des pyproject de tous ses membres pour résoudre le lock.
-COPY pyproject.toml uv.lock .python-version ./
+COPY pyproject.toml uv.lock .python-version alembic.ini ./
 COPY packages/py packages/py
 COPY services services
 COPY data/reference data/reference
+# Tables de correspondance d'identifiants (`statpulse seed team-aliases`, lancé depuis /app)
+COPY data/seeds data/seeds
 RUN uv sync --frozen --no-dev --no-editable --package statpulse-api
 
+# Migrations en production : `alembic upgrade head` depuis /app (service `migrate` de
+# infra/compose.prod.yml), avant le démarrage de la nouvelle version. La commande `statpulse`
+# (ingestion, journal, back-office) est aussi dans cette image.
 RUN useradd --system --uid 10001 --no-create-home app
 USER app
 
