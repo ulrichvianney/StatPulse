@@ -11,8 +11,8 @@ d'aide lues le 27/12/2026 : revérifiez-les dans les consoles au moment de l'env
 | --- | --- | --- |
 | App Store | Captures iPhone | 6,9 pouces : 1320 × 2868 (ou 1290 × 2796), portrait ; à défaut 6,5 pouces : 1284 × 2778. 1 à 10 par langue. L'app est iPhone seulement (pas de `supportsTablet`) : pas de captures iPad |
 | App Store | Icône | 1024 × 1024, sans transparence (fournie par le build : `assets/expo.icon`) |
-| Google Play | Captures téléphone | 2 à 8, PNG 24 bits ou JPEG, côtés entre 320 et 3840 px, **le grand côté au plus le double du petit** : 1080 × 1920 ou 1080 × 2160 conviennent, pas 1080 × 2400 (rogner ou choisir un profil d'émulateur adapté) ; 4 au moins de 1080 px de large pour les mises en avant |
-| Google Play | Icône | 512 × 512, PNG 32 bits avec transparence, 1 Mo au plus |
+| Google Play | Captures téléphone | 2 à 8, PNG 24 bits ou JPEG, côtés entre 320 et 3840 px, **le grand côté au plus le double du petit** : 1080 × 1920 ou 1080 × 2160 conviennent, pas 1080 × 2400 (sur l'émulateur : `adb shell wm size 1080x1920` avant les captures, `adb shell wm size reset` après) ; 4 au moins de 1080 px de large pour les mises en avant |
+| Google Play | Icône | 512 × 512, PNG 32 bits, 1 Mo au plus ; carré plein et opaque, sans coins arrondis ni ombre (Google les ajoute) |
 | Google Play | Image de présentation | 1024 × 500, JPEG ou PNG 24 bits, sans transparence (obligatoire pour publier la fiche) |
 
 ## Écrans à capturer (ordre proposé)
@@ -40,7 +40,9 @@ chaque match », « Un historique vérifiable »…), dans la même règle de vo
 - Android : barre d'état propre avec le mode démo du système
   (`adb shell settings put global sysui_demo_allowed 1`, puis
   `adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1200`), capture
-  avec `adb exec-out screencap -p > capture.png`.
+  avec `adb exec-out screencap -p > capture.png` depuis Git Bash ou cmd. Dans Windows PowerShell,
+  la redirection `>` réécrit les octets et corrompt le PNG : passer par
+  `adb shell screencap -p /sdcard/capture.png` puis `adb pull /sdcard/capture.png`.
 - iOS : `xcrun simctl status_bar booted override --time 9:41 --batteryState charged
   --batteryLevel 100`, capture avec `xcrun simctl io booted screenshot capture.png`.
 - Langue de l'app : Compte → langue (FR ou EN) ; langue du système assortie pour les dates.
@@ -51,10 +53,17 @@ L'icône actuelle est celle du modèle Expo (`assets/images/icon.png`, `assets/e
 adaptatives Android) : elle doit être remplacée avant toute soumission, l'App Review refusant les
 icônes provisoires. Cahier des charges proposé, d'après DESIGN.md :
 
-- fond `#0B1020`, motif à l'accent unique `#C8F169` (par exemple un pouls ou trois barres de
-  probabilités), lisible à 48 px, sans texte, sans ballon trompe-l'œil ni symbole de jeu d'argent ;
-- livrables : 1024 × 1024 sans transparence (iOS, à placer dans `assets/expo.icon` via Icon
-  Composer), premier plan et arrière-plan adaptatifs Android 1024 × 1024 (zone sûre au centre,
-  66 %), version monochrome Android, 512 × 512 pour Google Play, image de présentation 1024 × 500 ;
+- fond `#0B1020` (couleur `background` des tokens ; `app.json` utilise encore `#0b1220` pour
+  l'écran de démarrage et le fond de l'icône adaptative, à aligner avec l'icône définitive),
+  motif à l'accent unique `#C8F169` (par exemple un pouls ou trois barres de probabilités),
+  lisible à 48 px, sans texte, sans ballon trompe-l'œil ni symbole de jeu d'argent ;
+- livrables :
+  - iOS : `assets/expo.icon` est un document Icon Composer, en calques (fond, motif) avec ses
+    variantes claire, sombre et teintée : il se crée dans Icon Composer à partir des calques,
+    pas d'une simple image. Export App Store 1024 × 1024 sans transparence ;
+  - Android : premier plan et arrière-plan adaptatifs de 1024 × 1024 (108 dp). Le motif tient
+    dans la zone sûre, un cercle de 66 dp de diamètre au centre, soit environ 61 % du côté. Plus
+    une version monochrome ;
+  - Google Play : icône 512 × 512 et image de présentation 1024 × 500 ;
 - vérifier l'absence de ressemblance avec une marque existante (recherche faite avec le dépôt de
   la marque StatPulse).
