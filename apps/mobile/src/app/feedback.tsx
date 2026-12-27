@@ -6,6 +6,7 @@ import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { Button, Checkbox } from "@/components/form";
 import { BackIcon } from "@/components/icons";
+import { LiveText, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
 import { appVersion, MAX_MESSAGE, pickScreenshot, platform, type Screenshot, sendFeedback } from "@/lib/feedback";
 import { fill } from "@/lib/messages";
@@ -21,7 +22,8 @@ export default function FeedbackScreen() {
   const [consent, setConsent] = useState(false);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // relu à chaque nouvel affichage, même si le même refus revient (live-text.tsx)
+  const [error, setError, errorShown] = useLiveMessage();
   const [sent, setSent] = useState(false);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/account"));
@@ -73,9 +75,9 @@ export default function FeedbackScreen() {
         <Text className="font-body text-base text-soft">{f.signIn}</Text>
       ) : sent ? (
         <View className="gap-3">
-          <Text accessibilityLiveRegion="polite" className="rounded-md bg-primary-soft px-3 py-2 font-body text-md text-primary" testID="feedback-sent">
+          <LiveText className="rounded-md bg-primary-soft px-3 py-2 font-body text-md text-primary" testID="feedback-sent">
             {f.sent}
-          </Text>
+          </LiveText>
           <Button label={f.another} variant="secondary" onPress={() => setSent(false)} />
           <Button label={t.common.back} variant="secondary" onPress={back} />
         </View>
@@ -118,9 +120,9 @@ export default function FeedbackScreen() {
 
           <Text className="font-body text-xs text-faint">{fill(f.sentWith, { version: appVersion(), platform: platform() === "ios" ? "iOS" : "Android" })}</Text>
           {error ? (
-            <Text accessibilityRole="alert" className="font-body text-md text-danger" testID="feedback-error">
+            <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger" testID="feedback-error">
               {error}
-            </Text>
+            </LiveText>
           ) : null}
           {/* l'appui lance l'envoi sans l'attendre : l'indicateur s'affiche aussitôt */}
           <Button label={f.send} onPress={() => void submit()} busy={busy} testID="feedback-send" />

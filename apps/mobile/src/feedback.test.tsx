@@ -2,6 +2,7 @@
 // version de l'app jointe, erreurs lisibles, indicateur pendant l'envoi. La galerie et l'API
 // sont simulées : aucune image réelle.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { AccessibilityInfo } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import FeedbackScreen from "@/app/feedback";
 import { appVersion, MAX_SCREENSHOT_BASE64, pickScreenshot, sendFeedback } from "@/lib/feedback";
@@ -95,8 +96,13 @@ describe("écran Donner un avis", () => {
     const spy = respond(201, { id: 1, created_at: "2026-12-27T12:00:00Z", screenshot: false });
     await render(<FeedbackScreen />);
     expect(screen.getByText("Envoyé avec la version de l'app : 1.0.0 (12) (iOS).")).toBeTruthy();
+    const announce = jest.mocked(AccessibilityInfo.announceForAccessibility);
+    announce.mockClear();
     await fireEvent.press(screen.getByTestId("feedback-send"));
     expect(screen.getByTestId("feedback-error").props.children).toBe("Écrivez un message avant d'envoyer.");
+    // le même refus, une seconde fois : relu (VoiceOver), pas ignoré parce que le texte est identique
+    await fireEvent.press(screen.getByTestId("feedback-send"));
+    expect(announce.mock.calls.filter(([m]) => m === "Écrivez un message avant d'envoyer.")).toHaveLength(2);
     expect(spy).not.toHaveBeenCalled();
 
     await fireEvent.changeText(screen.getByTestId("feedback-message"), "Le score probable manque");
