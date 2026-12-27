@@ -68,10 +68,12 @@ comme événements RevenueCat `SANDBOX`, ignorés quand `APP_ENV=production`. On
    sur le serveur. Pas de shell.
 3. `deploy.sh` : vérifie le Caddyfile, tire les images, sauvegarde la base (`pre-<tag>`),
    applique les migrations, redémarre, recharge Caddy, attend la santé des conteneurs puis
-   `https://API_DOMAIN/health`. En cas d'échec, les fichiers de la version précédente sont
-   remis en place et, si les conteneurs avaient redémarré, ils reviennent à cette version. Un
-   seul déploiement à la fois (verrou) ; une coupure SSH ne l'interrompt pas (journal complet
-   dans `deploy-logs/`).
+   `https://API_DOMAIN/health`. En cas d'échec, `compose.prod.yml` et le Caddyfile de la
+   version précédente sont remis en place et, si les conteneurs avaient redémarré, ils
+   reviennent à cette version ; les scripts de `server/` gardent leur nouvelle version, qui
+   doit donc fonctionner avec la précédente. Un seul déploiement à la fois (verrou, pris par
+   la commande imposée et gardé par `deploy.sh`) ; une coupure SSH ne l'interrompt pas
+   (journal complet dans `deploy-logs/`).
 
 **Migrations compatibles avec la version précédente** (expand/contract) : le retour arrière
 ne défait pas les migrations. Une suppression de colonne se fait en deux versions (le code
