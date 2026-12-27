@@ -164,7 +164,7 @@ async def plan_adoptions(session: AsyncSession) -> list[Adoption]:
             continue
         name, code = entity.name or "", team_country_code(entity)
         if (team := linked.get((entity.provider, entity.external_id))) is not None:
-            # relié depuis (par son nom, pendant une lecture) : à confirmer avec `map`
+            # lien posé avant que la file bloque le rattachement par nom : `map` le confirme
             plans.append(Adoption(entity, None, "identifiant déjà rattaché", [team]))
             continue
         if not normalize_name(name):  # aucune lettre latine ni chiffre : rien à comparer
