@@ -22,10 +22,13 @@ requête) et les cotes.
 ### Plan lu sur le compte
 
 `ApiSportsProvider.refresh_status()` lit `/status`, qui ne compte pas dans le quota et n'est
-jamais bloqué par la réserve. Le plan est gratuit si son nom contient « free » ou si
-l'abonnement est inactif, Pro sinon. La limite du jour et les requêtes déjà faites passent
-dans la table de quota. La CLI l'appelle avant chaque backfill et dans `provider status`.
-`API_SPORTS_PLAN` n'est que la valeur de départ ; un écart avec le compte est journalisé.
+jamais bloqué par la réserve. Le plan est gratuit si l'abonnement est inactif ou si son nom
+contient « free », Pro si le nom est donné ; sans nom (absent ou vide), le plan configuré est
+gardé. La limite du jour et les requêtes déjà faites passent dans la table de quota.
+
+La CLI l'appelle avant chaque backfill et dans `provider status` : pour elle,
+`API_SPORTS_PLAN` n'est que la valeur de départ, et un écart avec le compte est journalisé. Le
+worker suit encore `API_SPORTS_PLAN` ; il lira le compte de la même façon avec la PR du worker.
 
 ### Couverture par saison
 
@@ -41,16 +44,21 @@ saisons, par exemple) est sauté sans appel, et le rapport l'affiche « n.c. ».
 fin, par lots de 20 (`/fixtures?ids=`), une transaction par lot. Chaque lot écrit quatre
 tables :
 
-- `team_match_stats` : tirs cadrés et tirs. Une relecture sans statistiques n'efface rien.
-- `lineups` : compositions officielles. Le premier `fetched_at` est conservé, il dit quand la
-  composition était connue (point-in-time).
-- `player_match_stats` : minutes, note, buts, passes décisives et la ligne complète du
-  fournisseur.
+- `team_match_stats` : tirs cadrés et tirs. Un nombre absent d'une relecture ne remplace pas
+  la valeur connue.
+- `lineups` : compositions officielles. La première lecture est gardée telle quelle, contenu et
+  `fetched_at` : elle dit ce qui était connu, et quand (point-in-time). Une relecture n'ajoute
+  que les joueurs absents de la première, à leur propre heure.
+- `player_match_stats` : minutes, note, buts, passes décisives (un nombre absent ne remplace
+  pas la valeur connue) et la ligne complète du fournisseur (remplacée par la dernière lecture
+  non vide).
 - `fixture_details`, le marqueur : statut du match au moment de la lecture, et indicateurs
   `has_*` qui ne repassent jamais à faux.
 
-Un match demandé mais absent de la réponse reçoit un marqueur vide : il n'est pas redemandé à
-chaque passage, et le rapport le compte comme sans tirs cadrés.
+Un match demandé mais absent de la réponse est redemandé une fois au passage suivant
+(`fixture_details.missing_reads`), puis plus jamais : une absence passagère du fournisseur est
+rattrapée, une absence durable ne coûte pas une requête à chaque reprise. Le rapport le compte
+comme sans tirs cadrés.
 
 Le quota arrête le travail proprement (`paused`). La reprise ne redemande que les matchs sans
 détail, et un lot déjà en cache ne coûte rien. Avec le plan gratuit, l'étape est sautée sans
@@ -64,12 +72,20 @@ appel.
 - Pour chaque compétition-saison : référence, matchs, détail, absences, stats joueurs.
 - La saison d'une date (bascule au 1er juillet) est calculée par `api_sports_season`, partagée
   avec le worker.
+- Le cache brut des saisons passées est relu sans limite d'âge : relancer le backfill ne coûte
+  rien. Celui de la saison en cours est redemandé passé un âge maximal (matchs 1 h, référence
+  et absences 6 h, stats joueurs 3 jours), pour ne pas rejouer un état périmé par-dessus les
+  mises à jour du worker.
+- Un match terminé ne repasse jamais « à venir » ou « en cours » : une réponse plus ancienne
+  ne change ni son statut ni son coup d'envoi.
 
 ### Porte de couverture
 
 `data-report --details --strict` exige, pour chaque compétition-saison :
 
-- résultats au-delà de 95 % des matchs ;
+- résultats au-delà de 95 % des matchs déjà joués : terminés, ou dont le coup d'envoi date de
+  plus de 3 h, hors matchs reportés, annulés, arrêtés, sans date ou attribués sur tapis vert.
+  Les matchs à venir de la saison en cours ne comptent pas ;
 - stats joueurs au-delà de 95 %, si le fournisseur les couvre ;
 - tirs cadrés des deux équipes au-delà de 95 % des matchs terminés, si le fournisseur les
   couvre ;
@@ -111,7 +127,8 @@ avec la PR du worker.
 - Rapprochement groupé des équipes inconnues (coupes d'Europe, anciennes saisons), avec
   aperçu avant écriture.
 - Worker :
-  - détail des matchs de la veille ;
+  - lecture du plan sur le compte, comme la CLI ;
+  - détail des matchs de la veille, et alerte si des matchs terminés restent sans tirs cadrés ;
   - compositions officielles avant le coup d'envoi ;
   - relevés de cotes à l'ouverture et avant le coup d'envoi (CLV interne) ;
   - ensuite, activation de `official_lineups_available` (bandeau « avec les compositions
@@ -128,6 +145,15 @@ avec la PR du worker.
 - Tous les appels passent par `packages/py/providers` (cache brut, réserve de quota, erreurs
   jamais mises en cache).
 - Les tests n'utilisent que des réponses synthétiques.
-- Si l'abonnement s'arrête, le plan gratuit est détecté au passage suivant et le détail n'est
-  plus lu. Le moteur se replie sur A dès que les tirs cadrés manquent.
+- Si l'abonnement s'arrête, ou si le détail des nouveaux matchs n'est plus lu, le moteur ne se
+  replie pas tout de suite :
+  - le modèle B compte les matchs sans tirs cadrés sur les buts seuls, et le poids des tirs
+    cadrés baisse à mesure que l'historique vieillit ;
+  - le repli A n'arrive que lorsqu'une équipe a moins de 5 matchs avec tirs cadrés dans la
+    fenêtre de 1 100 jours, soit environ trois ans plus tard ;
+  - entre les deux, rien ne le signale dans `data_quality`.
+
+  D'où deux règles : les tâches planifiées ne sont activées qu'avec un worker qui lit le
+  détail de chaque nuit, et le worker alerte quand des matchs terminés restent sans tirs
+  cadrés.
 - La procédure serveur est dans `docs/exploitation/production.md`, section 13.

@@ -35,12 +35,25 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 - `fixture_details` garde, match par match, ce que le détail contenait et le statut du match à
   la lecture. Un match terminé déjà lu n'est plus demandé ; un détail lu avant la fin (les
   compositions) est relu une fois le match terminé ; un match demandé mais absent de la
-  réponse est marqué, pour ne pas être redemandé à chaque reprise.
-- Point-in-time : une composition garde l'heure de sa première lecture (`lineups.fetched_at`,
-  jamais réécrite) ; le moteur ne la voit qu'à partir de là. Les tirs cadrés sont des faits
-  connus à la fin du match (le moteur les lit 3 h après le coup d'envoi).
-- Une relecture vide n'efface rien : une valeur absente ne remplace pas une valeur connue.
+  réponse est redemandé une fois au passage suivant, puis plus jamais (`missing_reads`).
+- Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et heure
+  (`lineups.fetched_at`) ; une relecture n'ajoute que les joueurs absents de la première, à
+  leur propre heure. Le moteur ne voit une composition qu'à partir de sa lecture. Les tirs
+  cadrés sont des faits connus à la fin du match (le moteur les lit 3 h après le coup d'envoi).
+- Relecture : un nombre absent de la réponse (tirs cadrés, minutes, note, buts, passes) ne
+  remplace pas la valeur connue ; le détail JSON d'un joueur est remplacé par la dernière
+  lecture non vide ; les indicateurs `has_*` ne repassent jamais à faux.
 - Plan gratuit : l'étape est sautée (le paramètre `ids` y est refusé).
+
+## Réponses rejouées depuis le cache
+
+- Un match terminé ne repasse jamais « à venir » ou « en cours » : une réponse plus ancienne
+  (backfill relancé, autre route) ne change ni son statut ni son coup d'envoi.
+- Saisons passées : le cache est relu sans limite d'âge (aucune requête). Saison en cours : une
+  réponse en cache est redemandée passé un âge maximal (`CURRENT_SEASON_MAX_AGE` dans
+  `sync.py` : matchs 1 h, référence et absences 6 h, stats joueurs 3 jours).
+- `/leagues` sans couverture pour une saison ne supprime pas celle déjà connue ; un joueur sans
+  identifiant (absences, stats de saison, compositions) est ignoré et compté.
 
 ## Rapport
 
