@@ -1,9 +1,6 @@
 // Puces filtrantes horizontales (compétitions) et onglets segmentés (fiche match).
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-
-// Au-delà de ce grossissement du texte (réglage d'accessibilité), les onglets segmentés
-// s'empilent : côte à côte, « Probabilités » se couperait au milieu du mot.
-export const STACK_FONT_SCALE = 1.3;
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { useLargeText } from "@/lib/text-scale";
 
 type Option<T> = { value: T; label: string };
 
@@ -59,7 +56,8 @@ export function Segmented<T extends string>({
   onSelect: (value: T) => void;
   testIDPrefix?: string;
 }) {
-  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
+  // texte agrandi (à partir de STACK_FONT_SCALE) : les onglets s'empilent
+  const stacked = useLargeText();
   return (
     <View
       className={`gap-1 border border-border bg-surface p-1 ${stacked ? "rounded-card" : "flex-row rounded-pill"}`}

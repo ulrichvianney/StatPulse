@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import type * as ReactNative from "react-native";
 import { AccessibilityInfo, Platform } from "react-native";
 import { ApiError } from "@/lib/api";
+import { isLargeText, STACK_FONT_SCALE } from "@/lib/text-scale";
 import { useMetaStore } from "@/stores/meta";
-import { Segmented, STACK_FONT_SCALE } from "./chips";
+import { Segmented } from "./chips";
 import { DemoBanner } from "./demo-banner";
 import { LiveText, useAnnounce } from "./live-text";
 import { probabilitiesLabel, widthClass } from "./probability-bar";
@@ -56,11 +57,20 @@ describe("onglets segmentés", () => {
   });
 
   it("texte agrandi : les onglets s'empilent, aucun mot coupé", async () => {
-    dimensions(STACK_FONT_SCALE);
+    // palier 1,3 d'Android, transmis en float : 1,2999999523…
+    dimensions(Math.fround(STACK_FONT_SCALE));
     await render(<Segmented options={options} selected="why" onSelect={() => undefined} testIDPrefix="auth" />);
     expect(screen.getByTestId("segmented-stacked")).toBeTruthy();
     expect(screen.getByTestId("auth-probabilities")).toBeTruthy();
     expect(screen.getByText("Probabilités").props.numberOfLines).toBeUndefined();
+  });
+
+  it("seuil d'empilement : le palier Android en float compte, ×1,15 non", () => {
+    expect(Math.fround(STACK_FONT_SCALE)).toBeLessThan(STACK_FONT_SCALE);
+    expect(isLargeText(Math.fround(STACK_FONT_SCALE))).toBe(true);
+    expect(isLargeText(2)).toBe(true);
+    expect(isLargeText(1.15)).toBe(false);
+    expect(isLargeText(1)).toBe(false);
   });
 });
 

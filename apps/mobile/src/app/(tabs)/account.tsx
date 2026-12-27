@@ -3,9 +3,9 @@
 import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, Switch, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
-import { Segmented, STACK_FONT_SCALE } from "@/components/chips";
+import { Segmented } from "@/components/chips";
 import { ForwardIcon } from "@/components/icons";
 import { LiveText, useAnnounce } from "@/components/live-text";
 import { Screen } from "@/components/screen";
@@ -19,6 +19,7 @@ import { fill } from "@/lib/messages";
 import { enablePush, type PushResult, unregisterDevice } from "@/lib/notifications";
 import { useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
 import { deleteAccount, signIn, signOut, useSessionStore } from "@/lib/session";
+import { useLargeText } from "@/lib/text-scale";
 import { useLocale, useLocaleStore, useMessages } from "@/stores/locale";
 
 const HELP_URL = "https://www.joueurs-info-service.fr/";
@@ -489,7 +490,7 @@ function ResponsibleGaming() {
   const r = t.account.responsible;
   // texte agrandi : le plafond passe sous son libellé et les pauses s'empilent, plutôt que
   // de couper « Notifications » ou « 30 jours » au milieu
-  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
+  const stacked = useLargeText();
 
   const save = async (body: { daily_notification_cap: number; paused_until?: string | null }) => {
     setError(null);

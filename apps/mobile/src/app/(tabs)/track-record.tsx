@@ -3,9 +3,9 @@
 // Les chiffres sont affichés tels quels, y compris défavorables (DESIGN.md).
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
-import { Segmented, STACK_FONT_SCALE } from "@/components/chips";
+import { Segmented } from "@/components/chips";
 import { LockIcon } from "@/components/icons";
 import { widthClass } from "@/components/probability-bar";
 import { Screen } from "@/components/screen";
@@ -15,6 +15,7 @@ import { decimal, percent, shortHash } from "@/lib/format";
 import { competitionName, dayDate } from "@/lib/matches";
 import { fill } from "@/lib/messages";
 import { useBacktest, useLedgerDays, useTrackRecord } from "@/lib/queries";
+import { useLargeText } from "@/lib/text-scale";
 import { useLocale, useMessages } from "@/stores/locale";
 import { useMetaStore } from "@/stores/meta";
 
@@ -104,7 +105,7 @@ export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
   const locale = useLocale();
   // texte agrandi : la tranche, le nombre d'issues et le taux passent au-dessus de la barre,
   // sinon les colonnes étroites coupent « issues » ou « 20 % » au milieu
-  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
+  const stacked = useLargeText();
   return (
     <Card title={t.trackRecord.calibrationTitle}>
       <Text className="font-body text-sm text-muted">
