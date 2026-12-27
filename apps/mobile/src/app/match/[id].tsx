@@ -104,20 +104,46 @@ function Header({ fixture, prediction }: { fixture: FixtureDetail; prediction?: 
       <View className="flex-row items-start">
         <TeamBlock name={fixture.home.name} form={fixture.home_detail.form} />
         <View className="w-28 items-center gap-1 pt-2">
+          {/* score sur une ligne : réduit pour tenir dans la colonne quand le texte est agrandi */}
           {finished ? (
-            <Text className="font-display text-4xl text-foreground">
+            <Text
+              className="font-display text-4xl text-foreground"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              accessibilityLabel={fill(t.matches.finalScore, {
+                home: fixture.home.name,
+                away: fixture.away.name,
+                sh: fixture.score!.home,
+                sa: fixture.score!.away,
+              })}
+            >
               {fixture.score!.home} – {fixture.score!.away}
             </Text>
           ) : score ? (
-            <>
+            <View
+              className="items-center gap-1"
+              accessible
+              accessibilityLabel={fill(t.match.mostLikelyScoreLabel, {
+                home: fixture.home.name,
+                away: fixture.away.name,
+                sh: score.home,
+                sa: score.away,
+                p: percent(score.probability, locale),
+              })}
+            >
               <Text className="text-center font-body text-xs text-muted">{t.match.mostLikelyScore}</Text>
-              <Text className="font-display text-4xl text-foreground" testID="most-likely-score">
+              <Text
+                className="font-display text-4xl text-foreground"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                testID="most-likely-score"
+              >
                 {score.home} – {score.away}
               </Text>
-              <Text className="font-body text-xs text-faint">
+              <Text className="text-center font-body text-xs text-faint">
                 {fill(t.match.scoreChance, { p: percent(score.probability, locale) })}
               </Text>
-            </>
+            </View>
           ) : (
             <Text className="font-body text-lg text-subtle">{t.common.vs}</Text>
           )}
@@ -143,21 +169,35 @@ function TeamBlock({ name, form }: { name: string; form: FixtureDetail["home_det
   const last = form.slice(-5);
   return (
     <View className="flex-1 items-center gap-2">
-      <View className="h-14 w-14 items-center justify-center rounded-full border border-border bg-raised">
-        <Text className="font-display text-md text-foreground">{teamCode(name)}</Text>
+      {/* initiales décoratives : le nom suit ; taille plafonnée pour rester dans le cercle */}
+      <View
+        className="h-14 w-14 items-center justify-center rounded-full border border-border bg-raised"
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
+        <Text className="font-display text-md text-foreground" maxFontSizeMultiplier={1.4}>
+          {teamCode(name)}
+        </Text>
       </View>
-      <Text className="text-center font-display-semibold text-lg text-foreground" numberOfLines={2}>
-        {name}
-      </Text>
+      <Text className="text-center font-display-semibold text-lg text-foreground">{name}</Text>
       {last.length ? (
         <View
-          className="flex-row gap-1"
+          className="flex-row flex-wrap justify-center gap-1"
           accessible
-          accessibilityLabel={fill(t.match.form, { list: last.map((f) => t.match.formWord[f.result]).join(", ") })}
+          accessibilityLabel={fill(t.match.form, {
+            team: name,
+            list: last.map((f) => t.match.formWord[f.result]).join(", "),
+          })}
         >
           {last.map((f) => (
-            <View key={f.fixture_id} className={`h-5 w-5 items-center justify-center rounded-sm ${FORM_CLASS[f.result]}`}>
-              <Text className={`font-body-bold text-xs ${f.result === "W" ? "text-on-primary" : "text-foreground"}`}>
+            <View
+              key={f.fixture_id}
+              className={`min-h-5 min-w-5 items-center justify-center rounded-sm px-0.5 ${FORM_CLASS[f.result]}`}
+            >
+              <Text
+                className={`font-body-bold text-xs ${f.result === "W" ? "text-on-primary" : "text-foreground"}`}
+                maxFontSizeMultiplier={1.5}
+              >
                 {t.match.formLetter[f.result]}
               </Text>
             </View>
@@ -296,7 +336,17 @@ function Factors({ fixture, prediction }: { fixture: FixtureDetail; prediction: 
       <Text className="font-body-semibold text-base text-foreground">{t.match.whyTitle}</Text>
       {factors.length === 0 ? <Text className="font-body text-md text-muted">{t.match.noFactors}</Text> : null}
       {factors.map((f) => (
-        <View key={f.factor} className="flex-row items-start gap-3 border-t border-border pt-3">
+        <View
+          key={f.factor}
+          className="flex-row items-start gap-3 border-t border-border pt-3"
+          accessible
+          accessibilityLabel={[f, ...(f.players ?? [])]
+            .map(
+              (item) =>
+                `${locale === "fr" ? item.label_fr : item.label_en}, ${fill(t.match.pointsSpoken, { v: signedPoints(item.points, locale) })}`,
+            )
+            .join(". ")}
+        >
           <PointsPill points={f.points} />
           <View className="flex-1 gap-1">
             <Text className="font-body-semibold text-md text-foreground">
@@ -327,7 +377,7 @@ function Absences({ fixture, prediction }: { fixture: FixtureDetail; prediction:
     <View className="gap-4" testID="absences">
       {sides.map((side) => (
         <Card key={side.name}>
-          <View className="flex-row justify-between">
+          <View className="flex-row flex-wrap justify-between gap-x-3" accessible>
             <Text className="font-body-semibold text-base text-foreground">{side.name}</Text>
             <Text className="font-body text-sm text-muted">
               {side.list.length ? fill(t.match.absentCount, { n: side.list.length }) : t.match.noAbsence}
@@ -335,15 +385,27 @@ function Absences({ fixture, prediction }: { fixture: FixtureDetail; prediction:
           </View>
           {side.list.map((a) => {
             const impact = impacts.get(a.player_id);
+            const status = [
+              a.type === "Questionable" ? t.match.absenceType.questionable : t.match.absenceType.missing,
+              a.reason,
+              a.availability === "estimated" ? t.match.estimated : null,
+            ].filter(Boolean);
             return (
-              <View key={a.player_id} className="flex-row items-center gap-3 border-t border-border pt-3">
+              <View
+                key={a.player_id}
+                className="flex-row items-center gap-3 border-t border-border pt-3"
+                accessible
+                accessibilityLabel={[
+                  a.player,
+                  ...status,
+                  impact !== undefined ? fill(t.match.pointsSpoken, { v: signedPoints(impact, locale) }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              >
                 <View className="flex-1 gap-0.5">
                   <Text className="font-body-semibold text-md text-foreground">{a.player}</Text>
-                  <Text className="font-body text-sm text-muted">
-                    {a.type === "Questionable" ? t.match.absenceType.questionable : t.match.absenceType.missing}
-                    {a.reason ? ` · ${a.reason}` : ""}
-                    {a.availability === "estimated" ? ` · ${t.match.estimated}` : ""}
-                  </Text>
+                  <Text className="font-body text-sm text-muted">{status.join(" · ")}</Text>
                 </View>
                 {impact !== undefined ? (
                   <Text className="font-display-semibold text-md text-soft">

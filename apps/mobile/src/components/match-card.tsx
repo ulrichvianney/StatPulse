@@ -1,14 +1,39 @@
 // Carte d'un match de la liste (maquette `Main`). Les probabilités ne sont affichées que si
-// l'API les envoie ; sinon un cadenas, jamais une valeur inventée.
+// l'API les envoie ; sinon un cadenas, jamais une valeur inventée. Les lecteurs d'écran lisent
+// la carte d'un seul tenant (`cardLabel`) : compétition et heure, accès, équipes ou score,
+// probabilités, confiance.
 import { Link } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { percent, time } from "@/lib/format";
 import { competitionName, FINISHED, type FixtureSummary } from "@/lib/matches";
-import { fill } from "@/lib/messages";
+import { fill, type Messages } from "@/lib/messages";
 import { useLocale, useMessages } from "@/stores/locale";
 import { LockIcon } from "./icons";
-import { ProbabilityBar } from "./probability-bar";
+import { ProbabilityBar, probabilitiesLabel } from "./probability-bar";
+
+export function cardLabel(fixture: FixtureSummary, t: Messages, locale: "fr" | "en"): string {
+  const pred = fixture.prediction;
+  const p = pred?.probabilities;
+  const home = fixture.home.name;
+  const away = fixture.away.name;
+  const finished = FINISHED.has(fixture.status) && fixture.score;
+  return [
+    `${competitionName(fixture.competition.name, locale)}, ${time(fixture.kickoff_at, locale)}`,
+    pred ? (pred.access === "discovery" ? t.matches.freeAnalysis : t.matches.vip) : null,
+    finished
+      ? fill(t.matches.finalScore, { home, away, sh: fixture.score!.home, sa: fixture.score!.away })
+      : fill(t.matches.versus, { home, away }),
+    p
+      ? probabilitiesLabel(t.matches.probabilitiesLabel, home, away, p, locale)
+      : pred?.locked
+        ? t.matches.lockedProbabilities
+        : t.matches.noPrediction,
+    p && pred?.confidence ? fill(t.matches.confidenceLine, { level: t.matches.confidence[pred.confidence] }) : null,
+  ]
+    .filter(Boolean)
+    .join(". ");
+}
 
 const CONFIDENCE_DOT = { high: "bg-confidence-high", medium: "bg-confidence-medium", low: "bg-confidence-low" };
 
@@ -35,42 +60,32 @@ export function MatchCard({ fixture }: { fixture: FixtureSummary }) {
     <Link href={{ pathname: "/match/[id]", params: { id: String(fixture.id) } }} asChild>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={cardLabel(fixture, t, locale)}
         accessibilityHint={t.matches.openMatch}
         testID={`match-${fixture.id}`}
         className="gap-3 rounded-card border border-border bg-surface p-4 active:opacity-80"
       >
-        <View className="flex-row items-center justify-between gap-2">
-          <Text className="flex-1 font-body-medium text-sm text-muted" numberOfLines={1}>
+        {/* texte agrandi : rien n'est tronqué, les noms longs passent à la ligne */}
+        <View className="flex-row flex-wrap items-center justify-between gap-2">
+          <Text className="shrink font-body-medium text-sm text-muted">
             {competitionName(fixture.competition.name, locale)} · {time(fixture.kickoff_at, locale)}
           </Text>
           {pred ? <AccessBadge access={pred.access} /> : null}
         </View>
         <View className="flex-row items-center gap-2">
-          <Text className="flex-1 font-display-semibold text-lg text-foreground" numberOfLines={1}>
-            {fixture.home.name}
-          </Text>
+          <Text className="flex-1 font-display-semibold text-lg text-foreground">{fixture.home.name}</Text>
           {finished ? (
-            <Text
-              className="font-display text-lg text-foreground"
-              accessibilityLabel={fill(t.matches.finalScore, {
-                home: fixture.home.name,
-                away: fixture.away.name,
-                sh: fixture.score!.home,
-                sa: fixture.score!.away,
-              })}
-            >
+            <Text className="font-display text-lg text-foreground">
               {fixture.score!.home} – {fixture.score!.away}
             </Text>
           ) : (
             <Text className="font-body text-sm text-subtle">{t.common.vs}</Text>
           )}
-          <Text className="flex-1 text-right font-display-semibold text-lg text-foreground" numberOfLines={1}>
-            {fixture.away.name}
-          </Text>
+          <Text className="flex-1 text-right font-display-semibold text-lg text-foreground">{fixture.away.name}</Text>
         </View>
         {p ? (
           <View className="gap-2">
-            <ProbabilityBar p={p} home={fixture.home.name} away={fixture.away.name} />
+            <ProbabilityBar p={p} home={fixture.home.name} away={fixture.away.name} decorative />
             <View className="flex-row justify-between" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
               <Outcome value={percent(p.home, locale)} label={t.matches.home} />
               <Outcome value={percent(p.draw, locale)} label={t.matches.draw} center />
