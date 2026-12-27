@@ -292,6 +292,7 @@ async def test_a_reread_without_statistics_erases_nothing(teams: AsyncEngine) ->
             v for v in (await s.execute(select(TeamMatchStat.shots_on_target))).scalars() if v
         )
     assert (detail.has_statistics, detail.has_lineups) == (True, True)
+    assert detail.missing_reads == 0  # tirs cadrés déjà en base : pas une lecture manquée
     assert shots == [2, 6]
 
 
@@ -373,6 +374,51 @@ async def test_a_match_the_provider_no_longer_gives_finished_is_not_asked_foreve
     async with async_sessionmaker(teams)() as s:
         status = await s.scalar(select(Fixture.status).where(Fixture.api_sports_id == 900001))
     assert status == "FT"
+
+
+async def test_a_match_missing_before_its_end_keeps_its_after_match_read(
+    teams: AsyncEngine,
+) -> None:
+    """Compositions demandées à H-45 : un match absent de la réponse avant sa fin ne compte pas
+    comme une lecture manquée, sinon deux passages suffiraient à priver le moteur de ses tirs
+    cadrés."""
+    await _base_fixtures(teams)  # 900004 à venir
+    for _ in range(2):
+        counts = await _ingest(teams, ingest_fixture_details, ids_body([]), requested=[900004])
+        assert counts["details_missing_before_end"] == 1
+        assert "details_missing_from_response" not in counts
+    assert await count(teams, FixtureDetail) == 0
+    async with async_sessionmaker(teams)() as s, s.begin():
+        await s.execute(update(Fixture).where(Fixture.api_sports_id == 900004).values(status="FT"))
+    assert 900004 in await _pending(teams)  # terminé : lu comme les autres
+
+
+async def test_a_finished_match_read_without_shots_is_read_once_more_if_the_season_has_them(
+    teams: AsyncEngine,
+) -> None:
+    await _base_fixtures(teams)
+    bare = detail_item(900001, "2024-08-17T15:00:00+02:00", sot=None)
+    counts = await _ingest(teams, ingest_fixture_details, ids_body([bare]))
+    assert counts["details_without_statistics"] == 1
+    marker = await _marker(teams, 900001)
+    assert (marker.fixture_status, marker.has_statistics, marker.missing_reads) == ("FT", False, 1)
+    assert 900001 in await _pending(teams)  # statistiques publiées en retard : relu une fois
+    await _ingest(teams, ingest_fixture_details, ids_body([bare]))
+    assert (await _marker(teams, 900001)).missing_reads == 2
+    assert 900001 not in await _pending(teams)  # toujours sans : plus redemandé
+
+    # saison dont le fournisseur ne fournit pas les statistiques : rien à attendre
+    async with async_sessionmaker(teams)() as s, s.begin():
+        await s.execute(
+            update(Season)
+            .where(Season.year == 2024)
+            .values(coverage={"fixtures": {"statistics_fixtures": False}})
+        )
+    bare = detail_item(900003, "2024-08-24T16:00:00+00:00", status="PEN", sot=None)
+    counts = await _ingest(teams, ingest_fixture_details, ids_body([bare]))
+    assert counts["details"] == 1 and "details_without_statistics" not in counts
+    assert (await _marker(teams, 900003)).missing_reads == 0
+    assert 900003 not in await _pending(teams)
 
 
 async def test_detail_read_before_the_end_is_read_again_once_finished(teams: AsyncEngine) -> None:
@@ -555,11 +601,15 @@ async def test_backfill_reads_details_and_skips_what_is_not_covered(
     assert statuses["sync_injuries"] == "skipped"
     assert covers(coverage, "details") is True and covers(coverage, "injuries") is False
 
-    # relancé : saison passée, tout est en cache ou déjà lu, aucune requête (toutes routes)
+    # relancé : saison passée, tout est en cache ou déjà lu, sauf 900002, terminé sans tirs
+    # cadrés alors que la saison les couvre : redemandé une fois (statistiques en retard ?)
     calls = api.calls.call_count
     await backfill(sessions, provider_factory(), [39], [2024], today=date(2026, 12, 27))
-    assert api.calls.call_count == calls
-    assert fixtures.season_calls == 1 and len(fixtures.batches) == 1
+    assert api.calls.call_count == calls + 1 and fixtures.batches[1:] == [[900002]]
+    calls = api.calls.call_count
+    await backfill(sessions, provider_factory(), [39], [2024], today=date(2026, 12, 27))
+    assert api.calls.call_count == calls  # puis plus aucune requête (toutes routes)
+    assert fixtures.season_calls == 1 and len(fixtures.batches) == 2
 
 
 async def _age_cache(engine: AsyncEngine, hours: int) -> None:
@@ -665,14 +715,54 @@ async def test_a_decision_replaces_a_finished_match_and_older_answers_keep_it(
                 item["fixture"]["status"] = {"long": short, "short": short}
         return body
 
+    async def statuses() -> dict[int, tuple[str, datetime]]:
+        async with async_sessionmaker(teams)() as s:
+            rows = (
+                await s.execute(select(Fixture.api_sports_id, Fixture.status, Fixture.kickoff_at))
+            ).all()
+        return {api_id: (status, kickoff) for api_id, status, kickoff in rows}
+
     # 900001 attribué après coup sur tapis vert, 900004 annulé
     await _ingest(teams, ingest_fixtures, answer({900001: "AWD", 900004: "CANC"}))
     # puis une réponse d'avant ces décisions est rejouée (backfill relancé, autre route)
     await _ingest(teams, ingest_fixtures, answer({900001: "NS", 900004: "PST"}))
-    async with async_sessionmaker(teams)() as s:
-        rows = (await s.execute(select(Fixture.api_sports_id, Fixture.status))).all()
-    statuses = {api_id: status for api_id, status in rows}
-    assert (statuses[900001], statuses[900004]) == ("AWD", "CANC")
+    now = await statuses()
+    assert (now[900001][0], now[900004][0]) == ("AWD", "CANC")
+
+    # un « terminé » plus ancien ne défait pas le tapis vert, qui ne cède qu'à une autre décision
+    await _ingest(teams, ingest_fixtures, answer({900001: "FT"}))
+    assert (await statuses())[900001][0] == "AWD"
+    await _ingest(teams, ingest_fixtures, answer({900001: "WO"}))
+    assert (await statuses())[900001][0] == "WO"
+
+
+async def test_a_cancelled_match_comes_back_only_when_rescheduled_later(
+    teams: AsyncEngine,
+) -> None:
+    await _base_fixtures(teams)  # 900004 à venir
+    body = load("fixtures_39_2024.json")
+    item = next(i for i in body["response"] if i["fixture"]["id"] == 900004)
+    kickoff = item["fixture"]["date"]
+
+    def answer(status: str, date_: str) -> dict[str, Any]:
+        item["fixture"]["status"] = {"long": status, "short": status}
+        item["fixture"]["date"] = date_
+        return body
+
+    async def stored() -> tuple[str, datetime]:
+        async with async_sessionmaker(teams)() as s:
+            fixture = (
+                await s.execute(select(Fixture).where(Fixture.api_sports_id == 900004))
+            ).scalar_one()
+        return fixture.status, fixture.kickoff_at
+
+    await _ingest(teams, ingest_fixtures, answer("CANC", kickoff))
+    # une réponse d'avant l'annulation (même coup d'envoi) ne le fait pas revenir
+    await _ingest(teams, ingest_fixtures, answer("NS", kickoff))
+    assert (await stored())[0] == "CANC"
+    # reprogrammé plus tard : de nouveau à venir, au nouveau coup d'envoi
+    await _ingest(teams, ingest_fixtures, answer("NS", "2024-10-01T19:00:00+00:00"))
+    assert await stored() == ("NS", datetime(2024, 10, 1, 19, tzinfo=UTC))
 
 
 async def test_a_season_answer_without_coverage_keeps_the_known_one(teams: AsyncEngine) -> None:

@@ -54,11 +54,12 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
   joueur (`player_match_stats`). Le statut et le score du match sont mis à jour au passage.
 - `fixture_details` garde, match par match, ce que le détail contenait et le statut du match à
   la lecture. Un match terminé déjà lu n'est plus demandé ; un détail lu avant la fin (les
-  compositions) est relu une fois le match terminé. Un match demandé mais absent de la
-  réponse, ou terminé en base mais pas chez le fournisseur (statut corrigé après coup), est
-  redemandé une fois au passage suivant, puis plus jamais (`missing_reads`). Ces relectures
-  sont toujours demandées au fournisseur, jamais servies par le cache : un lot de mêmes ids a
-  la même clé que la lecture incomplète.
+  compositions) est relu une fois le match terminé. Un match terminé demandé mais absent de la
+  réponse, terminé en base mais pas chez le fournisseur (statut corrigé après coup), ou lu sans
+  tirs cadrés alors que la saison les couvre (statistiques publiées en retard), est redemandé
+  une fois au passage suivant, puis plus jamais (`missing_reads`). Avant la fin du match, une
+  absence ne compte pas. Ces relectures sont toujours demandées au fournisseur, jamais servies
+  par le cache : un lot de mêmes ids a la même clé que la lecture incomplète.
 - Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et heure
   (`lineups.fetched_at`) ; une relecture n'ajoute que les joueurs absents de la première, à
   leur propre heure. Le moteur ne voit une composition qu'à partir de sa lecture. Les tirs
@@ -71,9 +72,11 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 ## Réponses rejouées depuis le cache
 
 - Un match final, terminé (`FT`, `AET`, `PEN`) ou décidé (`AWD`, `WO`, `CANC`), ne repasse
-  jamais à venir, en cours, reporté ou arrêté : une réponse plus ancienne (backfill relancé,
-  autre route) ne change ni son statut ni son coup d'envoi. Une décision remplace en revanche
-  un match terminé (attribué sur tapis vert après coup).
+  pas à venir, en cours, reporté ou arrêté : une réponse plus ancienne (backfill relancé, autre
+  route) ne change ni son statut ni son coup d'envoi. Une décision remplace en revanche un
+  match terminé (attribué sur tapis vert après coup) ; le tapis vert et le forfait ne cèdent
+  qu'à une autre décision de ce type, jamais à un « terminé » plus ancien. Exception : un match
+  annulé puis reprogrammé (statut à venir, coup d'envoi plus tardif) redevient à venir.
 - Saisons passées : le cache est relu sans limite d'âge (aucune requête). Saison en cours : une
   réponse en cache est redemandée passé un âge maximal (`CURRENT_SEASON_MAX_AGE` dans
   `sync.py` : matchs 1 h, référence et absences 6 h, stats joueurs 3 jours). Saison
