@@ -5,11 +5,11 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 
 | Module | Rôle |
 | --- | --- |
-| `normalize.py` | compétitions, saisons (et leur couverture), équipes, matchs, résultats, absences, stats joueurs, détail des matchs |
+| `normalize.py` | compétitions, saisons (et leur couverture), équipes, matchs, résultats, absences, stats joueurs, détail des matchs, cotes 1N2 (`ingest_odds`) |
 | `resolver.py` | `TeamResolver` : id fournisseur, sinon nom ; **jamais de création silencieuse** |
 | `unmatched.py` | rapprochement explicite : `adopt`, `map`, et `adopt-all` (aperçu, puis `--yes`) |
 | `seed.py` | clubs et alias openfootball initiaux (repris de `teams.py` du prototype) |
-| `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixture_details`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `backfill` |
+| `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixture_details`, `fetch_details`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `snapshot_odds`, `backfill` |
 | `report.py` | `data-report` : couverture par compétition-saison |
 | `jobs.py` | trace de chaque tâche dans `job_runs` (début, fin, statut, compteurs, erreur) |
 
@@ -54,10 +54,12 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
   joueur (`player_match_stats`). Le statut et le score du match sont mis à jour au passage.
 - `fixture_details` garde, match par match, ce que le détail contenait et le statut du match à
   la lecture. Un match terminé déjà lu n'est plus demandé ; un détail lu avant la fin (les
-  compositions) est relu une fois le match terminé ; un match demandé mais absent de la
-  réponse est redemandé une fois au passage suivant, puis plus jamais (`missing_reads`). Ces
-  relectures sont toujours demandées au fournisseur, jamais servies par le cache : un lot de
-  mêmes ids a la même clé que la lecture incomplète.
+  compositions) est relu une fois le match terminé. Un match terminé demandé mais absent de la
+  réponse, terminé en base mais pas chez le fournisseur (statut corrigé après coup), ou lu sans
+  tirs cadrés alors que la saison les couvre (statistiques publiées en retard), est redemandé
+  une fois au passage suivant, puis plus jamais (`missing_reads`). Avant la fin du match, une
+  absence ne compte pas. Ces relectures sont toujours demandées au fournisseur, jamais servies
+  par le cache : un lot de mêmes ids a la même clé que la lecture incomplète.
 - Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et heure
   (`lineups.fetched_at`) ; une relecture n'ajoute que les joueurs absents de la première, à
   leur propre heure. Le moteur ne voit une composition qu'à partir de sa lecture. Les tirs
@@ -67,13 +69,32 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
   lecture non vide ; les indicateurs `has_*` ne repassent jamais à faux.
 - Plan gratuit : l'étape est sautée (le paramètre `ids` y est refusé).
 
+## Cotes (plan Pro, CLV interne)
+
+- `snapshot_odds` lit `/odds?fixture=…&bet=1`, une requête par match, et `ingest_odds` écrit une
+  ligne par bookmaker et par issue (`odds_snapshots`). Les cotes ne sont **jamais affichées**
+  (ni API, ni app, ni site) et n'entrent pas dans le moteur.
+- Chaque relevé porte l'heure à laquelle la réponse a été reçue du fournisseur, pas celle de la
+  lecture : relire une réponse en cache n'écrit donc pas de second relevé. Une réponse vide
+  (cotes pas encore ouvertes) n'écrit rien. Une cote absente, non finie (NaN, infini) ou hors
+  de ]1 ; 100 000[ est ignorée.
+- Une erreur sur un match est comptée sans arrêter les suivants, sauf fournisseur injoignable ;
+  le quota arrête la lecture. Les compteurs séparent les réponses reçues du fournisseur
+  pendant le passage (`received`) de celles reprises du cache (`cached`) : le worker ne compte
+  que les premières pour décider qu'une panne doit alerter.
+
 ## Réponses rejouées depuis le cache
 
-- Un match terminé ne repasse jamais « à venir » ou « en cours » : une réponse plus ancienne
-  (backfill relancé, autre route) ne change ni son statut ni son coup d'envoi.
+- Un match final, terminé (`FT`, `AET`, `PEN`) ou décidé (`AWD`, `WO`, `CANC`), ne repasse
+  pas à venir, en cours, reporté ou arrêté : une réponse plus ancienne (backfill relancé, autre
+  route) ne change ni son statut ni son coup d'envoi. Une décision remplace en revanche un
+  match terminé (attribué sur tapis vert après coup) ; le tapis vert et le forfait ne cèdent
+  qu'à une autre décision de ce type, jamais à un « terminé » plus ancien. Exception : un match
+  annulé puis reprogrammé (statut à venir, coup d'envoi plus tardif) redevient à venir.
 - Saisons passées : le cache est relu sans limite d'âge (aucune requête). Saison en cours : une
   réponse en cache est redemandée passé un âge maximal (`CURRENT_SEASON_MAX_AGE` dans
-  `sync.py` : matchs 1 h, référence et absences 6 h, stats joueurs 3 jours).
+  `sync.py` : matchs 1 h, référence et absences 6 h, stats joueurs 3 jours). Saison
+  précédente : redemandée une fois si elle date d'avant sa fin (1er juillet).
 - `/leagues` sans couverture pour une saison ne supprime pas celle déjà connue ; un joueur sans
   identifiant (absences, stats de saison, compositions) est ignoré et compté.
 

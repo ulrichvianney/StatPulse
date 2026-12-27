@@ -22,6 +22,7 @@ from statpulse_core.models import (
     FixtureDetail,
     FixtureResult,
     Lineup,
+    OddsSnapshot,
     Player,
     PlayerAlias,
     PlayerMatchStat,
@@ -31,10 +32,17 @@ from statpulse_core.models import (
     utcnow,
 )
 from statpulse_ingest.resolver import TeamResolver
-from statpulse_providers.config import CompetitionConfig
+from statpulse_providers.config import ODDS_BET_MATCH_WINNER, CompetitionConfig
 
 PROVIDER = "api_sports"
 FINISHED = {"FT", "AET", "PEN"}
+# Décisions : match attribué sur tapis vert, forfait, match annulé. Avec les matchs terminés, ce
+# sont les statuts finals. Le tapis vert et le forfait sont définitifs ; un match annulé peut
+# être reprogrammé sous le même identifiant (statut à venir, coup d'envoi plus tardif).
+DECIDED = {"AWD", "WO", "CANC"}
+FINAL = FINISHED | DECIDED
+DEFINITIVE = {"AWD", "WO"}
+UPCOMING = {"NS", "TBD", "PST"}
 # Statistiques d'équipe d'un match (`statistics[].statistics[].type`) : « Shots on Goal » est
 # le nombre de tirs cadrés chez API-Sports.
 STAT_SHOTS_ON_TARGET = "Shots on Goal"
@@ -64,10 +72,13 @@ def _date(value: str | None) -> date | None:
 
 
 def _decimal(value: Any) -> Decimal | None:
+    """Décimal fini d'une réponse ; None s'il est absent, illisible, « NaN » ou infini (une
+    comparaison avec NaN lève une exception)."""
     try:
-        return Decimal(str(value)) if value not in (None, "") else None
+        number = Decimal(str(value)) if value not in (None, "") else None
     except InvalidOperation:
         return None
+    return number if number is None or number.is_finite() else None
 
 
 def _int(value: Any) -> int | None:
@@ -271,11 +282,29 @@ async def ingest_fixtures(
             "is_neutral": is_neutral_venue(int(league["id"]), league.get("round")),
         }
         stmt = insert(Fixture).values(**values)
-        # Une réponse plus ancienne (cache d'une autre route, backfill relancé) ne fait jamais
-        # repasser un match terminé en « à venir » ou « en cours » : son statut et son coup
-        # d'envoi restent ceux de la fin du match.
-        regress = and_(
-            Fixture.status.in_(sorted(FINISHED)), stmt.excluded.status.not_in(sorted(FINISHED))
+        # Une réponse plus ancienne (cache d'une autre route, backfill relancé) ne fait pas
+        # repasser un match terminé ou décidé (FINAL) à « à venir », « en cours », « reporté »
+        # ou « arrêté » : son statut et son coup d'envoi restent. Une décision remplace en
+        # revanche un match terminé : attribué après coup, il sort de l'historique du moteur.
+        # Le tapis vert et le forfait ne cèdent qu'à une autre décision du même ordre : un
+        # « terminé » plus ancien ne les défait pas (une décision annulée en appel n'est donc pas
+        # reprise d'elle-même). Seule exception : un match annulé reprogrammé (statut à venir,
+        # coup d'envoi plus tardif) redevient à venir.
+        rescheduled = and_(
+            Fixture.status == "CANC",
+            stmt.excluded.status.in_(sorted(UPCOMING)),
+            stmt.excluded.kickoff_at > Fixture.kickoff_at,
+        )
+        regress = or_(
+            and_(
+                Fixture.status.in_(sorted(FINAL)),
+                stmt.excluded.status.not_in(sorted(FINAL)),
+                ~rescheduled,
+            ),
+            and_(
+                Fixture.status.in_(sorted(DEFINITIVE)),
+                stmt.excluded.status.not_in(sorted(DEFINITIVE)),
+            ),
         )
         upsert = stmt.on_conflict_do_update(
             index_elements=["api_sports_id"],
@@ -513,9 +542,13 @@ async def ingest_fixture_details(
     """Détail de matchs (`/fixtures?ids=`, plan Pro) : tirs cadrés, compositions, stats joueurs.
 
     Le match lui-même (statut, score) est d'abord mis à jour comme par `ingest_fixtures`. Chaque
-    match lu reçoit une ligne `fixture_details`, même vide ; un match demandé (`requested`, ids
-    API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu, qui compte les
-    réponses d'affilée d'où il manquait : il est redemandé une fois, puis plus jamais.
+    match lu reçoit une ligne `fixture_details`, même vide ; un match terminé demandé
+    (`requested`, ids API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu.
+    Cette absence, un match terminé en base que le fournisseur ne donne plus terminé, ou un
+    match terminé lu sans tirs cadrés alors que la saison les couvre (statistiques publiées en
+    retard) comptent comme une lecture manquée (`missing_reads`) : le match est redemandé une
+    fois, puis plus jamais. Avant la fin du match (compositions à H-45), une absence ne compte
+    pas : la lecture d'après-match reste due.
 
     Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et
     `lineups.fetched_at` ; le moteur ne la voit qu'à partir du moment où nous l'avons eue.
@@ -524,8 +557,8 @@ async def ingest_fixture_details(
     items = [i for i in _list(body.get("response")) if isinstance(i, dict)]
     wanted = {int(i["fixture"]["id"]) for i in items} | {int(r) for r in requested}
     known = {
-        api_id: (pk, home, away, status)
-        for api_id, pk, home, away, status in (
+        api_id: (pk, home, away, status, coverage, had_stats)
+        for api_id, pk, home, away, status, coverage, had_stats in (
             await session.execute(
                 select(
                     Fixture.api_sports_id,
@@ -533,7 +566,12 @@ async def ingest_fixture_details(
                     Fixture.home_team_id,
                     Fixture.away_team_id,
                     Fixture.status,
-                ).where(Fixture.api_sports_id.in_(wanted))
+                    Season.coverage,
+                    func.coalesce(FixtureDetail.has_statistics, False),
+                )
+                .outerjoin(Season, Season.id == Fixture.season_id)
+                .outerjoin(FixtureDetail, FixtureDetail.fixture_id == Fixture.id)
+                .where(Fixture.api_sports_id.in_(wanted))
             )
         ).all()
     }
@@ -555,7 +593,7 @@ async def ingest_fixture_details(
         if found is None:  # équipe non rapprochée : le match n'est pas en base
             counts["details_skipped_unknown_fixture"] += 1
             continue
-        pk, home, away, _ = found
+        pk, home, away, stored, coverage, had_stats = found
         seen.add(int(fx["id"]))
         team_of: dict[int, int] = {}
         for side, internal in (("home", home), ("away", away)):
@@ -572,13 +610,42 @@ async def ingest_fixture_details(
             session, pk, _list(item.get("players")), team_of, players, counts
         )
         status = str(_dict(fx.get("status")).get("short") or "?")
-        await _mark_details(session, pk, status, has_stats, has_lineups, has_players, now)
+        # Terminé en base, pas chez le fournisseur (statut corrigé après coup, que la garde ne
+        # laisse pas passer) : une relecture n'y changerait rien, elle compte comme manquée.
+        behind = stored in FINISHED and status not in FINISHED
+        # Terminé sans tirs cadrés, ni lus ici ni en base, alors que la saison les couvre :
+        # statistiques publiées en retard, relu une fois (la nuit suivante).
+        late_stats = (
+            status in FINISHED
+            and not (has_stats or had_stats)
+            and covers(coverage, "statistics") is not False
+        )
+        await _mark_details(
+            session,
+            pk,
+            status,
+            has_stats,
+            has_lineups,
+            has_players,
+            now,
+            incomplete=behind or late_stats,
+        )
         counts["details"] += 1
+        if behind:
+            counts["details_not_finished_at_provider"] += 1
+        if late_stats:
+            counts["details_without_statistics"] += 1
     for api_id in sorted({int(r) for r in requested} - seen):
         found = known.get(api_id)
-        if found is not None:
-            await _mark_details(session, found[0], found[3], False, False, False, now, missing=True)
-            counts["details_missing_from_response"] += 1
+        if found is None:
+            continue
+        if found[3] not in FINISHED:
+            # avant la fin (compositions à H-45) : rien à marquer, la lecture d'après-match
+            # reste due
+            counts["details_missing_before_end"] += 1
+            continue
+        await _mark_details(session, found[0], found[3], False, False, False, now, incomplete=True)
+        counts["details_missing_from_response"] += 1
     return counts
 
 
@@ -591,16 +658,21 @@ async def _mark_details(
     has_players: bool,
     now: datetime,
     *,
-    missing: bool = False,
+    incomplete: bool = False,
 ) -> None:
-    """Marqueur du détail ; `missing` : demandé mais absent de la réponse (compté d'affilée)."""
+    """Marqueur du détail.
+
+    `incomplete` : lecture manquée, comptée d'affilée dans `missing_reads` (match terminé absent
+    de la réponse, pas terminé chez le fournisseur alors qu'il l'est en base, ou terminé sans
+    les tirs cadrés que la saison couvre).
+    """
     stmt = insert(FixtureDetail).values(
         fixture_id=fixture_pk,
         fixture_status=status[:8],
         has_statistics=has_stats,
         has_lineups=has_lineups,
         has_players=has_players,
-        missing_reads=1 if missing else 0,
+        missing_reads=1 if incomplete else 0,
         first_fetched_at=now,
         fetched_at=now,
     )
@@ -612,7 +684,7 @@ async def _mark_details(
             "has_statistics": or_(FixtureDetail.has_statistics, stmt.excluded.has_statistics),
             "has_lineups": or_(FixtureDetail.has_lineups, stmt.excluded.has_lineups),
             "has_players": or_(FixtureDetail.has_players, stmt.excluded.has_players),
-            # absent encore : +1 ; présent dans la réponse : le compte repart de zéro
+            # encore manquée : +1 ; lecture complète : le compte repart de zéro
             "missing_reads": case(
                 (stmt.excluded.missing_reads == 0, 0),
                 else_=FixtureDetail.missing_reads + 1,
@@ -766,3 +838,75 @@ async def _player_match_stats(
             counts["player_match_stats"] += 1
             stored = True
     return stored
+
+
+# --- cotes (CLV interne, jamais affichées) ----------------------------------------------
+
+ODDS_MARKET_1X2 = "1x2"
+_ODDS_OUTCOMES = {"home": "home", "draw": "draw", "away": "away"}  # « Home », « Draw », « Away »
+
+
+def _utc_or_none(value: Any) -> datetime | None:
+    """Date ISO avec fuseau, ou None si elle manque ou ne se lit pas : jamais d'exception."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return parse_utc(value)
+    except ValueError:
+        return None
+
+
+async def ingest_odds(
+    session: AsyncSession, body: dict[str, Any], *, captured_at: datetime
+) -> Counter[str]:
+    """Cotes 1N2 d'avant-match (`/odds?fixture=…&bet=1`), pour le CLV interne : jamais affichées.
+
+    Une ligne par bookmaker et par issue, à l'heure du relevé (`captured_at`, point-in-time) ;
+    l'heure de mise à jour chez le fournisseur (`update`) est gardée à part. Un relevé rejoué à
+    la même heure n'écrit rien en double.
+    """
+    counts: Counter[str] = Counter()
+    for item in _list(body.get("response")):
+        api_id = _int(_dict(_dict(item).get("fixture")).get("id"))
+        fixture_pk = (
+            await session.scalar(select(Fixture.id).where(Fixture.api_sports_id == api_id))
+            if api_id is not None
+            else None
+        )
+        if fixture_pk is None:
+            counts["odds_skipped_unknown_fixture"] += 1
+            continue
+        updated_at = _utc_or_none(item.get("update"))
+        for bookmaker in _list(item.get("bookmakers")):
+            name = str(_dict(bookmaker).get("name") or "").strip()[:64]
+            bets = [
+                b
+                for b in _list(_dict(bookmaker).get("bets"))
+                if _int(_dict(b).get("id")) == ODDS_BET_MATCH_WINNER
+            ]
+            if not name or not bets:
+                counts["odds_skipped_bookmaker"] += 1
+                continue
+            for value in _list(_dict(bets[0]).get("values")):
+                outcome = _ODDS_OUTCOMES.get(str(_dict(value).get("value") or "").strip().lower())
+                odd = _decimal(_dict(value).get("odd"))
+                if outcome is None or odd is None or not Decimal(1) < odd < Decimal(100000):
+                    counts["odds_skipped_value"] += 1
+                    continue
+                stmt = (
+                    insert(OddsSnapshot)
+                    .values(
+                        fixture_id=fixture_pk,
+                        bookmaker=name,
+                        market=ODDS_MARKET_1X2,
+                        outcome=outcome,
+                        odd=odd,
+                        captured_at=captured_at,
+                        provider_updated_at=updated_at,
+                    )
+                    .on_conflict_do_nothing(constraint="uq_odds_snapshot")
+                )
+                await session.execute(stmt)
+                counts["odds"] += 1
+        counts["odds_fixtures"] += 1
+    return counts

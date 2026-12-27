@@ -13,9 +13,19 @@ import httpx
 import pytest
 from engine_db_support import load_fixtures, load_reference
 from engine_support import Synthetic
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from statpulse_core.models import JobRun, LedgerPublication, ProviderQuota
+from statpulse_core.models import (
+    Competition,
+    Fixture,
+    JobRun,
+    LedgerPublication,
+    ProviderQuota,
+    Season,
+    Team,
+    TeamMatchStat,
+)
 from statpulse_core.settings import Settings
 from statpulse_providers import ProviderError
 from statpulse_providers.heartbeat import ping
@@ -187,6 +197,12 @@ async def test_failed_and_missing_jobs(migrated: tuple[AsyncEngine, str]) -> Non
                     started_at=NOW - timedelta(minutes=42),
                 ),
                 JobRun(job_name="settle", status="paused", started_at=NOW - timedelta(minutes=5)),
+                # plan gratuit : la tâche passe sans rien relever, ce n'est pas une panne
+                JobRun(
+                    job_name="odds_snapshots",
+                    status="skipped",
+                    started_at=NOW - timedelta(minutes=10),
+                ),
                 # échec noté par la tâche elle-même (conflit de publication) : motif dans details
                 JobRun(
                     job_name="publish_hashes",
@@ -239,6 +255,72 @@ async def test_failed_and_missing_jobs(migrated: tuple[AsyncEngine, str]) -> Non
         "job-failed:publish_hashes",
         "job-missing:weekly_retrain",
     }
+
+
+async def test_finished_matches_without_shots_on_target(migrated: tuple[AsyncEngine, str]) -> None:
+    """Détail non lu (plan expiré, night_sync en panne) : alerte au-delà de 5 % des matchs."""
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        comp = Competition(api_sports_id=39, name="Premier League", kind="league")
+        session.add(comp)
+        await session.flush()
+        season = Season(competition_id=comp.id, year=2026)
+        # saison dont le fournisseur ne fournit pas les statistiques : la donnée n'existe pas
+        uncovered = Season(
+            competition_id=comp.id, year=2025, coverage={"fixtures": {"statistics_fixtures": False}}
+        )
+        home = Team(internal_key="ENG:Alpha", name="Alpha")
+        away = Team(internal_key="ENG:Beta", name="Beta")
+        session.add_all([season, uncovered, home, away])
+        await session.flush()
+
+        def fixture(
+            api_id: int, kickoff: datetime, status: str = "FT", of: Season = season
+        ) -> Fixture:
+            return Fixture(
+                api_sports_id=api_id,
+                competition_id=comp.id,
+                season_id=of.id,
+                kickoff_at=kickoff,
+                status=status,
+                home_team_id=home.id,
+                away_team_id=away.id,
+                is_neutral=False,
+            )
+
+        week = [fixture(700000 + i, NOW - timedelta(days=2, hours=4 * i)) for i in range(20)]
+        # hors contrôle : trop récent (lu la nuit prochaine), trop ancien, pas encore joué, et
+        # saison non couverte (ni au numérateur ni au dénominateur)
+        others = [
+            fixture(700100, NOW - timedelta(hours=10)),
+            fixture(700101, NOW - timedelta(days=9)),
+            fixture(700102, NOW + timedelta(days=1), status="NS"),
+            *(fixture(700200 + i, NOW - timedelta(days=3), of=uncovered) for i in range(5)),
+        ]
+        session.add_all([*week, *others])
+        await session.flush()
+        for f in week[1:]:  # le premier match n'a pas de tirs cadrés : 1 sur 20, toléré
+            session.add_all(
+                TeamMatchStat(fixture_id=f.id, team_id=team, shots_on_target=4)
+                for team in (home.id, away.id)
+            )
+        half, away_id = week[2].id, away.id  # 2026-12-25 01:00 UTC
+    async with AsyncSession(engine) as session:
+        assert await watchdog.check_details(session, NOW) == []
+    async with AsyncSession(engine) as session, session.begin():
+        # une seule équipe avec tirs cadrés : le match compte comme manquant
+        await session.execute(
+            delete(TeamMatchStat).where(
+                TeamMatchStat.fixture_id == half, TeamMatchStat.team_id == away_id
+            )
+        )
+    async with AsyncSession(engine) as session:
+        [problem] = await watchdog.check_details(session, NOW)
+    assert problem.key == "details-missing"
+    assert problem.message.startswith(
+        "Détail des matchs : 2 match(s) terminé(s) sur 20 cette semaine sans tirs cadrés"
+        " (le plus ancien : 2026-12-25 01:00 UTC)."
+    )
 
 
 async def test_jobs_are_watched_only_with_beat(migrated: tuple[AsyncEngine, str]) -> None:

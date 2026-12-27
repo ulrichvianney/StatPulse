@@ -33,6 +33,11 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
     "night-sync": {"task": "statpulse.night_sync", "schedule": crontab(hour=3, minute=0)},
     "day-before": {"task": "statpulse.day_before", "schedule": crontab(hour=18, minute=0)},
     "near-kickoff": {"task": "statpulse.near_kickoff", "schedule": crontab(minute="*/5")},
+    "odds-snapshots": {
+        "task": "statpulse.odds_snapshots",
+        "schedule": crontab(minute="*/15"),
+        "options": {"expires": 840},
+    },
     "settle": {"task": "statpulse.settle", "schedule": crontab(minute="*/15")},
     "seal": {"task": "statpulse.seal", "schedule": crontab(hour=0, minute=5)},
     "send-notifications": {

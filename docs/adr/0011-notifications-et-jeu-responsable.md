@@ -79,8 +79,10 @@ pause. Ces réglages ne valent que s'ils sont appliqués par le serveur, pas par
   lots déjà partis ne sont jamais renvoyés, et les suivants restent en attente pour la relance.
 - Les reçus Expo (deuxième étape de vérification d'Expo, qui confirme la livraison à Apple ou
   Google) ne sont pas encore relus. Seuls les tickets d'envoi le sont, message par message.
-- Les compositions officielles ne sont pas récupérées (plan gratuit) : l'alerte « compos »
-  du cahier des charges est couverte par l'alerte de recalcul H-45.
+- Pas d'alerte « compos » dédiée (cahier des charges) : elle est couverte par l'alerte de
+  recalcul H-45. Avec le plan Pro, les compositions officielles sont lues avant ce recalcul
+  (ADR 0016), mais elles n'entrent que dans l'indice de confiance, pas dans les probabilités.
+  Le plan gratuit ne les fournit pas.
 - Un jeton Expo connu d'un tiers peut être rattaché à son compte : le propriétaire ne reçoit
   alors plus ses alertes. Le risque est faible, car les jetons ne sont pas publics, et la
   reconnexion du propriétaire récupère l'appareil.

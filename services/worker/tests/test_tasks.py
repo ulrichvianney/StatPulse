@@ -35,7 +35,8 @@ def test_tasks_delegate_to_ingest_functions(monkeypatch: pytest.MonkeyPatch) -> 
     calls: list[tuple[str, tuple[Any, ...]]] = []
 
     @asynccontextmanager
-    async def fake_runtime() -> AsyncIterator[tuple[str, str]]:
+    async def fake_runtime(*, quick: bool = False) -> AsyncIterator[tuple[str, str]]:
+        assert not quick  # l'ingestion lit le plan et retente les connexions coupées
         yield "sessions", "provider"
 
     def fake(name: str) -> Any:

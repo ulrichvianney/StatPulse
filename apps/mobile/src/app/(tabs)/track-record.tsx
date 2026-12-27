@@ -15,6 +15,7 @@ import { decimal, percent, shortHash } from "@/lib/format";
 import { competitionName, dayDate } from "@/lib/matches";
 import { fill } from "@/lib/messages";
 import { useBacktest, useLedgerDays, useTrackRecord } from "@/lib/queries";
+import { useLargeText } from "@/lib/text-scale";
 import { useLocale, useMessages } from "@/stores/locale";
 import { useMetaStore } from "@/stores/meta";
 
@@ -102,6 +103,9 @@ export const MIN_BIN_COUNT = 30;
 export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
   const t = useMessages();
   const locale = useLocale();
+  // texte agrandi : la tranche, le nombre d'issues et le taux passent au-dessus de la barre,
+  // sinon les colonnes étroites coupent « issues » ou « 20 % » au milieu
+  const stacked = useLargeText();
   return (
     <Card title={t.trackRecord.calibrationTitle}>
       <Text className="font-body text-sm text-muted">
@@ -115,27 +119,46 @@ export function Calibration({ bins, gap }: { bins: Bin[]; gap?: number }) {
             ? fill(t.trackRecord.calibrationCount, { n: b.count.toLocaleString(locale === "fr" ? "fr-FR" : "en-GB") })
             : null;
         const low = b.count !== undefined && b.count < MIN_BIN_COUNT;
+        const observed = percent(b.observed_rate, locale);
+        const bar = (
+          <View className={`h-2.5 justify-center rounded-bar bg-border ${stacked ? "" : "flex-1"}`}>
+            <View className={`absolute bottom-0 left-0 top-0 rounded-bar bg-primary ${widthClass(b.observed_rate)}`} />
+            <View className={`absolute -bottom-1 -top-1 w-0.5 bg-foreground ${leftClass(b.mean_predicted)}`} />
+          </View>
+        );
         return (
           <View
             key={bin}
-            className={`flex-row items-center gap-3 ${low ? "opacity-40" : ""}`}
+            className={`${stacked ? "gap-2" : "flex-row items-center gap-3"} ${low ? "opacity-40" : ""}`}
             accessible
             accessibilityLabel={`${fill(t.trackRecord.calibrationRow, {
               bin,
               predicted: percent(b.mean_predicted, locale),
-              observed: percent(b.observed_rate, locale),
+              observed,
             })}${count ? ` · ${count}` : ""}`}
             testID={low ? "calibration-low" : undefined}
           >
-            <View className="w-16">
-              <Text className="font-body text-sm text-muted">{bin}</Text>
-              {count ? <Text className="font-body text-xs text-faint">{count}</Text> : null}
-            </View>
-            <View className="h-2.5 flex-1 justify-center rounded-bar bg-border">
-              <View className={`absolute bottom-0 left-0 top-0 rounded-bar bg-primary ${widthClass(b.observed_rate)}`} />
-              <View className={`absolute -bottom-1 -top-1 w-0.5 bg-foreground ${leftClass(b.mean_predicted)}`} />
-            </View>
-            <Text className="w-11 text-right font-body-bold text-sm text-foreground">{percent(b.observed_rate, locale)}</Text>
+            {stacked ? (
+              <>
+                <View className="flex-row flex-wrap items-baseline justify-between gap-x-3" testID="calibration-stacked">
+                  <View className="flex-row flex-wrap items-baseline gap-x-2">
+                    <Text className="font-body text-sm text-muted">{bin}</Text>
+                    {count ? <Text className="font-body text-xs text-faint">{count}</Text> : null}
+                  </View>
+                  <Text className="font-body-bold text-sm text-foreground">{observed}</Text>
+                </View>
+                {bar}
+              </>
+            ) : (
+              <>
+                <View className="w-16">
+                  <Text className="font-body text-sm text-muted">{bin}</Text>
+                  {count ? <Text className="font-body text-xs text-faint">{count}</Text> : null}
+                </View>
+                {bar}
+                <Text className="min-w-11 text-right font-body-bold text-sm text-foreground">{observed}</Text>
+              </>
+            )}
           </View>
         );
       })}

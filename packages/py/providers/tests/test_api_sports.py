@@ -417,6 +417,39 @@ async def test_network_failure_after_all_retries(make_env: Any, api: respx.MockR
     assert await env.payload_count() == 0
 
 
+async def test_quick_provider_gives_up_at_the_first_cut(
+    migrated: tuple[AsyncEngine, str], api: respx.MockRouter
+) -> None:
+    """Recalcul H-45 et règlement : une requête courte, sans nouvel essai, pour que le travail
+    en base n'attende jamais le fournisseur."""
+    engine, _ = migrated
+    settings = Settings(_env_file=None, api_sports_key=SecretStr(KEY))  # type: ignore[call-arg]
+    provider = build_api_sports(settings, async_sessionmaker(engine), timeout=10.0, retry_waits=())
+    route = api.get("/fixtures").mock(side_effect=httpx.ConnectError("reset"))
+    try:
+        assert provider._http.timeout == httpx.Timeout(10.0)
+        with pytest.raises(NetworkFailure, match="1 fois"):
+            await provider.fixtures(league=39, season=2024)
+    finally:
+        await provider.aclose()
+    assert route.call_count == 1
+
+
+async def test_fetched_at_is_when_the_answer_came_from_the_provider(
+    make_env: Any, api: respx.MockRouter
+) -> None:
+    env: Env = await make_env(Plan.PRO, limit=7500)
+    api.get("/odds").mock(return_value=httpx.Response(200, json={"errors": [], "response": []}))
+    params = env.provider.odds_params(123, 1)
+    assert await env.provider.fetched_at("/odds", params) is None
+    before = datetime.now(UTC)
+    await env.provider.odds(fixture=123, bet=1)
+    received = await env.provider.fetched_at("/odds", params)
+    assert received is not None and abs(received - before) < timedelta(minutes=1)
+    await env.provider.odds(fixture=123, bet=1, max_age=timedelta(hours=1))  # du cache
+    assert await env.provider.fetched_at("/odds", params) == received
+
+
 # --- secrets --------------------------------------------------------------------------
 
 

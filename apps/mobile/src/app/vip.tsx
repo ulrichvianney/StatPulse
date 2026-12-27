@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { CheckIcon, CloseIcon, StarIcon } from "@/components/icons";
+import { LiveText } from "@/components/live-text";
 import { Screen } from "@/components/screen";
 import { LoadingNote, SkeletonCard } from "@/components/states";
 import { fill } from "@/lib/messages";
@@ -167,6 +168,7 @@ export default function VipScreen() {
             onPress={buy}
             disabled={busy || !plan}
             accessibilityRole="button"
+            accessibilityLabel={fill(t.vip.continue, { plan: t.vip.plans[selected].name })}
             accessibilityState={{ busy, disabled: busy || !plan }}
             className={`min-h-13 flex-row items-center justify-center gap-2 rounded-pill bg-primary ${busy ? "opacity-80" : "active:opacity-80"}`}
           >
@@ -179,9 +181,7 @@ export default function VipScreen() {
       )}
 
       {message ? (
-        <Text accessibilityLiveRegion="polite" className="font-body text-md text-soft">
-          {message}
-        </Text>
+        <LiveText className="font-body text-md text-soft">{message}</LiveText>
       ) : null}
       <View className="flex-row flex-wrap justify-center gap-x-6">
         {configured && status === "signed" && !me?.vip && load.state === "ready" ? (
@@ -189,6 +189,7 @@ export default function VipScreen() {
             onPress={restoreAll}
             disabled={busy}
             accessibilityRole="button"
+            accessibilityLabel={t.vip.restore}
             accessibilityState={{ busy }}
             className="min-h-11 flex-row items-center justify-center gap-2"
           >

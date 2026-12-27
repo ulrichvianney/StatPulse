@@ -1,7 +1,7 @@
 // Logique d'affichage des matchs, sans React : noms des compétitions, navigation par jour,
 // qualité des données. Tout vient de l'API ; rien n'est estimé ici.
 import type { Schemas } from "./api";
-import type { Locale, Messages } from "./messages";
+import { fill, type Locale, type Messages } from "./messages";
 
 export type FixtureSummary = Schemas["FixtureSummary"];
 export type FixtureDetail = Schemas["FixtureDetail"];
@@ -82,6 +82,14 @@ export function signedPoints(points: number, locale: Locale): string {
   const abs = Math.abs(v).toLocaleString(locale === "fr" ? "fr-FR" : "en-GB");
   if (v === 0) return "0";
   return `${v > 0 ? "+" : "\u2212"}${abs}`;
+}
+
+/** Points lus par les lecteurs d'écran : « +6 points », « −0,4 point » (singulier sous 2 en
+ * français, pour 1 seulement en anglais). */
+export function spokenPoints(points: number, locale: Locale, t: Messages["match"]): string {
+  const v = Math.abs(Math.round(points * 10) / 10);
+  const singular = locale === "fr" ? v < 2 : v === 1;
+  return fill(singular ? t.pointSpoken : t.pointsSpoken, { v: signedPoints(points, locale) });
 }
 
 /** Points d'impact par joueur, lus dans les facteurs du pronostic (absents si verrouillé). */

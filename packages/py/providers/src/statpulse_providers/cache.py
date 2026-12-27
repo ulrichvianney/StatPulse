@@ -62,6 +62,16 @@ class RawPayloadStore:
             return None
         return body if isinstance(body, dict) else None
 
+    async def fetched_at(
+        self, provider: str, endpoint: str, params: Mapping[str, str]
+    ) -> datetime | None:
+        """Heure (réelle, UTC) de la réponse en cache pour cette requête, None s'il n'y en a pas."""
+        digest = params_hash(provider, endpoint, params)
+        async with self._sessions() as session:
+            return await session.scalar(
+                select(RawPayload.fetched_at).where(RawPayload.params_hash == digest)
+            )
+
     async def put(
         self,
         provider: str,

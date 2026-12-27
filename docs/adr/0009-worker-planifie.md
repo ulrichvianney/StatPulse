@@ -15,10 +15,11 @@ ADR 0006).
 
    | Tâche | Quand | Effet |
    |---|---|---|
-   | `statpulse.night_sync` | 03:00 | matchs de la veille (résultats), du jour et du lendemain ; absences de la saison en cours (7 compétitions, cache de 20 h : relues chaque nuit) |
+   | `statpulse.night_sync` | 03:00 | matchs de la veille (résultats), du jour et du lendemain ; absences de la saison en cours (7 compétitions, cache de 20 h : relues chaque nuit) ; puis, plan Pro, détail des matchs terminés (tirs cadrés, compositions, stats joueurs, ADR 0016 ; la première semaine de juillet, aussi pour la saison qui vient de finir) et stats joueurs de la saison précédente (importance des absents), relues une fois après sa fin |
    | `statpulse.day_before` | 18:00 | pronostics `provisional` des matchs du lendemain du créneau (même exécutée en retard après minuit) |
-   | `statpulse.near_kickoff` | toutes les 5 min | recalcul des matchs qui commencent dans les 45 min ; `supersede` seulement si une probabilité 1N2 bouge de 0,5 point ou plus |
-   | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si le résultat d'un match pronostiqué manque (au plus une fois par 3 h et par jour, jamais un statut figé : reporté, suspendu, interrompu) |
+   | `statpulse.near_kickoff` | toutes les 5 min | plan Pro : compositions officielles des matchs de l'heure qui vient (60 s au plus, plan compris) ; puis recalcul des matchs qui commencent dans les 45 min ; `supersede` seulement si une probabilité 1N2 bouge de 0,5 point ou plus |
+   | `statpulse.odds_snapshots` | toutes les 15 min | plan Pro : cotes 1N2 au créneau des pronostics J-1 (après 18:00 UTC pour les matchs du lendemain), puis dans le dernier quart d'heure avant le coup d'envoi (CLV interne, jamais affichées, ADR 0016) ; échec si des relevés sont en erreur sans aucune réponse reçue du fournisseur pendant le passage (une réponse reprise du cache ne compte pas) |
+   | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si le résultat d'un match pronostiqué manque (au plus une fois par 3 h et par jour, jamais un statut figé : reporté, suspendu, interrompu ; 180 s au plus) |
    | `statpulse.seal` | 00:05 | hash du ou des jours écoulés |
    | `statpulse.weekly_retrain` | lundi 04:00 | préparé, désactivé |
 
@@ -54,10 +55,31 @@ ADR 0006).
    - une limite de plan (saison refusée par le plan gratuit) est notée dans `errors`, et la
      tâche continue.
 
-   La synchronisation de nuit coûte au plus 10 appels (3 jours de matchs et 7 compétitions
-   d'absences). Le règlement ne coûte un appel que si un résultat dû manque, au plus 8 par jour
-   et par date de match. Un quota atteint pendant cette resynchronisation n'empêche pas de
-   régler ce qui est déjà en base.
+   La synchronisation de nuit coûte 10 appels (3 jours de matchs et 7 compétitions
+   d'absences). Avec le plan Pro s'y ajoutent un appel par lot de 20 matchs terminés à
+   détailler (en général un par compétition) et, une fois par an après le 1er juillet,
+   quelques centaines pour les stats joueurs de la saison écoulée. Le règlement ne coûte un
+   appel que si un résultat dû manque, au plus 8 par jour et par date de match. Un quota
+   atteint pendant cette resynchronisation n'empêche pas de régler ce qui est déjà en base.
+
+   Plan Pro (ADR 0016) : le plan est lu sur le compte (`/status`, gratuit) avant chaque tâche
+   qui appelle le fournisseur ; s'il est illisible, `API_SPORTS_PLAN` reste la valeur. Deux
+   exceptions :
+   - le recalcul H-45 le lit lui-même, dans le temps borné des compositions ; s'il est
+     illisible, ce passage se fait sans compositions ;
+   - le règlement et le rattrapage ne le lisent pas : leur resynchronisation par date n'en
+     dépend pas.
+
+   Les compositions coûtent un appel par lot de 20 matchs et par passage, dans l'heure qui précède
+   le coup d'envoi, jusqu'à ce que les deux équipes aient la leur. Les cotes coûtent environ
+   deux appels par match. Au total, quelques centaines d'appels par jour au plus, sur 7 500.
+
+   Le travail en base n'attend jamais le fournisseur. Le recalcul H-45, le règlement et le
+   rattrapage prennent un fournisseur « rapide » (requêtes de 10 s, sans nouvel essai), et
+   leurs appels préalables ont un temps borné : compositions et lecture du plan 60 s,
+   resynchronisation 180 s. Quota atteint, fournisseur en erreur ou muet, réponse de forme
+   inattendue : le recalcul et le règlement se font quand même, sur ce qui est en base. Sans
+   clé API aussi : le fournisseur n'est alors pas construit.
 6. **Idempotence** :
    - J-1 et H-45 passent par les gardes du journal : une ligne vivante par match, et un
      `supersede` seulement si les probabilités bougent ;
@@ -72,16 +94,18 @@ ADR 0006).
 
 ## Écarts
 
-- **Compositions officielles** : elles ne sont pas récupérées (plan gratuit). Le recalcul H-45
-  tourne donc toutes les 5 min jusqu'au coup d'envoi, sans attendre les compositions.
+- **Compositions officielles** : avec le plan gratuit, elles ne sont pas récupérées. Avec le
+  plan Pro, elles sont lues dans l'heure qui précède le coup d'envoi (ADR 0016). Dans les deux
+  cas, le recalcul H-45 tourne toutes les 5 min jusqu'au coup d'envoi sans les attendre. Les
+  compositions n'entrent pas dans les probabilités : un recalcul qui publie les voit dans
+  l'indice de confiance (`lineups_known`), mais seules elles ne font pas publier.
 - **« Stats de la veille »** :
-  - les statistiques de match (tirs cadrés) ne sont pas fournies par une route du plan gratuit
-    déjà branchée ;
-  - les statistiques joueurs par équipe coûtent environ 40 appels par compétition, ce qui est
-    incompatible avec 100 appels par jour.
-
-  Elles restent alimentées par le backfill (`ingest backfill`). Leur planification est à faire
-  avec le plan Pro.
+  - les tirs cadrés et les stats joueurs par match sont lus chaque nuit avec le plan Pro
+    (détail des matchs, ADR 0016) ;
+  - les statistiques joueurs de saison par équipe (quelques dizaines d'appels par compétition)
+    ne sont lues que pour la saison précédente : la couche absences pondère les joueurs par
+    cette saison-là. Le worker (plan Pro) la relit une fois après sa fin ; elle ne change plus
+    ensuite. Le backfill (`ingest backfill`) alimente les autres.
 - **Saisons** : la saison en cours est calculée depuis la date (bascule au 1er juillet). Avec le
   plan gratuit (saisons 2022 à 2024), les absences d'une saison récente sont refusées avant tout
   appel et notées.
