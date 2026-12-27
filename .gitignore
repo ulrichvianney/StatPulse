@@ -40,8 +40,8 @@ expo-env.d.ts
 *.pem
 *.mobileprovision
 # identifiants locaux d'eas credentials (mots de passe en clair) et clés de compte de service
-credentials.json
-credentials/
+/apps/mobile/credentials.json
+/apps/mobile/credentials/
 *service-account*.json
 android/
 ios/

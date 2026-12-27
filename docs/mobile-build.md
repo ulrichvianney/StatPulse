@@ -40,11 +40,11 @@ cd apps/mobile
 eas init                      # crée le projet et affiche son projectId
 ```
 
-`eas init` écrit le projectId (public) dans `app.json`, sous `expo.extra.eas.projectId` ; s'il
-n'y parvient pas à cause de la configuration dynamique, l'y recopier à la main. S'il a aussi
-ajouté `extra.variant`, le retirer : cette valeur est calculée par `app.config.ts`. `app.json`
-entre ensuite dans le dépôt par une branche et une PR. Puis, pour chaque environnement EAS
-(`development`, `preview`, `production`), déclarer les variables publiques :
+`eas init` écrit dans `app.json` le projectId (public, sous `expo.extra.eas.projectId`), mais
+aussi `owner`, à garder (`app.config.ts` le lit), et `extra.variant`, à retirer (cette valeur
+est calculée par `app.config.ts`). `app.json` entre ensuite dans le dépôt par une branche et une
+PR. Puis, pour chaque environnement EAS (`development`, `preview`, `production`), déclarer les
+variables publiques :
 
 ```powershell
 eas env:create --name APP_BUNDLE_ID --value <identifiant> --environment production --visibility plaintext
@@ -62,8 +62,8 @@ iPhone »).
 EAS envoie l'arbre de travail tel quel, fichiers non suivis compris : seuls les chemins exclus
 par les `.gitignore` du dépôt restent sur le poste. Ni `.git/info/exclude` ni l'exclusion
 globale de git (`core.excludesFile`) ne sont lus, alors que `git status` masque ces fichiers.
-Le plus sûr est de construire depuis une copie propre, par exemple un worktree, depuis la
-racine du dépôt :
+Le plus sûr est de construire dans une copie propre, par exemple un worktree (commandes à
+lancer à la racine du dépôt) :
 
 ```powershell
 git fetch origin
@@ -72,10 +72,17 @@ cd ..\statpulse-build; pnpm install; cd apps/mobile
 # plus tard, pour le mettre à jour : git fetch origin; git checkout --detach origin/develop; pnpm install
 ```
 
-Depuis votre copie de travail, tout part chez EAS : les lignes `??` de `git status --short`,
-et les lignes `!!` de `git status --short --ignored` pour lesquelles
+Avant le premier build, `eas build:inspect` prépare en local l'archive exacte qu'EAS
+recevrait, sans rien envoyer : la parcourir, puis supprimer le dossier.
+
+```powershell
+eas build:inspect --platform ios --stage archive --profile development-device --output ..\..\..\eas-archive
+```
+
+Depuis votre copie de travail habituelle, partent aussi chez EAS : les lignes `??` de
+`git status --short`, et les lignes `!!` de `git status --short --ignored` pour lesquelles
 `git check-ignore -v <chemin>` cite `.git/info/exclude` ou le fichier global. Ce qui doit
-rester local va hors du dépôt ou dans un `.gitignore`.
+rester local va hors du dépôt, ou son chemin s'ajoute à un `.gitignore`.
 
 Avant la production, il faut :
 
@@ -105,11 +112,15 @@ Prérequis :
 - un abonnement Apple Developer Program et un compte Expo ;
 - `eas-cli` et le projectId dans `app.json` (voir « Premiers pas EAS ») ;
 - une copie propre et à jour de `develop` (voir le worktree plus haut), dépendances installées
-  (`pnpm install`) ;
+  (`pnpm install`), avec à sa racine une copie de votre `.env` pour l'API :
+  `Copy-Item ..\StatPulse\.env .env` depuis le worktree, `StatPulse` étant votre copie
+  habituelle (ignoré par git, ce fichier ne part pas chez EAS) ;
 - l'iPhone et le PC sur le même Wi-Fi.
 
 Les commandes `eas` se lancent depuis `apps/mobile`, par le titulaire des comptes : EAS demande
-lui-même l'identifiant Apple, le mot de passe et le code de validation.
+lui-même l'identifiant Apple, le mot de passe et le code de validation. L'API et Metro
+(étape 5) se lancent dans cette même copie, pour que le code servi corresponde au client
+construit ; le premier `uv run` y crée l'environnement Python.
 
 1. **Identifiant de l'app.** Le premier build enregistre `<APP_BUNDLE_ID>.dev` sur le compte
    Apple ou, sans `APP_BUNDLE_ID`, l'identifiant provisoire `app.statpulse.mobile.dev`. De
@@ -139,13 +150,14 @@ lui-même l'identifiant Apple, le mot de passe et le code de validation.
    Se connecter au compte Apple quand EAS le propose et vérifier que l'iPhone est coché : c'est
    ce build qui inscrit l'iPhone sur le compte Apple. EAS crée lui-même le certificat de
    distribution et le profil de provisionnement. La clé des notifications push peut attendre la
-   bêta. Sur un compte développeur récent, Apple peut mettre 24 à 72 h à accepter un nouvel
-   appareil : si l'app refuse ensuite de s'installer, relancer ce build plus tard.
+   bêta. Sur un compte développeur récent ou tout juste renouvelé, Apple peut mettre 24 à 72 h à
+   accepter un nouvel appareil : si le build échoue ou si l'app ne s'installe pas, relancer ce
+   build plus tard.
 
 4. **Installer.** À la fin du build, ouvrir sur l'iPhone le lien affiché par EAS (ou scanner son
-   QR code avec l'appareil photo), puis « Installer ». Au premier lancement, iOS 16 et suivants exigent
-   le mode développeur : Réglages > Confidentialité et sécurité > Mode développeur. L'activer,
-   redémarrer, puis confirmer « Activer ».
+   QR code avec l'appareil photo), puis « Installer ». Au premier lancement, iOS 16 et suivants
+   exigent le mode développeur : Réglages > Confidentialité et sécurité > Mode développeur.
+   L'activer, redémarrer, puis confirmer « Activer ».
 
 5. **Rendre l'API et Metro joignables depuis le Wi-Fi** (deux terminaux).
    - Adresse du PC : `ipconfig`, ligne « Adresse IPv4 » de la carte Wi-Fi (dans les exemples,
@@ -156,13 +168,15 @@ lui-même l'identifiant Apple, le mot de passe et le code de validation.
      refusé : Panneau de configuration > Pare-feu Windows Defender > Autoriser une application,
      « Modifier les paramètres » (droits administrateur), puis cocher « Privé » pour Python et
      Node.js.
-   - Terminal 1 : l'API, à la racine du dépôt. Il lui faut PostgreSQL et Redis démarrés, les
-     migrations appliquées, `JWT_SECRET` dans `.env` (sinon l'inscription répond 503) et des
-     matchs. Le plus simple est le mode démo, comme pour les tests Maestro
-     (`apps/mobile/.maestro/README.md`). Si le conteneur `api` de Docker Compose tourne,
-     l'arrêter d'abord (`docker compose --env-file .env -f infra/docker-compose.yml stop api`) :
-     il occupe déjà le port 8000. Par défaut, uvicorn n'écoute que `127.0.0.1`, invisible de
-     l'iPhone ; `--host` le fait écouter sur la seule carte Wi-Fi :
+   - Terminal 1 : l'API, à la racine de la copie. Il lui faut PostgreSQL et Redis démarrés, les
+     migrations appliquées, `JWT_SECRET` dans `.env` (32 caractères au moins, sinon
+     l'inscription répond 503) et des matchs déjà ingérés (`statpulse ingest backfill`) : le
+     mode démo rejoue ceux de la base, comme pour les tests Maestro
+     (`apps/mobile/.maestro/README.md`). Si le conteneur `api` de Docker Compose tourne, mieux
+     vaut l'arrêter (`docker compose --env-file .env -f infra/docker-compose.yml stop api`) : il
+     répond sur `localhost:8000`, et ce ne serait pas la même API que celle de l'iPhone. Par
+     défaut, uvicorn n'écoute que `127.0.0.1`, invisible de l'iPhone ; `--host` le fait écouter
+     sur la seule carte Wi-Fi :
 
      ```powershell
      $env:STATPULSE_MODE = "demo"
@@ -198,9 +212,9 @@ La connexion avec Apple demande en plus l'identifiant du client de développemen
 sans.
 
 Ainsi lancés, l'API et Metro sont joignables depuis tout le réseau local (Metro sert le code de
-l'app et des points de débogage) : les arrêter après la séance (Ctrl+C dans chaque terminal),
-et ne jamais les lancer ainsi sur un Wi-Fi public. Les autorisations du pare-feu et le profil
-« Privé » restent ensuite : les retirer au besoin depuis les mêmes écrans.
+l'app et des points d'accès de débogage) : les arrêter après la séance (Ctrl+C dans chaque
+terminal), et ne jamais les lancer ainsi sur un Wi-Fi public. Les autorisations du pare-feu et
+le profil « Privé » restent ensuite : les retirer au besoin depuis les mêmes écrans.
 
 ## Client de développement Android sous Windows
 
