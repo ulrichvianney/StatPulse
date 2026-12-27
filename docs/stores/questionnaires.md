@@ -190,26 +190,30 @@ Liens : Privacy Policy `https://[DOMAINE]/fr/legal/privacy` (obligatoire) ; Priv
   confidentialité (guideline 3.1.2) ; les pages légales du site sont encore marquées
   « [À COMPLÉTER] » et doivent l'être avant la soumission. À créer aussi dans les consoles :
   groupe d'abonnements Apple, nom affiché et description de chaque formule (FR et EN), capture
-  de l'écran d'abonnement pour la revue ; formules de base Google. Prix fixés dans les stores
-  (XOF ou XAF).
+  de l'écran d'abonnement pour la revue ; formules de base Google. Prix fixés dans les stores, pays par
+  pays (XOF ou XAF pour la bêta en Afrique francophone).
 - **URL d'assistance (Apple, obligatoire)** : `apple/<langue>/support_url.txt` pointe vers
   `https://[DOMAINE]/fr/support`, page qui n'existe pas encore : à créer (adresse de contact
   et lien « Donner un avis ») avant la soumission. `privacy_url.txt` donne la politique de
   confidentialité.
 - **Identifiant publicitaire (Google, App content → Advertising ID)** : Non. Vérifier dans le
   manifeste fusionné du build que la permission `com.google.android.gms.permission.AD_ID`
-  n'est ajoutée par aucune dépendance ; sinon la retirer (`tools:node="remove"`).
+  n'est ajoutée par aucune dépendance ; sinon la bloquer avec
+  `"android": { "blockedPermissions": [...] }` dans `app.json` (le dossier `android/` est
+  régénéré à chaque build : une retouche du manifeste ne tiendrait pas).
 - **Fonctions financières, santé, app gouvernementale, app d'actualités (Google, App content)** :
   aucune ; l'app n'est pas une app d'actualités.
 - **Photos et vidéos (Google, politique des autorisations)** : la capture jointe à un avis
   passe par le sélecteur de photos du système, sans autorisation d'accès à la galerie. Vérifier
   dans le manifeste fusionné qu'`expo-image-picker` n'ajoute ni `READ_MEDIA_IMAGES` ni
-  `READ_EXTERNAL_STORAGE` ni `CAMERA` (options du plugin) ; sinon Google exige une déclaration.
+  `READ_EXTERNAL_STORAGE` ni `CAMERA` (options du plugin, ou `blockedPermissions` dans
+  `app.json`) ; sinon Google exige une déclaration.
 - **Droits sur le contenu (Apple, Content Rights)** : l'app affiche du contenu de tiers (données
-  de matchs sous licence API-Sports, noms de clubs et de compétitions) : répondre Oui, avec les
-  droits nécessaires. Les logos des clubs (#85) demandent une vérification juridique avant le
+  de matchs fournies par API-Sports, noms de clubs et de compétitions) : répondre Oui, avec les
+  droits nécessaires. Vérifier que les conditions du plan API-Sports souscrit autorisent
+  l'affichage dans une app commerciale. Les logos des clubs (#85) demandent une vérification juridique avant le
   lancement public.
-- **Statut de professionnel (Apple, Digital Services Act)** : pour une diffusion dans l'Union
-  européenne, Apple demande si le compte est un professionnel (« trader ») ; avec des
+- **Statut de professionnel (Apple et Google, Digital Services Act)** : pour une diffusion dans
+  l'Union européenne, Apple comme Google Play demandent si le compte est un professionnel (« trader ») ; avec des
   abonnements payants, c'est le cas, et l'adresse, le téléphone et l'e-mail sont alors affichés
   sur la fiche. Sans effet pour TestFlight et pour les pays hors de l'UE.
