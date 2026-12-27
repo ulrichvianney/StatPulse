@@ -567,6 +567,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Feedback
+         * @description Enregistre un retour ; la capture facultative exige `consent: true`.
+         */
+        post: operations["sendFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/auth/login": {
         parameters: {
             query?: never;
@@ -924,6 +944,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Feedback
+         * @description Retours envoyés depuis l'app, du plus récent au plus ancien (pagination par `before_id`).
+         */
+        get: operations["adminFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/feedback/{feedback_id}/screenshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Feedback Screenshot
+         * @description Capture jointe au retour (réencodée par l'API à la réception).
+         */
+        get: operations["adminFeedbackScreenshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/beta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Beta
+         * @description Tableau de bord de la bêta. Testeurs et retours à l'heure réelle ; pronostics et track
+         *     record à l'heure de l'application (simulée en mode démo), rejeux exclus.
+         */
+        get: operations["adminBeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1185,6 +1266,82 @@ export interface components {
             /** Clv By Threshold */
             clv_by_threshold: components["schemas"]["BacktestClv"][];
         };
+        /** BetaDashboard */
+        BetaDashboard: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "normal" | "demo";
+            /**
+             * Now
+             * Format: date-time
+             * @description Heure de l'application (simulée en mode démo).
+             */
+            now: string;
+            testers: components["schemas"]["BetaTesters"];
+            predictions: components["schemas"]["BetaPredictions"];
+            track_record: components["schemas"]["TrackRecord"];
+            feedback: components["schemas"]["BetaFeedback"];
+        };
+        /** BetaFeedback */
+        BetaFeedback: {
+            /** Total */
+            total: number;
+            /** Last 7D */
+            last_7d: number;
+            /** With Screenshot */
+            with_screenshot: number;
+        };
+        /** BetaPredictions */
+        BetaPredictions: {
+            /**
+             * Published
+             * @description Pronostics publiés avant match (rejeux exclus).
+             */
+            published: number;
+            /** Published 7D */
+            published_7d: number;
+            /**
+             * Cancelled
+             * @description Lignes d'annulation du journal.
+             */
+            cancelled: number;
+            /** Last Published At */
+            last_published_at: string | null;
+            /** Last Sealed Day */
+            last_sealed_day: string | null;
+            /**
+             * Last External Day
+             * @description Dernier jour publié dans le dépôt public.
+             */
+            last_external_day: string | null;
+        };
+        /** BetaTesters */
+        BetaTesters: {
+            /** Accounts */
+            accounts: number;
+            /**
+             * Active 24H
+             * @description Comptes connectés à l'app ces dernières 24 h.
+             */
+            active_24h: number;
+            /**
+             * Active 7D
+             * @description Comptes connectés à l'app ces 7 derniers jours.
+             */
+            active_7d: number;
+            /**
+             * With Device
+             * @description Comptes avec au moins un appareil (notifications).
+             */
+            with_device: number;
+            /**
+             * Vip
+             * @description Droits VIP actifs (RevenueCat).
+             */
+            vip: number;
+        };
         /** CalibrationBucket */
         CalibrationBucket: {
             /** Range */
@@ -1441,6 +1598,91 @@ export interface components {
             label_en: string;
             /** Points */
             points: number;
+        };
+        /** FeedbackIn */
+        FeedbackIn: {
+            /** Message */
+            message: string;
+            /**
+             * App Version
+             * @description Version de l'app et numéro de build, ex. « 1.0.0 (12) ».
+             */
+            app_version: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+            /** @description Capture facultative, seulement avec l'accord explicite. */
+            screenshot?: components["schemas"]["FeedbackScreenshot"] | null;
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Screenshot
+             * @description Une capture a été enregistrée avec le retour.
+             */
+            screenshot: boolean;
+        };
+        /** FeedbackRow */
+        FeedbackRow: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Email
+             * @description E-mail du compte (absent : connexion Apple masquée).
+             */
+            email: string | null;
+            /** Message */
+            message: string;
+            /** App Version */
+            app_version: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+            /**
+             * Has Screenshot
+             * @description Capture lisible par /feedback/{id}/screenshot.
+             */
+            has_screenshot: boolean;
+            /**
+             * Screenshot Consent At
+             * @description Date de l'accord pour la capture.
+             */
+            screenshot_consent_at: string | null;
+        };
+        /** FeedbackScreenshot */
+        FeedbackScreenshot: {
+            /**
+             * Data
+             * @description Image PNG, JPEG ou WebP en base64 (réencodée en JPEG sans métadonnées).
+             */
+            data: string;
+            /**
+             * Consent
+             * @description Accord explicite de l'utilisateur pour envoyer cette capture.
+             * @constant
+             */
+            consent: true;
         };
         /** FixtureDetail */
         FixtureDetail: {
@@ -3408,6 +3650,51 @@ export interface operations {
             };
         };
     };
+    sendFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
+                };
+            };
+            /** @description Non authentifié */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Valeur refusée (message, version, capture) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plus de 10 retours sur 24 heures */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     adminLogin: {
         parameters: {
             query?: never;
@@ -3953,6 +4240,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminFeedback: {
+        parameters: {
+            query?: {
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminFeedbackScreenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedback_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capture, JPEG sans métadonnées */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Retour inconnu ou sans capture */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminBeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetaDashboard"];
                 };
             };
         };

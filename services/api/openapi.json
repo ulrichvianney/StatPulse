@@ -1290,6 +1290,47 @@
         }
       }
     },
+    "/v1/me/feedback": {
+      "post": {
+        "tags": [
+          "comptes"
+        ],
+        "summary": "Send Feedback",
+        "description": "Enregistre un retour ; la capture facultative exige `consent: true`.",
+        "operationId": "sendFeedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Non authentifié"
+          },
+          "422": {
+            "description": "Valeur refusée (message, version, capture)"
+          },
+          "429": {
+            "description": "Plus de 10 retours sur 24 heures"
+          }
+        }
+      }
+    },
     "/v1/admin/auth/login": {
       "post": {
         "tags": [
@@ -2158,6 +2199,136 @@
           }
         }
       }
+    },
+    "/v1/admin/feedback": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Feedback",
+        "description": "Retours envoyés depuis l'app, du plus récent au plus ancien (pagination par `before_id`).",
+        "operationId": "adminFeedback",
+        "parameters": [
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedbackRow"
+                  },
+                  "title": "Response Adminfeedback"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/feedback/{feedback_id}/screenshot": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Feedback Screenshot",
+        "description": "Capture jointe au retour (réencodée par l'API à la réception).",
+        "operationId": "adminFeedbackScreenshot",
+        "parameters": [
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Feedback Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Capture, JPEG sans métadonnées",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "description": "Retour inconnu ou sans capture"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/beta": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Beta",
+        "description": "Tableau de bord de la bêta. Testeurs et retours à l'heure réelle ; pronostics et track\nrecord à l'heure de l'application (simulée en mode démo), rejeux exclus.",
+        "operationId": "adminBeta",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetaDashboard"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2776,6 +2947,171 @@
           "clv_by_threshold"
         ],
         "title": "BacktestValueBets"
+      },
+      "BetaDashboard": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "demo"
+            ],
+            "title": "Mode"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Now",
+            "description": "Heure de l'application (simulée en mode démo)."
+          },
+          "testers": {
+            "$ref": "#/components/schemas/BetaTesters"
+          },
+          "predictions": {
+            "$ref": "#/components/schemas/BetaPredictions"
+          },
+          "track_record": {
+            "$ref": "#/components/schemas/TrackRecord"
+          },
+          "feedback": {
+            "$ref": "#/components/schemas/BetaFeedback"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "now",
+          "testers",
+          "predictions",
+          "track_record",
+          "feedback"
+        ],
+        "title": "BetaDashboard"
+      },
+      "BetaFeedback": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "last_7d": {
+            "type": "integer",
+            "title": "Last 7D"
+          },
+          "with_screenshot": {
+            "type": "integer",
+            "title": "With Screenshot"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "last_7d",
+          "with_screenshot"
+        ],
+        "title": "BetaFeedback"
+      },
+      "BetaPredictions": {
+        "properties": {
+          "published": {
+            "type": "integer",
+            "title": "Published",
+            "description": "Pronostics publiés avant match (rejeux exclus)."
+          },
+          "published_7d": {
+            "type": "integer",
+            "title": "Published 7D"
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "description": "Lignes d'annulation du journal."
+          },
+          "last_published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Published At"
+          },
+          "last_sealed_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sealed Day"
+          },
+          "last_external_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last External Day",
+            "description": "Dernier jour publié dans le dépôt public."
+          }
+        },
+        "type": "object",
+        "required": [
+          "published",
+          "published_7d",
+          "cancelled",
+          "last_published_at",
+          "last_sealed_day",
+          "last_external_day"
+        ],
+        "title": "BetaPredictions"
+      },
+      "BetaTesters": {
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "title": "Accounts"
+          },
+          "active_24h": {
+            "type": "integer",
+            "title": "Active 24H",
+            "description": "Comptes connectés à l'app ces dernières 24 h."
+          },
+          "active_7d": {
+            "type": "integer",
+            "title": "Active 7D",
+            "description": "Comptes connectés à l'app ces 7 derniers jours."
+          },
+          "with_device": {
+            "type": "integer",
+            "title": "With Device",
+            "description": "Comptes avec au moins un appareil (notifications)."
+          },
+          "vip": {
+            "type": "integer",
+            "title": "Vip",
+            "description": "Droits VIP actifs (RevenueCat)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "accounts",
+          "active_24h",
+          "active_7d",
+          "with_device",
+          "vip"
+        ],
+        "title": "BetaTesters"
       },
       "CalibrationBucket": {
         "properties": {
@@ -3438,6 +3774,175 @@
           "points"
         ],
         "title": "FactorPlayer"
+      },
+      "FeedbackIn": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "app_version": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[0-9A-Za-z.()+ -]+$",
+            "title": "App Version",
+            "description": "Version de l'app et numéro de build, ex. « 1.0.0 (12) »."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          },
+          "screenshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackScreenshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Capture facultative, seulement avec l'accord explicite."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "app_version",
+          "platform"
+        ],
+        "title": "FeedbackIn"
+      },
+      "FeedbackOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "title": "Screenshot",
+            "description": "Une capture a été enregistrée avec le retour."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "screenshot"
+        ],
+        "title": "FeedbackOut"
+      },
+      "FeedbackRow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "E-mail du compte (absent : connexion Apple masquée)."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "app_version": {
+            "type": "string",
+            "title": "App Version"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          },
+          "has_screenshot": {
+            "type": "boolean",
+            "title": "Has Screenshot",
+            "description": "Capture lisible par /feedback/{id}/screenshot."
+          },
+          "screenshot_consent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Consent At",
+            "description": "Date de l'accord pour la capture."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "user_id",
+          "email",
+          "message",
+          "app_version",
+          "platform",
+          "has_screenshot",
+          "screenshot_consent_at"
+        ],
+        "title": "FeedbackRow"
+      },
+      "FeedbackScreenshot": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "maxLength": 8388608,
+            "minLength": 1,
+            "title": "Data",
+            "description": "Image PNG, JPEG ou WebP en base64 (réencodée en JPEG sans métadonnées)."
+          },
+          "consent": {
+            "type": "boolean",
+            "const": true,
+            "title": "Consent",
+            "description": "Accord explicite de l'utilisateur pour envoyer cette capture."
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "consent"
+        ],
+        "title": "FeedbackScreenshot"
       },
       "FixtureDetail": {
         "properties": {
