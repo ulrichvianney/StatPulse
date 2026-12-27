@@ -8,6 +8,7 @@ locale en mode démo.
 | `01-sans-compte.yaml` | Premier lancement, matchs du jour, fiche complète d'un match découverte, match VIP verrouillé, track record réel et backtest, écran VIP sans clé. |
 | `02-inscription.yaml` | Inscription par e-mail (majeur, pays choisi), déconnexion, reconnexion, suppression en deux temps, connexion refusée ensuite. |
 | `03-avis.yaml` | Inscription, Compte → Donner un avis : message vide refusé, envoi confirmé, suppression du compte jetable. |
+| `04-jours-calendrier.yaml` | Barre des jours (demain, retour à aujourd'hui), calendrier (jours avec matchs marqués, changement de mois, jour choisi, fermeture), logo ou initiales des clubs. |
 
 ## Lancer (PowerShell)
 
