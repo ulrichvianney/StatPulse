@@ -293,6 +293,13 @@ async def attempt_limit(request: Request, key: str, limit: int, *, window_second
     await _limit(runtime(request), key, limit, window_seconds=window_seconds)
 
 
+async def media_rate_limit(request: Request) -> None:
+    """Images (logos) : compteur à part et plus large que celui des routes JSON, par IP."""
+    rt = runtime(request)
+    key = f"rl-media:{client_key(request, rt.settings)}"
+    await _limit(rt, key, rt.settings.api_media_rate_limit_per_minute)
+
+
 async def refresh_rate_limit(request: Request) -> None:
     """Rafraîchissement : limite à part et plus large (NAT mobile : beaucoup d'apps par IP)."""
     rt = runtime(request)
@@ -337,6 +344,11 @@ def json_response(
     if _matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=out)
     return Response(body, media_type="application/json", headers=out)
+
+
+def not_modified(request: Request, etag: str) -> bool:
+    """Vrai si le client a déjà cette version (If-None-Match)."""
+    return _matches(request.headers.get("if-none-match"), etag)
 
 
 def _matches(header: str | None, etag: str) -> bool:

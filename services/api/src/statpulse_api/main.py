@@ -15,6 +15,7 @@ from statpulse_api.admin_routes import router as admin_router
 from statpulse_api.auth import IdTokenVerifier
 from statpulse_api.feedback import router as feedback_router
 from statpulse_api.me import router as me_router
+from statpulse_api.media import router as media_router
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
 from statpulse_core.clock import Mode
@@ -109,6 +110,7 @@ def create_app(
         )
 
     app.include_router(router)
+    app.include_router(media_router)
     app.include_router(accounts_router)
     app.include_router(account_email_router)
     app.include_router(me_router)
