@@ -144,7 +144,8 @@ async def send_feedback(
         except ScreenshotError as exc:
             raise HTTPException(422, str(exc)) from exc
     # recompté sous verrou du compte : deux envois simultanés passent l'un après l'autre
-    user = await session.get(User, user_id, with_for_update=True)
+    # (FOR NO KEY UPDATE : sessions et appareils du compte ne sont pas bloqués)
+    user = await session.get(User, user_id, with_for_update={"key_share": True})
     if user is None:
         raise HTTPException(401, "compte introuvable", headers={"WWW-Authenticate": "Bearer"})
     now = real_now()

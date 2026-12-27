@@ -39,8 +39,8 @@ galerie peut aussi porter la position et le modèle de l'appareil dans ses méta
      L'API enregistre un JPEG neuf **sans aucune métadonnée** (ni EXIF, ni XMP, ni profil ICC,
      ni commentaire). Le back-office n'affiche que ce JPEG, jamais le fichier reçu.
    - Coût borné : deux réencodages à la fois par processus, hors de la boucle d'événements et
-     sans garder de connexion à la base ; 20 envois avec capture par compte et par jour, refusés
-     compris (compteur incrémenté avant le décodage). Un fichier malformé donne un 422, jamais
+     sans garder de connexion à la base ; 20 envois avec capture par compte et par jour UTC
+     (fenêtre fixe), refusés compris (compteur incrémenté avant le décodage). Un fichier malformé donne un 422, jamais
      une erreur 500.
    - Caddy plafonne le corps des requêtes de l'API à 10 Mo.
 3. **Back-office** (rôle `viewer`, comme la liste des comptes) :

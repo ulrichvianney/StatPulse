@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import struct
+import zlib
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -247,16 +249,30 @@ def test_transparent_pixels_do_not_reveal_hidden_colours() -> None:
     assert isinstance(shown, tuple) and shown[0] > 200 and shown[2] < 60
 
 
-def test_any_decoder_error_becomes_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fichier malformé que Pillow signale autrement (SyntaxError « broken PNG file »…) :
-    refus 422, jamais une erreur 500."""
+def _broken_png() -> bytes:
+    """PNG dont le bloc qui suit le premier IDAT a un type invalide : Pillow lève
+    SyntaxError (« broken PNG file ») en le décodant."""
 
-    def broken(self: Image.Image, *args: Any, **kwargs: Any) -> None:
-        raise SyntaxError("broken PNG file")
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
 
-    monkeypatch.setattr(Image.Image, "thumbnail", broken)
+    header = struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0)
+    stream = zlib.compress(b"".join(b"\x00" + bytes([i, 50, 90]) * 64 for i in range(64)))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", stream[:20])
+        + chunk(b"\x00\x01!!", stream[20:])
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_any_decoder_error_becomes_a_refusal() -> None:
+    """Fichier malformé que Pillow signale autrement qu'en OSError : refus, jamais une
+    erreur 500."""
     with pytest.raises(ScreenshotError, match="illisible"):
-        reencode(_image("PNG"))
+        reencode(_broken_png())
 
 
 # --------------------------------------------------------------------------- envoi
@@ -352,6 +368,9 @@ async def test_refused_screenshots_count_as_attempts(api: Clients) -> None:
     for _ in range(MAX_SCREENSHOT_ATTEMPTS):
         r = await client.post("/v1/me/feedback", json=_body(screenshot=bad), headers=user)
         assert r.status_code == 422
+    broken = {"data": _b64(_broken_png()), "consent": True}
+    r = await client.post("/v1/me/feedback", json=_body(screenshot=broken), headers=user)
+    assert r.status_code == 429  # au-delà des 20 essais du jour, même un fichier malformé
     good = {"data": _b64(_image()), "consent": True}
     r = await client.post("/v1/me/feedback", json=_body(screenshot=good), headers=user)
     assert r.status_code == 429
