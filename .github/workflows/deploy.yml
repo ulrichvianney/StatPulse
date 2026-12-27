@@ -133,16 +133,18 @@ jobs:
           } > ~/.ssh/config
 
       # Les arguments de ssh sont développés ici, côté runner (voulu : la commande imposée du
-      # serveur les relit dans SSH_ORIGINAL_COMMAND et les valide).
+      # serveur les relit dans SSH_ORIGINAL_COMMAND et les valide). Chaque fichier part avec
+      # son empreinte SHA-256 : un transfert coupé n'installe jamais un fichier tronqué.
       - name: Fichiers du serveur (liste blanche de la commande imposée)
         run: |
-          # shellcheck disable=SC2029
-          for f in compose.prod.yml Caddyfile; do
-            ssh statpulse put "$f" < "infra/$f"
-          done
-          # shellcheck disable=SC2029
-          for f in deploy.sh backup.sh restore.sh compose.sh; do
-            ssh statpulse put "server/$f" < "infra/server/$f"
+          upload() { # $1 : fichier du dépôt, $2 : chemin sur le serveur
+            # shellcheck disable=SC2029
+            ssh statpulse put "$2" "$(sha256sum < "$1" | cut -d' ' -f1)" < "$1"
+          }
+          upload infra/compose.prod.yml compose.prod.yml
+          upload infra/Caddyfile caddy/Caddyfile
+          for f in lib.sh deploy.sh backup.sh restore.sh compose.sh; do
+            upload "infra/server/$f" "server/$f"
           done
 
       - name: Accès du serveur au registre (jeton de ce job, effacé à la fin)

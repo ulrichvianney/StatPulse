@@ -32,7 +32,9 @@ services:
       API_DOMAIN: ${API_DOMAIN:?API_DOMAIN manquant dans .env}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL manquant dans .env}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # le dossier, pas le fichier seul : un Caddyfile remplacé (nouvel inode) reste visible
+      # du conteneur, et deploy.sh le recharge (caddy reload)
+      - ./caddy:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge]
@@ -82,6 +84,7 @@ services:
       - --no-server-header
       - --timeout-graceful-shutdown
       - "20"
+    stop_grace_period: 25s # au-delà de l'arrêt gracieux d'uvicorn (10 s par défaut sinon)
     networks: [edge, data]
     depends_on:
       postgres:
@@ -150,7 +153,8 @@ services:
     networks: [data]
     shm_size: 256mb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # en TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10

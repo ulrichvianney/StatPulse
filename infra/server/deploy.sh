@@ -1,34 +1,46 @@
 #!/usr/bin/env bash
 # Met en service une version déjà construite par la CI (docs/adr/0015) :
-#   1. tire les images de la version (registre) ;
-#   2. sauvegarde la base hors serveur (dès qu'elle tourne : obligatoire) ;
+#   1. vérifie le Caddyfile et tire les images de la version (registre) ;
+#   2. sauvegarde la base hors serveur (obligatoire dès la deuxième version) ;
 #   3. applique les migrations Alembic (sauf retour vers une version antérieure) ;
-#   4. redémarre les services sur la nouvelle version ;
+#   4. redémarre les services sur la nouvelle version et recharge Caddy ;
 #   5. vérifie la santé (conteneurs, puis /health public en HTTPS).
-# Si la santé échoue, les conteneurs reviennent à la version précédente (la base, elle, garde
-# ses migrations : elles doivent rester compatibles avec la version précédente).
+# Au moindre échec, les fichiers de la version précédente (compose.prod.yml, Caddyfile) sont
+# remis en place et, si les conteneurs ont été touchés, ils reviennent à cette version. La
+# base garde ses migrations : elles doivent rester compatibles avec la version précédente
+# (expand/contract).
+# Un seul déploiement à la fois ; une session SSH coupée ne l'interrompt pas (journal complet
+# dans deploy-logs/, résumé dans releases.log).
 #
 # Usage : deploy.sh v1.2.3          (CI, ou retour arrière manuel : deploy.sh v1.2.2)
 set -Eeuo pipefail
+trap '' HUP # avant tout : hérité par tee et par les commandes lancées
 TAG="${1:-}"
 ROOT="${STATPULSE_ROOT:-/opt/statpulse}"
 cd "$ROOT"
+# shellcheck source=lib.sh
+. "$ROOT/server/lib.sh"
 
 if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   echo "usage : deploy.sh vX.Y.Z (version invalide : '$TAG')" >&2
   exit 2
 fi
 
-env_value() { # lit une variable de .env sans l'exécuter (un .env n'est pas un script shell)
-  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
-}
+exec 9>"$ROOT/.deploy.lock"
+flock -n 9 || { echo "un déploiement est déjà en cours" >&2; exit 1; }
 
-PREVIOUS=""
+# journal complet : tee -p continue d'écrire le fichier si la session SSH disparaît
+mkdir -p deploy-logs releases
+exec > >(tee -p -a "deploy-logs/$(date -u +%Y%m%dT%H%M%SZ)-$TAG.log") 2>&1
+# shellcheck disable=SC2012
+ls -1t deploy-logs/*.log 2>/dev/null | tail -n +21 | xargs -r rm -f || true
+
+PREVIOUS="" OWNER_FROM_FILE=""
 if [[ -f release.env ]]; then
-  PREVIOUS="$(sed -n 's/^IMAGE_TAG=//p' release.env | tail -n 1)"
-  OWNER_FROM_FILE="$(sed -n 's/^IMAGE_OWNER=//p' release.env | tail -n 1)"
+  PREVIOUS="$(load_env release.env && printf '%s' "${IMAGE_TAG:-}")" || exit 1
+  OWNER_FROM_FILE="$(load_env release.env && printf '%s' "${IMAGE_OWNER:-}")" || exit 1
 fi
-export IMAGE_OWNER="${IMAGE_OWNER:-${OWNER_FROM_FILE:-}}"
+export IMAGE_OWNER="${IMAGE_OWNER:-$OWNER_FROM_FILE}"
 export REGISTRY="${REGISTRY:-ghcr.io}"
 if [[ -z "$IMAGE_OWNER" ]]; then
   echo "IMAGE_OWNER inconnu (propriétaire du dépôt GitHub, en minuscules)" >&2
@@ -36,9 +48,58 @@ if [[ -z "$IMAGE_OWNER" ]]; then
 fi
 
 compose() { docker compose --env-file .env -f compose.prod.yml "$@"; }
+write_release() { # version lancée : server/compose.sh (journaux, sauvegarde nocturne) la suit
+  printf 'IMAGE_TAG=%s\nIMAGE_OWNER=%s\nREGISTRY=%s\n' "$1" "$IMAGE_OWNER" "$REGISTRY" >release.env.tmp
+  mv release.env.tmp release.env
+}
+caddy_reload() { # le Caddyfile est monté par son dossier : la nouvelle version est visible
+  local _
+  for _ in 1 2 3 4 5 6 7 8 9 10; do # Caddy tout juste relancé : API d'administration pas prête
+    compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile && return 0
+    sleep 3
+  done
+  return 1
+}
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+stage="files" # files : seuls les fichiers ont changé ; containers : conteneurs relancés
+rollback() {
+  local status=$?
+  trap - EXIT
+  set +e # le retour arrière va jusqu'au bout, même si une étape échoue
+  ((status != 0)) || exit 0
+  echo "!! Échec du déploiement de $TAG" >&2
+  local running="$TAG (en échec)"
+  if [[ "$stage" == "files" ]]; then running="${PREVIOUS:-aucune}"; fi
+  if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$TAG" ]]; then
+    if [[ -d "releases/$PREVIOUS" ]]; then
+      cp "releases/$PREVIOUS/compose.prod.yml" compose.prod.yml
+      cp "releases/$PREVIOUS/Caddyfile" caddy/Caddyfile
+      echo "!! Fichiers de $PREVIOUS remis en place" >&2
+    else
+      echo "!! Fichiers de $PREVIOUS introuvables (releases/) : ceux de $TAG restent" >&2
+    fi
+    if [[ "$stage" == "containers" ]]; then
+      echo "!! Retour des conteneurs à $PREVIOUS (la base garde ses migrations)" >&2
+      export IMAGE_TAG="$PREVIOUS"
+      write_release "$PREVIOUS"
+      if compose up -d --remove-orphans && caddy_reload; then
+        running="$PREVIOUS"
+      else
+        echo "!! Retour arrière incomplet : intervenir à la main (server/compose.sh ps)" >&2
+      fi
+    fi
+  fi
+  printf '%s ÉCHEC %s (en service : %s)\n' "$(now)" "$TAG" "$running" >>releases.log
+  exit "$status"
+}
+trap rollback EXIT
 
 echo "== Version demandée : $TAG (en service : ${PREVIOUS:-aucune})"
 export IMAGE_TAG="$TAG"
+
+echo "== Caddyfile"
+compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
 echo "== Images"
 if ! compose pull --quiet; then
@@ -52,15 +113,17 @@ if ! compose pull --quiet; then
   echo "registre injoignable : images locales de $TAG utilisées"
 fi
 
-if [[ -z "$(compose ps -q --status running postgres)" ]]; then
-  echo "== Sauvegarde avant migration : aucune base en service (premier déploiement)"
-else
-  # obligatoire dès que la base tourne : pas de migration sans sauvegarde fraîche hors serveur
+if [[ -n "$PREVIOUS" ]]; then
+  # une version a déjà tourné : pas de migration sans sauvegarde fraîche hors serveur, même
+  # si la pile est arrêtée (PostgreSQL est relancé pour la sauvegarde)
   echo "== Sauvegarde avant migration"
+  compose up -d --wait --wait-timeout 180 postgres
   server/backup.sh "pre-$TAG" || {
     echo "!! Sauvegarde impossible : déploiement annulé (vérifier backup.env)" >&2
     exit 1
   }
+else
+  echo "== Sauvegarde avant migration : aucune (première version, base vide)"
 fi
 
 older() { # vrai si la version $1 est antérieure à $2 (X.Y.Z comparés, suffixes -rc… ignorés)
@@ -77,7 +140,10 @@ else
 fi
 
 echo "== Mise en service"
+stage="containers"
+write_release "$TAG"
 compose up -d --remove-orphans
+caddy_reload
 
 healthy() { # vrai quand api, worker et web sont « healthy »
   local name id state
@@ -95,7 +161,7 @@ for _ in $(seq 1 36); do # jusqu'à 6 minutes (le contrôle du worker passe tout
   sleep 10
 done
 
-API_DOMAIN="$(env_value API_DOMAIN)"
+API_DOMAIN="$(compose exec -T caddy printenv API_DOMAIN 2>/dev/null || true)"
 if [[ -n "$ok" && -n "$API_DOMAIN" ]]; then
   for _ in $(seq 1 12); do # certificat HTTPS éventuellement en cours d'émission
     if curl -fsS -m 10 "https://$API_DOMAIN/health" >/dev/null; then ok=2; break; fi
@@ -106,22 +172,22 @@ fi
 if [[ "$ok" != "2" ]]; then
   echo "!! Santé KO pour $TAG" >&2
   compose ps >&2 || true
-  if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$TAG" ]]; then
-    echo "!! Retour des conteneurs à $PREVIOUS (la base garde ses migrations)" >&2
-    export IMAGE_TAG="$PREVIOUS"
-    compose up -d --remove-orphans
-  fi
-  exit 1
+  exit 1 # retour arrière : rollback
 fi
 
-printf 'IMAGE_TAG=%s\nIMAGE_OWNER=%s\nREGISTRY=%s\n' "$TAG" "$IMAGE_OWNER" "$REGISTRY" > release.env.tmp
-mv release.env.tmp release.env
-printf '%s %s (précédente : %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TAG" "${PREVIOUS:-aucune}" >> releases.log
+# fichiers de cette version, pour un retour arrière ultérieur (10 dernières versions)
+mkdir -p "releases/$TAG"
+cp compose.prod.yml "releases/$TAG/compose.prod.yml"
+cp caddy/Caddyfile "releases/$TAG/Caddyfile"
+# shellcheck disable=SC2012
+ls -1dt releases/v*/ 2>/dev/null | tail -n +11 | xargs -r rm -rf || true
+printf '%s %s (précédente : %s)\n' "$(now)" "$TAG" "${PREVIOUS:-aucune}" >>releases.log
+trap - EXIT
 
 # Disque : on garde les images de cette version et de la précédente (retour arrière possible
 # même sans registre), les autres versions sont supprimées.
 keep="$TAG|${PREVIOUS:-$TAG}"
 docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "reference=$REGISTRY/$IMAGE_OWNER/statpulse-*" \
   | grep -Ev ":(${keep//./\\.})$" | xargs -r docker image rm >/dev/null 2>&1 || true
-docker image prune -f >/dev/null
+docker image prune -f >/dev/null || true
 echo "== $TAG en service"

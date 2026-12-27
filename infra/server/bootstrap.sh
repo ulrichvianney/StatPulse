@@ -6,6 +6,8 @@
 #   sudo ADMIN_SSH_KEY="ssh-ed25519 AAAA... moi@pc" \
 #        CI_SSH_KEY="ssh-ed25519 AAAA... statpulse-ci" \
 #        bash bootstrap.sh
+# Après le premier passage, root ne se connecte plus en SSH : relancer depuis le compte de
+# déploiement (sudo bash bootstrap.sh), les clés déjà installées restent.
 #
 # Variables :
 #   ADMIN_SSH_KEY   clé PUBLIQUE de l'administrateur (shell complet) ; obligatoire au premier
@@ -39,7 +41,7 @@ warn() { printf '!! %s\n' "$*" >&2; }
 die() { printf '!! %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "à lancer en root (sudo bash bootstrap.sh)"
-for f in deploy.sh backup.sh restore.sh compose.sh ssh-gate.sh env.production.example backup.env.example; do
+for f in lib.sh deploy.sh backup.sh restore.sh compose.sh ssh-gate.sh env.production.example backup.env.example; do
   [[ -f "$HERE/$f" ]] || die "fichier manquant à côté du script : $f (copier tout infra/server)"
 done
 [[ "$DEPLOY_USER" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "DEPLOY_USER invalide"
@@ -123,7 +125,8 @@ fi
 
 # --------------------------------------------------------------------------- /opt/statpulse
 step "Dossier $ROOT"
-install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT" "$ROOT/server"
+install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT" "$ROOT/server" "$ROOT/caddy"
+install -m 644 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$HERE/lib.sh" "$ROOT/server/lib.sh"
 for f in deploy.sh backup.sh restore.sh compose.sh; do
   install -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$HERE/$f" "$ROOT/server/$f"
 done
@@ -208,7 +211,7 @@ if [[ "$SWAP_SIZE" != "0" ]] && [[ -z "$(swapon --show --noheadings)" ]]; then
 fi
 
 # --------------------------------------------------------------------------- sauvegardes
-step "Sauvegarde nocturne (02:30 UTC)"
+step "Sauvegarde nocturne (00:45 UTC, après le scellement du journal)"
 cat >/etc/systemd/system/statpulse-backup.service <<EOF
 [Unit]
 Description=Sauvegarde chiffrée de la base StatPulse (hors serveur)
@@ -225,8 +228,8 @@ cat >/etc/systemd/system/statpulse-backup.timer <<'EOF'
 Description=Sauvegarde nocturne de la base StatPulse
 
 [Timer]
-OnCalendar=*-*-* 02:30:00 UTC
-RandomizedDelaySec=10m
+OnCalendar=*-*-* 00:45:00 UTC
+RandomizedDelaySec=5m
 Persistent=true
 
 [Install]

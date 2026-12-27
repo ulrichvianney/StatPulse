@@ -173,6 +173,24 @@ jobs:
           shellcheck --version
           shellcheck --severity=warning infra/server/*.sh
 
+      - name: Fonctions communes du serveur (lib.sh)
+        run: |
+          # shellcheck source=/dev/null
+          . infra/server/lib.sh
+          # fichier NOM=valeur lu sans être exécuté : espaces, guillemets, commentaires
+          printf '%s\n' '# commentaire' '' 'KEYS=age1aaa age1bbb' 'QUOTED="a # b"' \
+            'NOTE=valeur # note' 'SPACES=  x  ' 'EMPTY=' > "$RUNNER_TEMP/ok.env"
+          load_env "$RUNNER_TEMP/ok.env"
+          [[ "$KEYS" == "age1aaa age1bbb" && "$QUOTED" == "a # b" && "$NOTE" == "valeur" ]]
+          [[ "$SPACES" == "x" && -z "$EMPTY" ]]
+          printf 'PAS UNE LIGNE\n' > "$RUNNER_TEMP/bad.env"
+          if load_env "$RUNNER_TEMP/bad.env"; then echo "::error::ligne invalide acceptée"; exit 1; fi
+          # journal de production plus récent que la sauvegarde : détecté (restore.sh)
+          [[ "$(ledger_loss 12 2027-01-03 9 2027-01-02)" == 3 ]]
+          [[ "$(ledger_loss 9 2027-01-03 9 -)" == 0 ]]
+          if ledger_loss 9 2027-01-02 9 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
+          if ledger_loss 0 - 16 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
+
   images:
     # Les images de production se construisent (sans être poussées) : un Dockerfile cassé se
     # voit dans la PR. Sur un tag, deploy.yml les construit et les pousse lui-même.
@@ -203,7 +221,8 @@ jobs:
               docker network create smoke
               docker run -d --name pg --network smoke -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci \
                 -e POSTGRES_DB=ci postgres:16
-              for _ in $(seq 1 30); do docker exec pg pg_isready -U ci -d ci >/dev/null 2>&1 && break; sleep 1; done
+              # en TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket
+              for _ in $(seq 1 30); do docker exec pg pg_isready -h 127.0.0.1 -U ci -d ci >/dev/null 2>&1 && break; sleep 1; done
               db=postgresql+asyncpg://ci:ci@pg:5432/ci
               docker run --rm --network smoke -e DATABASE_URL="$db" statpulse-api:ci alembic upgrade head
               docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
@@ -250,9 +269,11 @@ jobs:
       - name: Serveur simulé (/opt/statpulse)
         run: |
           root="$STATPULSE_ROOT"
-          mkdir -p "$root/server" "$RUNNER_TEMP/offsite"
-          cp infra/compose.prod.yml infra/Caddyfile "$root/"
-          cp infra/server/compose.sh infra/server/backup.sh infra/server/restore.sh "$root/server/"
+          mkdir -p "$root/server" "$root/caddy" "$RUNNER_TEMP/offsite"
+          cp infra/compose.prod.yml "$root/"
+          cp infra/Caddyfile "$root/caddy/"
+          cp infra/server/lib.sh infra/server/compose.sh infra/server/backup.sh infra/server/restore.sh \
+            "$root/server/"
           # valeurs tirées à chaque exécution : jamais de secret dans le dépôt
           pw=$(openssl rand -hex 16)
           echo "::add-mask::$pw"
@@ -272,9 +293,13 @@ jobs:
           # le runner) ; en production, aucun port (réseau interne)
           printf 'services:\n  postgres:\n    networks: [data, edge]\n    ports: ["127.0.0.1:55432:5432"]\n' \
             > "$root/compose.ci.yml"
+          # deux clés (principale et secours), écrites comme dans la doc : séparées par une
+          # espace, sans guillemets ; backup.env est lu sans être exécuté
           age-keygen -o "$RUNNER_TEMP/age.key" 2>/dev/null
+          age-keygen -o "$RUNNER_TEMP/age-secours.key" 2>/dev/null
           {
-            echo "BACKUP_AGE_RECIPIENTS=$(age-keygen -y "$RUNNER_TEMP/age.key")"
+            echo "# commentaire"
+            echo "BACKUP_AGE_RECIPIENTS=$(age-keygen -y "$RUNNER_TEMP/age.key") $(age-keygen -y "$RUNNER_TEMP/age-secours.key")"
             echo "BACKUP_REMOTE=offsite:$RUNNER_TEMP/offsite"
             echo "BACKUP_RETENTION_DAYS=30"
             echo "RCLONE_CONFIG_OFFSITE_TYPE=local"
@@ -304,19 +329,25 @@ jobs:
           ls -l "$RUNNER_TEMP/offsite"
           test ! -e "$old"
           set -- "$RUNNER_TEMP"/offsite/statpulse-*-ci.dump.age
-          test "$#" -eq 1 && test -s "$1"
+          [[ $# -eq 1 && -s $1 ]]
           # chiffré : en-tête age, aucune trace du format pg_dump (PGDMP)
           test "$(head -c 21 "$1")" = "age-encryption.org/v1"
           if grep -q PGDMP "$1"; then echo "::error::sauvegarde en clair"; exit 1; fi
+
+      - name: Image de l'API (vérification du journal par restore.sh, service migrate)
+        run: docker build -f infra/Dockerfile.api -t ghcr.io/ci/statpulse-api:v0.0.0-ci .
 
       - name: Restauration dans une base de test
         run: |
           restore="$STATPULSE_ROOT/server/restore.sh"
           refused() { if "$@"; then echo "::error::accepté à tort : $*"; exit 1; fi; }
-          # gardes : la production ne se remplace qu'avec --replace-production
+          # gardes : la production ne se remplace qu'avec --replace-production, jamais une
+          # base système
           refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse
           refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target "x;drop"
-          "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse_restore_test --no-verify
+          refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target postgres
+          # clé de secours : chaque destinataire déchiffre ; vérification du journal comprise
+          "$restore" --identity "$RUNNER_TEMP/age-secours.key" --latest --target statpulse_restore_test
 
       - name: Base restaurée identique (lignes, chaîne du journal, triggers)
         run: |
@@ -343,9 +374,21 @@ jobs:
       - name: Remplacement de la base de production (sinistre)
         run: |
           compose="$STATPULSE_ROOT/server/compose.sh"
-          # écriture après la sauvegarde : elle disparaît avec le remplacement
-          "$compose" exec -T postgres psql -U statpulse -d statpulse -v ON_ERROR_STOP=1 -c "CREATE TABLE ci_after_backup (x int)"
-          "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes --no-verify
-          test -z "$("$compose" exec -T postgres psql -U statpulse -d statpulse -At -c "SELECT to_regclass('public.ci_after_backup')")"
+          psql() { "$compose" exec -T postgres psql -U statpulse -v ON_ERROR_STOP=1 -At "$@"; }
+          # écriture après la sauvegarde : absente de la production restaurée, gardée dans
+          # l'ancienne base
+          psql -d statpulse -c "CREATE TABLE ci_after_backup (x int)"
+          # archive illisible (mauvaise clé) : la production n'est pas touchée
+          age-keygen -o "$RUNNER_TEMP/autre.key" 2>/dev/null
+          if "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/autre.key" --latest \
+              --replace-production --yes; then
+            echo "::error::archive illisible acceptée"; exit 1
+          fi
+          [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          [[ -z "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" ]]
+          old="$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")"
+          [[ -n "$old" && "$(psql -d "$old" -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]
           cd "$GITHUB_WORKSPACE"
           DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo

@@ -2,6 +2,8 @@
 # pour le site (avec /admin) et l'API. Domaines lus dans l'environnement du conteneur
 # (SITE_DOMAIN, API_DOMAIN, ACME_EMAIL : .env du serveur).
 # Pas de journal d'accès : aucune adresse IP de visiteur conservée par le proxy.
+# Sur le serveur : /opt/statpulse/caddy/Caddyfile, déposé par la CI, validé puis rechargé par
+# server/deploy.sh.
 {
 	email {$ACME_EMAIL}
 }

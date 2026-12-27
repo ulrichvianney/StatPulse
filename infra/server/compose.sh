@@ -7,10 +7,9 @@
 set -euo pipefail
 ROOT="${STATPULSE_ROOT:-/opt/statpulse}"
 cd "$ROOT"
+# shellcheck source=lib.sh
+. "$ROOT/server/lib.sh"
 if [[ -f release.env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  . ./release.env
-  set +a
+  load_env release.env
 fi
 exec docker compose --env-file .env -f compose.prod.yml "$@"
