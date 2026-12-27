@@ -5,6 +5,7 @@
 | Fiches FR et EN (titre, sous-titre, description, mots-clés, notes de version) | [`apps/mobile/store/`](../../apps/mobile/store/) |
 | Réponses aux questionnaires (classification d'âge, sécurité des données Google, confidentialité Apple) | [`questionnaires.md`](questionnaires.md) |
 | Captures d'écran à produire et icône définitive | [`captures.md`](captures.md) |
+| Revue d'accessibilité (lecteurs d'écran, texte agrandi) | [`accessibilite.md`](accessibilite.md) |
 
 ## Fiches
 
