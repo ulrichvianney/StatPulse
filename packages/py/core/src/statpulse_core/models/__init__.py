@@ -2,6 +2,7 @@
 
 from statpulse_core.models.accounts import (
     AuthIdentity,
+    EmailToken,
     Entitlement,
     RefreshToken,
     RevenueCatEvent,
@@ -72,6 +73,7 @@ __all__ = [
     "ANY",
     "Absence",
     "AuthIdentity",
+    "EmailToken",
     "Entitlement",
     "RefreshToken",
     "RevenueCatEvent",

@@ -95,7 +95,11 @@ async def register(
 async def login(request: Request, body: schemas.LoginRequest, session: Session) -> schemas.Tokens:
     settings = _settings(request)
     user = (
-        await session.execute(select(User).where(User.email == body.email.strip().lower()))
+        await session.execute(
+            # verrou : une réinitialisation du mot de passe en cours passe avant (aucun jeton
+            # créé avec l'ancien mot de passe ne survit à la révocation)
+            select(User).where(User.email == body.email.strip().lower()).with_for_update()
+        )
     ).scalar_one_or_none()
     if not await auth.verify_password(user.password_hash if user else None, body.password):
         raise HTTPException(401, "e-mail ou mot de passe incorrect")
@@ -123,8 +127,11 @@ async def _social(
             )
         )
     ).scalar_one_or_none()
+    email_hash = auth.email_hash(identity.email, settings)
     if found is not None:
         user_id = found.user_id
+        if email_hash and found.email_hash != email_hash:
+            found.email_hash = email_hash  # adresse changée chez le fournisseur, ou ancien compte
     else:  # première connexion : création du compte, profil obligatoire
         if body.birth_date is None or body.country is None:
             raise HTTPException(
@@ -138,7 +145,14 @@ async def _social(
         user = User(country=body.country, locale=body.locale, adult_confirmed_at=real_now())
         session.add(user)
         await session.flush()
-        session.add(AuthIdentity(user_id=user.id, provider=provider, subject=identity.subject))
+        session.add(
+            AuthIdentity(
+                user_id=user.id,
+                provider=provider,
+                subject=identity.subject,
+                email_hash=email_hash,
+            )
+        )
         try:
             await session.flush()
         except IntegrityError as exc:  # deux premières connexions simultanées
@@ -272,7 +286,7 @@ async def delete_me(user_id: CurrentUser, session: Session) -> Response:
 
 
 async def delete_account(
-    session: AsyncSession, user: User, *, source: Literal["self", "admin"]
+    session: AsyncSession, user: User, *, source: Literal["self", "web", "admin"]
 ) -> None:
     """Efface le compte et ses données personnelles ; garde une trace sans donnée personnelle
     (empreinte de l'identifiant, date, origine). L'appelant valide la transaction."""

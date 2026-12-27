@@ -230,9 +230,9 @@ function Backtest({ data, onRetry }: { data: BacktestData; onRetry: () => void }
       <View className="flex-row gap-3">
         <Stat testID="bt-favourite" label={t.trackRecord.favourite} value={percent(all.favourite_hit_rate, locale)} note={t.trackRecord.favouriteNote} />
         <Stat
-          label={fill(t.trackRecord.highConfidence, { p: percent(0.6, locale) })}
-          value={percent(all.confidence_60_plus.hit_rate, locale)}
-          note={fill(t.trackRecord.highConfidenceNote, { n: all.confidence_60_plus.matches.toLocaleString(tag) })}
+          label={fill(t.trackRecord.highConfidence, { p: percent(all.high_confidence.threshold, locale) })}
+          value={percent(all.high_confidence.hit_rate, locale)}
+          note={fill(t.trackRecord.highConfidenceNote, { n: all.high_confidence.matches.toLocaleString(tag) })}
         />
       </View>
       <Stat testID="bt-log-loss" label={t.trackRecord.logLoss} value={decimal(all.log_loss, locale, 4)} note={t.trackRecord.logLossNote} />

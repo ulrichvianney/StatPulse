@@ -180,8 +180,27 @@ function AuthForm() {
   const [birth, setBirth] = useState("");
   const [country, setCountry] = useState("FR");
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
   const [pending, setPending] = useState<SocialPending | null>(null);
+
+  // mot de passe oublié : lien par e-mail vers le site (même réponse que le compte existe ou non)
+  const forgot = async () => {
+    setError(null);
+    setInfo(null);
+    if (!validEmail(email)) return setError(t.account.errors.email);
+    setForgotBusy(true);
+    try {
+      const { response } = await api.POST("/v1/auth/password-reset-request", { body: { email: email.trim(), locale } });
+      if (response.status === 202) setInfo(t.account.forgotSent);
+      else setError(response.status === 429 ? t.account.forgotTooMany : t.account.errors.generic);
+    } catch {
+      setError(t.common.networkError);
+    } finally {
+      setForgotBusy(false);
+    }
+  };
 
   const submit = async () => {
     setError(null);
@@ -254,6 +273,7 @@ function AuthForm() {
             onPress={() => {
               setMode(m);
               setError(null);
+              setInfo(null);
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: mode === m }}
@@ -277,6 +297,20 @@ function AuthForm() {
         testID="password"
       />
       {mode === "register" ? <ProfileFields birth={birth} setBirth={setBirth} country={country} setCountry={setCountry} /> : null}
+      {mode === "login" ? (
+        <Pressable
+          onPress={forgot}
+          disabled={forgotBusy}
+          accessibilityRole="button"
+          accessibilityState={{ busy: forgotBusy, disabled: forgotBusy }}
+          testID="auth-forgot"
+          className="min-h-11 flex-row items-center gap-2 self-start"
+        >
+          {forgotBusy ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+          <Text className="font-body-semibold text-md text-primary underline">{t.account.forgot}</Text>
+        </Pressable>
+      ) : null}
+      {info ? <Text accessibilityRole="alert" className="font-body text-md text-soft" testID="auth-info">{info}</Text> : null}
       {error ? <Text accessibilityRole="alert" className="font-body text-md text-danger" testID="auth-error">{error}</Text> : null}
       <Button label={mode === "register" ? t.account.submitRegister : t.account.submitLogin} onPress={submit} busy={busy} testID="auth-submit" />
       <SocialButtons

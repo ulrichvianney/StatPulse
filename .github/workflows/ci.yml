@@ -121,10 +121,13 @@ jobs:
 
       - name: Base jetable (migrations, démo synthétique, comptes de test)
         run: |
-          # clé tirée à chaque exécution : jamais de valeur dans le dépôt
+          # clés tirées à chaque exécution : jamais de valeur dans le dépôt
           key=$(openssl rand -hex 32)
           echo "::add-mask::$key"
           echo "ADMIN_SECRET_KEY=$key" >> "$GITHUB_ENV"
+          jwt=$(openssl rand -hex 32)
+          echo "::add-mask::$jwt"
+          echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
           echo "E2E_ACCOUNTS=$RUNNER_TEMP/e2e-accounts.json" >> "$GITHUB_ENV"
       - run: |
           uv run alembic upgrade head

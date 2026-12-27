@@ -5,7 +5,9 @@ Données entièrement synthétiques (CSV de test du moteur, aucune donnée fourn
   (pronostics publiés, jours scellés : chaîne démo vérifiable) ;
 - un compte admin et un compte viewer du back-office, avec leurs secrets TOTP écrits dans
   le fichier `--out` (jamais dans le dépôt) ;
-- une entité non rapprochée synthétique, à adopter depuis le back-office.
+- une entité non rapprochée synthétique, à adopter depuis le back-office ;
+- deux comptes de l'app avec un lien e-mail déjà émis (mot de passe oublié, suppression depuis
+  le site) : seuls les jetons des liens partent dans `--out`, la base n'en garde que l'empreinte.
 
 Usage : `uv run alembic upgrade head` puis
 `STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out <fichier.json>`
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import hashlib
 import json
 import secrets
 import sys
@@ -31,9 +34,10 @@ from engine_support import FIXTURES, Synthetic  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker  # noqa: E402
 
+from statpulse_api import auth  # noqa: E402
 from statpulse_core import admin_accounts, clock, demo  # noqa: E402
 from statpulse_core.db import create_engine  # noqa: E402
-from statpulse_core.models import Team, UnmatchedEntity  # noqa: E402
+from statpulse_core.models import EmailToken, Team, UnmatchedEntity, User  # noqa: E402
 from statpulse_core.settings import get_settings  # noqa: E402
 from statpulse_engine import demo_ops  # noqa: E402
 
@@ -75,6 +79,28 @@ async def main() -> dict[str, dict[str, str]]:
                 session, email=email, password=password, role=role, enrollment=enrollment, key=key
             )
             accounts[role] = {"email": email, "password": password, "secret": enrollment.secret}
+        now = clock.real_now()
+        for purpose in ("reset", "delete"):
+            email = f"e2e-app-{purpose}@example.org"
+            password = secrets.token_urlsafe(18)
+            user = User(
+                email=email,
+                password_hash=await auth.hash_password(password),
+                country="SN",
+                adult_confirmed_at=now,
+            )
+            session.add(user)
+            await session.flush()
+            token = secrets.token_urlsafe(32)
+            session.add(
+                EmailToken(
+                    user_id=user.id,
+                    purpose=purpose,
+                    token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                    expires_at=now + timedelta(hours=6),
+                )
+            )
+            accounts[f"app_{purpose}"] = {"email": email, "password": password, "token": token}
     await engine.dispose()
 
     demo_engine = create_engine(settings, mode="demo")

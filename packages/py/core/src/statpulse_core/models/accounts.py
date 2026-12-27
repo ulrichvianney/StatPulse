@@ -71,7 +71,30 @@ class AuthIdentity(Base):
     )
     provider: Mapped[str] = mapped_column(String(16), nullable=False)
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    # empreinte HMAC (EMAIL_HASH_KEY) de l'adresse vérifiée fournie par Apple/Google, jamais
+    # l'adresse : retrouve le compte quand la personne tape son adresse (suppression sur le web)
+    email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = _created()
+
+
+class EmailToken(Base):
+    """Lien envoyé par e-mail (suppression du compte, nouveau mot de passe) : usage unique,
+    courte durée, seul le hash du jeton est stocké. Effacé avec le compte."""
+
+    __tablename__ = "email_tokens"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('delete', 'reset')", name="ck_email_tokens_purpose"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    purpose: Mapped[str] = mapped_column(String(8), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = _created()
+    expires_at: Mapped[datetime] = _ts()
+    used_at: Mapped[datetime | None] = _ts(nullable=True)
 
 
 class RefreshToken(Base):

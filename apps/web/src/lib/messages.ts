@@ -90,11 +90,14 @@ const fr = {
     backtestBadge: "Backtest",
     backtestLead:
       "Résultats du prototype sur les saisons {period}, {n} matchs coupes d'Europe comprises. Calculé sur des saisons passées, pas sur des analyses publiées à l'avance.",
-    notes: [
+    methodNote:
       "Validation glissante : modèle réentraîné chaque lundi, sans aucune donnée postérieure au réentraînement ; réglages choisis sur une saison antérieure, exclue de la mesure.",
-      "Les coupes d'Europe n'ont pas de prix de marché dans la source : pas de comparaison au marché pour elles.",
-      "Pour une partie des matchs récents, le prix de marché retenu est la moyenne du marché disponible dans la source.",
-      "La prise en compte des absences n'améliore pas la précision de façon significative : elle sert aux explications.",
+    // notes du fichier de référence, reformulées sans chiffre (même ordre, même nombre) : la
+    // troisième emploie « gain », refusé par la liste des mots interdits du site
+    notes: [
+      "Les coupes d'Europe ne sont pas comparées au marché : la source n'a pas de données de marché pour elles.",
+      "Pour une partie des matchs récents, la référence de marché est une moyenne de plusieurs sources.",
+      "La prise en compte des absences n'améliore pas la précision de façon significative, et n'ajoute pas d'information une fois connues les probabilités du marché avant le match : elle sert aux explications.",
     ],
     favourite: "Favori du modèle gagnant",
     favouriteNote: "sur les 3 issues possibles",
@@ -187,7 +190,7 @@ const fr = {
     privacy: {
       title: "Politique de confidentialité",
       sections: [
-        { title: "Données collectées", body: ["Compte : adresse e-mail, pays, confirmation de majorité (la date de naissance n'est pas conservée). Préférences de notification et matchs suivis. Abonnement : statut fourni par le magasin d'applications via RevenueCat. [À COMPLÉTER]"] },
+        { title: "Données collectées", body: ["Compte : adresse e-mail, pays, confirmation de majorité (la date de naissance n'est pas conservée). Compte Apple ou Google : une empreinte chiffrée de l'adresse vérifiée par le fournisseur, jamais l'adresse elle-même, pour permettre la suppression du compte depuis ce site. Préférences de notification et matchs suivis. Abonnement : statut fourni par le magasin d'applications via RevenueCat. [À COMPLÉTER]"] },
         { title: "Mesure d'audience", body: ["Ce site ne dépose aucun cookie de mesure d'audience. Si une mesure est ajoutée, elle ne fonctionnera qu'après votre consentement, et la refuser sera aussi simple que l'accepter."] },
         { title: "Durées de conservation et droits", body: ["Durées, base légale, droits d'accès, de rectification et d'effacement, réclamation auprès de l'autorité de contrôle : [À COMPLÉTER]."] },
       ],
@@ -213,9 +216,15 @@ const fr = {
   deletion: {
     title: "Supprimer votre compte",
     lead: "Vous pouvez supprimer votre compte StatPulse et les données associées, avec ou sans l'app.",
+    webTitle: "Sans l'app",
+    webBody: [
+      "Tapez l'adresse e-mail de votre compte. Pour un compte créé avec Apple ou Google, tapez l'adresse de ce compte Apple ou Google.",
+      "Vous recevez un lien valable un temps limité : ouvrez-le, puis confirmez sur la page. Ouvrir le lien ne supprime rien.",
+    ],
+    confirmTitle: "Confirmer la suppression",
+    confirmLead: "La suppression est immédiate et définitive : votre compte et ses données personnelles sont effacés.",
     sections: [
       { title: "Depuis l'app", body: ["Ouvrez l'onglet Compte, puis « Supprimer mon compte » et confirmez. La suppression est immédiate."] },
-      { title: "Sans l'app", body: ["Écrivez à [ADRESSE À COMPLÉTER] depuis l'adresse e-mail de votre compte, avec l'objet « Suppression de compte ». Nous confirmons la suppression sous [DÉLAI À COMPLÉTER]."] },
       { title: "Ce qui est supprimé", body: ["Votre compte, vos préférences de notification, vos appareils, vos matchs suivis et vos limites de jeu responsable.", "Les analyses du journal public ne contiennent aucune donnée personnelle et restent publiées.", "Un abonnement en cours se résilie dans le magasin d'applications (App Store ou Google Play) : supprimer le compte ne l'arrête pas."] },
     ],
   },
@@ -243,6 +252,33 @@ const fr = {
     ],
     download: "Télécharger verify_ledger.py",
     commandLabel: "Exemples de commandes",
+  },
+  resetPassword: {
+    title: "Nouveau mot de passe",
+    lead: "Choisissez un nouveau mot de passe pour votre compte StatPulse. Tous vos appareils seront déconnectés.",
+    requestLead: "Tapez l'adresse e-mail de votre compte : vous recevez un lien, valable un temps limité, pour choisir un nouveau mot de passe. Les comptes créés avec Apple ou Google n'ont pas de mot de passe StatPulse.",
+  },
+  emailLink: {
+    emailLabel: "Adresse e-mail",
+    send: "Recevoir le lien",
+    sending: "Envoi…",
+    sent: "Si un compte correspond à cette adresse, un e-mail vient d'être envoyé. Pensez à regarder dans les indésirables.",
+    tooMany: "Trop de demandes. Réessayez dans une minute.",
+    invalidEmail: "Adresse e-mail invalide.",
+    failed: "Le service est momentanément indisponible. Réessayez dans quelques minutes.",
+    missing: "Ce lien est incomplet. Ouvrez le lien reçu par e-mail, ou demandez-en un nouveau.",
+    expired: "Ce lien est invalide, expiré ou déjà utilisé. Demandez-en un nouveau.",
+    newLink: "Demander un nouveau lien",
+    confirmDelete: "Supprimer définitivement mon compte",
+    deleting: "Suppression…",
+    deleted: "Votre compte a été supprimé. Un abonnement en cours se résilie dans l'App Store ou Google Play.",
+    passwordLabel: "Nouveau mot de passe",
+    confirmLabel: "Confirmer le mot de passe",
+    passwordRule: "10 caractères au minimum.",
+    mismatch: "Les deux mots de passe ne correspondent pas.",
+    savePassword: "Enregistrer le mot de passe",
+    saving: "Enregistrement…",
+    passwordChanged: "Mot de passe modifié. Connectez-vous dans l'app avec le nouveau mot de passe.",
   },
   notFound: { title: "Page introuvable", body: "Cette page n'existe pas ou a été déplacée.", back: "Retour à l'accueil" },
 };
@@ -342,11 +378,13 @@ const en: Messages = {
     backtestBadge: "Backtest",
     backtestLead:
       "Prototype results on the {period} seasons, {n} matches including European cups. Computed on past seasons, not on analyses published in advance.",
-    notes: [
+    methodNote:
       "Walk-forward validation: the model is retrained every Monday, with no data from after the retraining; settings were chosen on an earlier season, left out of the measurement.",
-      "European cups have no market prices in the source, so there is no market comparison for them.",
-      "For some recent matches, the market price used is the market average available in the source.",
-      "Taking absences into account does not improve accuracy significantly: it is used for explanations.",
+    // notes du fichier de référence, reformulées sans chiffre (même ordre, même nombre)
+    notes: [
+      "European cups are not compared with the market: the source has no market data for them.",
+      "For some recent matches, the market reference is an average of several sources.",
+      "Taking absences into account does not improve accuracy significantly, and adds no information once the market probabilities known before the match are included: it is used for explanations.",
     ],
     favourite: "Model favourite wins",
     favouriteNote: "out of 3 possible outcomes",
@@ -438,7 +476,7 @@ const en: Messages = {
     privacy: {
       title: "Privacy policy",
       sections: [
-        { title: "Data we collect", body: ["Account: email address, country, adult confirmation (the date of birth is not stored). Notification preferences and followed matches. Subscription: status provided by the app store through RevenueCat. [TO BE COMPLETED]"] },
+        { title: "Data we collect", body: ["Account: email address, country, adult confirmation (the date of birth is not stored). Apple or Google account: a keyed hash of the address verified by the provider, never the address itself, so the account can be deleted from this site. Notification preferences and followed matches. Subscription: status provided by the app store through RevenueCat. [TO BE COMPLETED]"] },
         { title: "Audience measurement", body: ["This site sets no audience measurement cookie. If measurement is added, it will only run after your consent, and refusing will be as easy as accepting."] },
         { title: "Retention and rights", body: ["Retention periods, legal basis, rights of access, rectification and erasure, complaint to the supervisory authority: [TO BE COMPLETED]."] },
       ],
@@ -464,9 +502,15 @@ const en: Messages = {
   deletion: {
     title: "Delete your account",
     lead: "You can delete your StatPulse account and its data, with or without the app.",
+    webTitle: "Without the app",
+    webBody: [
+      "Type your account's email address. For an account created with Apple or Google, type the address of that Apple or Google account.",
+      "You receive a link valid for a limited time: open it, then confirm on the page. Opening the link deletes nothing.",
+    ],
+    confirmTitle: "Confirm deletion",
+    confirmLead: "Deletion is immediate and permanent: your account and its personal data are erased.",
     sections: [
       { title: "From the app", body: ["Open the Account tab, then “Delete my account” and confirm. Deletion is immediate."] },
-      { title: "Without the app", body: ["Write to [ADDRESS TO BE COMPLETED] from your account's email address, with the subject “Account deletion”. We confirm deletion within [TIME TO BE COMPLETED]."] },
       { title: "What is deleted", body: ["Your account, notification preferences, devices, followed matches and responsible gambling limits.", "Analyses in the public ledger contain no personal data and remain published.", "An active subscription is cancelled in the app store (App Store or Google Play): deleting the account does not stop it."] },
     ],
   },
@@ -494,6 +538,33 @@ const en: Messages = {
     ],
     download: "Download verify_ledger.py",
     commandLabel: "Example commands",
+  },
+  resetPassword: {
+    title: "New password",
+    lead: "Choose a new password for your StatPulse account. All your devices will be signed out.",
+    requestLead: "Type your account's email address: you receive a link, valid for a limited time, to choose a new password. Accounts created with Apple or Google have no StatPulse password.",
+  },
+  emailLink: {
+    emailLabel: "Email address",
+    send: "Get the link",
+    sending: "Sending…",
+    sent: "If an account matches this address, an email has just been sent. Check your spam folder too.",
+    tooMany: "Too many requests. Try again in a minute.",
+    invalidEmail: "Invalid email address.",
+    failed: "The service is temporarily unavailable. Try again in a few minutes.",
+    missing: "This link is incomplete. Open the link you received by email, or ask for a new one.",
+    expired: "This link is invalid, expired or already used. Ask for a new one.",
+    newLink: "Ask for a new link",
+    confirmDelete: "Permanently delete my account",
+    deleting: "Deleting…",
+    deleted: "Your account has been deleted. An active subscription is cancelled in the App Store or Google Play.",
+    passwordLabel: "New password",
+    confirmLabel: "Confirm password",
+    passwordRule: "At least 10 characters.",
+    mismatch: "The two passwords do not match.",
+    savePassword: "Save password",
+    saving: "Saving…",
+    passwordChanged: "Password changed. Sign in to the app with the new password.",
   },
   notFound: { title: "Page not found", body: "This page does not exist or has moved.", back: "Back to home" },
 };

@@ -23,9 +23,10 @@ EXPECTED_TABLES = {
     "devices", "notification_preferences", "followed_fixtures", "responsible_gaming",
     "notifications",
     "admin_users", "admin_sessions", "audit_log", "account_deletions",
+    "email_tokens",
 }  # fmt: skip
 REVISIONS = ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011",
-             "0012", "0013", "0014"]  # fmt: skip
+             "0012", "0013", "0014", "0015"]  # fmt: skip
 
 
 def _tables(sync_conn: Connection) -> set[str]:

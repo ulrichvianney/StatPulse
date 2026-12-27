@@ -121,6 +121,7 @@ class Runtime:
     settings: Settings
     sessions: async_sessionmaker[AsyncSession] | None = None
     verifier: Any = None  # vérificateur des jetons Apple/Google (tests : un faux)
+    mailer: Any = None  # envoi des e-mails (tests : OutboxMailer)
 
     def __post_init__(self) -> None:
         if self.engine is not None and self.sessions is None:
@@ -132,6 +133,13 @@ class Runtime:
 
             self.verifier = JwksVerifier(self.settings)
         return self.verifier
+
+    def email_sender(self) -> Any:
+        if self.mailer is None:
+            from statpulse_api.mailer import SmtpMailer
+
+            self.mailer = SmtpMailer(self.settings)
+        return self.mailer
 
 
 def runtime(request: Request) -> Runtime:
@@ -234,23 +242,29 @@ def _token_subject(request: Request, settings: Settings) -> str | None:
     return str(sub) if sub and claims.get("typ") == "access" else None
 
 
-async def _limit(rt: Runtime, key: str, limit: int, *, fail_closed: bool = False) -> None:
-    """Compteur par minute. Compteur indisponible : laisse passer, sauf `fail_closed` (connexion
-    au back-office), où la requête est refusée plutôt que de perdre la limitation."""
+async def _limit(
+    rt: Runtime, key: str, limit: int, *, fail_closed: bool = False, window_seconds: int = 60
+) -> None:
+    """Compteur par fenêtre fixe (une minute par défaut). Compteur indisponible : laisse passer,
+    sauf `fail_closed` (connexion au back-office), où la requête est refusée plutôt que de perdre
+    la limitation."""
     if limit <= 0:
         return
-    window = int(time.time() // 60)
+    window = int(time.time() // window_seconds)
     try:
-        count = await rt.store.incr(f"{key}:{window}", 60)
+        count = await rt.store.incr(f"{key}:{window}", window_seconds)
     except Exception as exc:
         if fail_closed:
             raise HTTPException(503, "limitation des tentatives indisponible") from exc
         return
     if count > limit:
+        wait = window_seconds - int(time.time() % window_seconds)
         raise HTTPException(
             429,
-            "trop de tentatives : réessayer dans une minute",
-            headers={"Retry-After": str(60 - int(time.time() % 60))},
+            "trop de tentatives : réessayer dans une minute"
+            if window_seconds == 60
+            else "trop de tentatives : réessayer plus tard",
+            headers={"Retry-After": str(wait)},
         )
 
 

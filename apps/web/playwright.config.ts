@@ -31,7 +31,8 @@ export default defineConfig({
       url: `${API_URL}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
-      env: { STATPULSE_MODE: "demo", ADMIN_COOKIE_SECURE: "false" },
+      // SITE_URL : origine admise par CORS et adresse des liens e-mail (aucun SMTP : rien n'est envoyé)
+      env: { STATPULSE_MODE: "demo", ADMIN_COOKIE_SECURE: "false", SITE_URL: `http://localhost:${WEB_PORT}`, AUTH_RATE_LIMIT_PER_MINUTE: "100", EMAIL_HASH_KEY: "e2e-cle-de-test-non-secrete-0123456789" },
     },
     {
       command: `pnpm exec next start -p ${WEB_PORT}`,

@@ -195,6 +195,26 @@ class RefreshRequest(BaseModel):
     refresh_token: Annotated[str, Field(max_length=200)]
 
 
+class EmailLinkRequest(BaseModel):
+    """Demande d'un lien par e-mail (suppression du compte, nouveau mot de passe)."""
+
+    email: Annotated[str, Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+    locale: Locale = "fr"
+
+
+class EmailLinkAccepted(BaseModel):
+    message: str
+
+
+class EmailLinkConfirm(BaseModel):
+    token: Annotated[str, Field(min_length=20, max_length=200)]
+
+
+class PasswordReset(BaseModel):
+    token: Annotated[str, Field(min_length=20, max_length=200)]
+    password: Annotated[str, Field(min_length=10, max_length=128)]
+
+
 class Tokens(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
@@ -329,6 +349,10 @@ class BacktestModel(_Reference):
 
 
 class BacktestConfidence(_Reference):
+    """Matchs où l'issue la plus probable atteint le seuil, et sa réussite."""
+
+    threshold: float = Field(gt=0, lt=1, description="Seuil de probabilité (ex. 0,6).")
+    definition: str
     matches: int
     hit_rate: float
 
@@ -347,7 +371,7 @@ class BacktestAllMatches(_Reference):
     competitions: int
     favourite_hit_rate: float
     log_loss: float
-    confidence_60_plus: BacktestConfidence
+    high_confidence: BacktestConfidence
     calibration_mean_abs_error_points: float
     calibration_bins: list[BacktestCalibrationBin]
 
