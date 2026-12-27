@@ -85,6 +85,9 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `uv run statpulse ingest backfill --all` : backfill des 7 compétitions, reprenable (plan gratuit :
   saisons 2024 à 2022 ; plan Pro : de la saison en cours à 2015, avec le détail des matchs, voir
   `docs/adr/0016-plan-pro-detail-des-matchs.md`)
+- `uv run statpulse backtest [--from 2023-07-01 --to 2026-06-30] [--json]` : backtest
+  d'acceptation, le moteur de production rejoué chaque lundi sur la base (lecture seule) et
+  comparé à `data/reference/backtest_reference.json` (`research/acceptation-plan-pro/`)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
   J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage ; avec le plan Pro,
   détail des matchs la nuit, compositions avant H-45, cotes pour le CLV interne) actives
