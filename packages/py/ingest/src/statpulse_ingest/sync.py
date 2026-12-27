@@ -254,20 +254,18 @@ def _batches(items: Sequence[int], size: int = FIXTURES_IDS_BATCH) -> list[list[
 
 
 MAX_MISSING_READS = 2  # absent de deux réponses d'affilée : plus redemandé
+# Un match déjà lu (avant sa fin, ou absent de la réponse) est redemandé au fournisseur : un lot
+# de mêmes ids a la même clé de cache, et la réponse en cache est celle qui l'a laissé incomplet.
+REREAD_MAX_AGE = timedelta(0)
 
 
-async def pending_details(session: AsyncSession, competition: int, season: int) -> list[int]:
-    """Ids API-Sports des matchs terminés de la saison sans détail lu après leur fin.
-
-    Un match absent d'une réponse (réponse tronquée ?) est redemandé une fois, au passage
-    suivant, puis plus jamais. Du plus ancien au plus récent : après une coupure, la reprise
-    refait les mêmes lots.
-    """
+async def _pending(session: AsyncSession, competition: int, season: int) -> list[tuple[int, bool]]:
+    """(id API-Sports, détail déjà lu) des matchs terminés sans détail lu après leur fin."""
     comp_id = await competition_id(session, competition)
     if comp_id is None:
         return []
     stmt = (
-        select(Fixture.api_sports_id)
+        select(Fixture.api_sports_id, FixtureDetail.fixture_id.is_not(None))
         .join(Season, Season.id == Fixture.season_id)
         .outerjoin(FixtureDetail, FixtureDetail.fixture_id == Fixture.id)
         .where(
@@ -282,7 +280,17 @@ async def pending_details(session: AsyncSession, competition: int, season: int) 
         )
         .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
     )
-    return [int(i) for i in (await session.execute(stmt)).scalars()]
+    return [(int(api_id), bool(read)) for api_id, read in (await session.execute(stmt)).all()]
+
+
+async def pending_details(session: AsyncSession, competition: int, season: int) -> list[int]:
+    """Ids API-Sports des matchs terminés de la saison sans détail lu après leur fin.
+
+    Un match absent d'une réponse (réponse tronquée ?) est redemandé une fois, au passage
+    suivant, puis plus jamais. Du plus ancien au plus récent : après une coupure, la reprise
+    refait les mêmes lots.
+    """
+    return [api_id for api_id, _ in await _pending(session, competition, season)]
 
 
 async def fetch_details(
@@ -321,7 +329,9 @@ async def sync_fixture_details(
     """Détail des matchs terminés (plan Pro) : tirs cadrés, compositions, stats joueurs par match.
 
     Une coupure ou le quota ne perdent rien de ce qui est écrit, et la reprise ne redemande que
-    les matchs sans détail. Plan gratuit, ou saison que le fournisseur ne couvre pas : rien.
+    les matchs sans détail. Ceux déjà lus (avant leur fin, ou absents d'une réponse) sont
+    redemandés au fournisseur, jamais relus du cache. Plan gratuit, ou saison que le fournisseur
+    ne couvre pas : rien.
     """
     async with track_job(
         sessions, "sync_fixture_details", {"competition": competition, "season": season}
@@ -331,11 +341,16 @@ async def sync_fixture_details(
         if await _not_covered(sessions, competition, season, "details"):
             return _skip(info, "détail des matchs non couvert par le fournisseur pour cette saison")
         async with sessions() as session:
-            pending = await pending_details(session, competition, season)
-        info["pending"] = len(pending)
+            pending = await _pending(session, competition, season)
+        first = [api_id for api_id, read in pending if not read]
+        again = [api_id for api_id, read in pending if read]
+        info.update(pending=len(pending), reread=len(again))
         counts: Counter[str] = Counter()
         try:
-            await fetch_details(sessions, provider, pending, counts, sleep=sleep)
+            await fetch_details(sessions, provider, first, counts, sleep=sleep)
+            await fetch_details(
+                sessions, provider, again, counts, max_age=REREAD_MAX_AGE, sleep=sleep
+            )
         finally:
             info.update(counts)
     return info

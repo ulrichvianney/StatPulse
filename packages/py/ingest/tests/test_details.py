@@ -5,6 +5,7 @@ Réponses `/fixtures?ids=` construites ici, synthétiques (aucune donnée fourni
 
 import csv
 import json
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -48,6 +49,7 @@ from statpulse_ingest.resolver import TeamResolver
 from statpulse_ingest.sync import (
     backfill,
     backfill_seasons,
+    fetch_details,
     full_backfill_plan,
     pending_details,
     sync_fixture_details,
@@ -399,7 +401,10 @@ class FixturesApi:
             return httpx.Response(200, json=self.season_body)
         wanted = [int(i) for i in request.url.params["ids"].split("-")]
         self.batches.append(wanted)
-        return httpx.Response(200, json=ids_body([self.items[i] for i in wanted]))
+        # un id absent de `items` manque à la réponse, comme chez le fournisseur
+        return httpx.Response(
+            200, json=ids_body([self.items[i] for i in wanted if i in self.items])
+        )
 
 
 async def test_details_go_by_20_and_resume_after_quota(
@@ -428,6 +433,38 @@ async def test_details_go_by_20_and_resume_after_quota(
     again = await sync_fixture_details(sessions, provider_factory(), 39, 2024)
     assert again["pending"] == 0 and len(fixtures.batches) == 3
     assert await count(teams, FixtureDetail) == 45
+
+
+async def test_matches_already_read_are_asked_again_not_served_from_the_cache(
+    teams: AsyncEngine, provider_factory: Callable[..., ApiSportsProvider], api: Any
+) -> None:
+    """Un lot redemandé a souvent les mêmes ids, donc la même clé de cache, que la lecture
+    incomplète : un match lu avant sa fin ou absent d'une réponse est redemandé au fournisseur."""
+    kickoff = "2024-08-10T15:00:00+00:00"
+    early = detail_item(800000, kickoff, status="NS", sot=None, players=False)
+    await _ingest(teams, ingest_fixtures, ids_body([early]))
+    fixtures = FixturesApi(api, {800000: early})
+    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    await fetch_details(sessions, provider_factory(), [800000], Counter())  # avant le match
+
+    # 800000 se termine ; 800001, terminé aussi, manque à la réponse du fournisseur
+    finished = detail_item(800000, kickoff, sot=(4, 1))
+    late = detail_item(800001, "2024-08-11T15:00:00+00:00")
+    await _ingest(teams, ingest_fixtures, ids_body([finished, late]))
+    fixtures.items = {800000: finished}
+    info = await sync_fixture_details(sessions, provider_factory(), 39, 2024)
+    assert (info["pending"], info["reread"]) == (2, 1)
+    assert fixtures.batches == [[800000], [800001], [800000]]
+    marker = await _marker(teams, 800000)
+    assert (marker.fixture_status, marker.has_statistics) == ("FT", True)
+    assert (await _marker(teams, 800001)).missing_reads == 1
+
+    fixtures.items[800001] = late  # le fournisseur l'a désormais
+    await sync_fixture_details(sessions, provider_factory(), 39, 2024)
+    assert fixtures.batches[-1] == [800001]
+    marker = await _marker(teams, 800001)
+    assert (marker.missing_reads, marker.has_statistics) == (0, True)
+    assert await _pending(teams) == []
 
 
 async def test_free_plan_skips_details_without_calling(
