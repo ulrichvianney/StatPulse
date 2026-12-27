@@ -166,6 +166,94 @@
         }
       }
     },
+    "/v1/fixtures/days": {
+      "get": {
+        "tags": [
+          "matchs"
+        ],
+        "summary": "List Fixture Days",
+        "description": "Jours qui comptent au moins un match (calendrier de l'app), 62 jours au plus.",
+        "operationId": "listFixtureDays",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Premier jour (AAAA-MM-JJ), inclus",
+              "title": "From"
+            },
+            "description": "Premier jour (AAAA-MM-JJ), inclus"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Dernier jour (AAAA-MM-JJ), inclus",
+              "title": "To"
+            },
+            "description": "Dernier jour (AAAA-MM-JJ), inclus"
+          },
+          {
+            "name": "competition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Identifiant de compétition",
+              "title": "Competition"
+            },
+            "description": "Identifiant de compétition"
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Fuseau IANA de l'utilisateur, ex. Europe/Paris",
+              "default": "UTC",
+              "title": "Tz"
+            },
+            "description": "Fuseau IANA de l'utilisateur, ex. Europe/Paris"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_FixtureDay__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/fixtures/{fixture_id}": {
       "get": {
         "tags": [
@@ -531,6 +619,71 @@
           },
           "404": {
             "description": "Introuvable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/logo": {
+      "get": {
+        "tags": [
+          "référentiel"
+        ],
+        "summary": "Get Team Logo",
+        "description": "Logo PNG d'une équipe, si les logos sont activés et qu'il a été téléchargé.",
+        "operationId": "getTeamLogo",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Team Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Version (dans logo_url)",
+              "title": "V"
+            },
+            "description": "Version (dans logo_url)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Logo PNG",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "304": {
+            "description": "Version déjà connue du client"
+          },
+          "404": {
+            "description": "Pas de logo (ou logos désactivés)"
           },
           "422": {
             "description": "Validation Error",
@@ -2449,11 +2602,17 @@
             "type": "boolean",
             "title": "Official Lineups",
             "description": "Vrai seulement en mode normal quand le plan fournisseur donne les compositions officielles : l'app peut alors l'annoncer dans son en-tête."
+          },
+          "team_logos": {
+            "type": "boolean",
+            "title": "Team Logos",
+            "description": "Vrai si l'app peut afficher les logos des équipes (drapeau du serveur)."
           }
         },
         "type": "object",
         "required": [
-          "official_lineups"
+          "official_lineups",
+          "team_logos"
         ],
         "title": "AppConfig",
         "description": "Réglages d'affichage pilotés par le serveur (drapeaux), pour un pays et une plateforme."
@@ -3679,6 +3838,26 @@
         ],
         "title": "Envelope[list[Competition]]"
       },
+      "Envelope_list_FixtureDay__": {
+        "properties": {
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/FixtureDay"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meta",
+          "data"
+        ],
+        "title": "Envelope[list[FixtureDay]]"
+      },
       "ExternalPublication": {
         "properties": {
           "url": {
@@ -3943,6 +4122,27 @@
           "consent"
         ],
         "title": "FeedbackScreenshot"
+      },
+      "FixtureDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "count"
+        ],
+        "title": "FixtureDay",
+        "description": "Un jour (dans le fuseau demandé) qui compte au moins un match."
       },
       "FixtureDetail": {
         "properties": {
@@ -5706,12 +5906,25 @@
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url",
+            "description": "Chemin du logo servi par l'API (`/v1/teams/{id}/logo?v=…`, la version change avec l'image), ou null. À n'afficher que si `AppConfig.team_logos` est vrai."
           }
         },
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "logo_url"
         ],
         "title": "Team"
       },

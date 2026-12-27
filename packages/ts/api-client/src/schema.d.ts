@@ -67,6 +67,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/fixtures/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Fixture Days
+         * @description Jours qui comptent au moins un match (calendrier de l'app), 62 jours au plus.
+         */
+        get: operations["listFixtureDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fixtures/{fixture_id}": {
         parameters: {
             query?: never;
@@ -221,6 +241,26 @@ export interface paths {
          *     chaîne (script `verify_ledger.py` du site) et la comparer au hash publié du jour.
          */
         get: operations["getLedgerDayEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Logo
+         * @description Logo PNG d'une équipe, si les logos sont activés et qu'il a été téléchargé.
+         */
+        get: operations["getTeamLogo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1073,6 +1113,11 @@ export interface components {
              * @description Vrai seulement en mode normal quand le plan fournisseur donne les compositions officielles : l'app peut alors l'annoncer dans son en-tête.
              */
             official_lineups: boolean;
+            /**
+             * Team Logos
+             * @description Vrai si l'app peut afficher les logos des équipes (drapeau du serveur).
+             */
+            team_logos: boolean;
         };
         /** AuditOut */
         AuditOut: {
@@ -1557,6 +1602,12 @@ export interface components {
             /** Data */
             data: components["schemas"]["Competition"][];
         };
+        /** Envelope[list[FixtureDay]] */
+        Envelope_list_FixtureDay__: {
+            meta: components["schemas"]["Meta"];
+            /** Data */
+            data: components["schemas"]["FixtureDay"][];
+        };
         /**
          * ExternalPublication
          * @description Copie publique du hash du jour, hors de notre base (dépôt `statpulse-ledger`).
@@ -1683,6 +1734,19 @@ export interface components {
              * @constant
              */
             consent: true;
+        };
+        /**
+         * FixtureDay
+         * @description Un jour (dans le fuseau demandé) qui compte au moins un match.
+         */
+        FixtureDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Count */
+            count: number;
         };
         /** FixtureDetail */
         FixtureDetail: {
@@ -2381,6 +2445,11 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+            /**
+             * Logo Url
+             * @description Chemin du logo servi par l'API (`/v1/teams/{id}/logo?v=…`, la version change avec l'image), ou null. À n'afficher que si `AppConfig.team_logos` est vrai.
+             */
+            logo_url: string | null;
         };
         /** TeamOut */
         TeamOut: {
@@ -2640,6 +2709,44 @@ export interface operations {
             };
         };
     };
+    listFixtureDays: {
+        parameters: {
+            query: {
+                /** @description Premier jour (AAAA-MM-JJ), inclus */
+                from: string;
+                /** @description Dernier jour (AAAA-MM-JJ), inclus */
+                to: string;
+                /** @description Identifiant de compétition */
+                competition?: number | null;
+                /** @description Fuseau IANA de l'utilisateur, ex. Europe/Paris */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_FixtureDay__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getFixture: {
         parameters: {
             query?: never;
@@ -2881,6 +2988,54 @@ export interface operations {
                 };
             };
             /** @description Introuvable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getTeamLogo: {
+        parameters: {
+            query?: {
+                /** @description Version (dans logo_url) */
+                v?: string | null;
+            };
+            header?: never;
+            path: {
+                team_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Logo PNG */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Version déjà connue du client */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Pas de logo (ou logos désactivés) */
             404: {
                 headers: {
                     [name: string]: unknown;
