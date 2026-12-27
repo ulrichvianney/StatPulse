@@ -1,11 +1,12 @@
 // États explicites des écrans : chargement (squelettes), vide, erreur réseau, hors ligne.
 import { useNetInfo } from "@react-native-community/netinfo";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Pressable, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { ApiError } from "@/lib/api";
 import { useMessages } from "@/stores/locale";
 import { OfflineIcon } from "./icons";
+import { useAnnounce } from "./live-text";
 
 /** Carte grisée à la place d'un contenu en cours de chargement. */
 export function SkeletonCard({ lines = 3 }: { lines?: number }) {
@@ -34,7 +35,7 @@ export function LoadingNote() {
     const timer = setTimeout(() => {
       setSlow(true);
       // la région live n'existe que sur Android : annonce explicite pour iOS
-      AccessibilityInfo.announceForAccessibility(t.common.slow);
+      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(t.common.slow);
     }, SLOW_AFTER_MS);
     return () => clearTimeout(timer);
   }, [t.common.slow]);
@@ -78,6 +79,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => 
   const status = error instanceof ApiError ? error.status : null;
   const message =
     status === null ? t.common.networkError : status >= 500 ? t.common.serverError : t.common.requestError;
+  useAnnounce(message);
   return (
     <View className="items-center gap-3 rounded-card border border-border bg-surface px-4 py-6" accessibilityLiveRegion="polite">
       <Text className="text-center font-body text-base text-soft">
@@ -98,11 +100,13 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => 
 export function OfflineNotice() {
   const t = useMessages();
   const { isConnected } = useNetInfo();
+  useAnnounce(isConnected === false ? t.common.offline : null);
   if (isConnected !== false) return null;
   return (
     <View
       className="flex-row items-center gap-2 rounded-md border border-border bg-surface px-3 py-2"
       accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
     >
       <OfflineIcon size={16} color={colors.muted} />
       <Text className="flex-1 font-body text-sm text-muted">{t.common.offline}</Text>

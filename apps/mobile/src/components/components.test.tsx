@@ -1,9 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import type * as ReactNative from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import { ApiError } from "@/lib/api";
 import { useMetaStore } from "@/stores/meta";
+import { Segmented, STACK_FONT_SCALE } from "./chips";
 import { DemoBanner } from "./demo-banner";
+import { LiveText, useAnnounce } from "./live-text";
 import { probabilitiesLabel, widthClass } from "./probability-bar";
 import { EmptyState, ErrorState, LoadingNote, SkeletonList, SLOW_AFTER_MS } from "./states";
+import { TAB_LABEL_MAX_SCALE, TabLabel } from "./tab-label";
 
 describe("bandeau démo", () => {
   afterEach(() => useMetaStore.setState({ mode: null, now: null }));
@@ -18,7 +23,53 @@ describe("bandeau démo", () => {
     useMetaStore.setState({ mode: "demo", now: "2025-01-15T18:00:00Z" });
     await render(<DemoBanner />);
     expect(screen.getByTestId("demo-banner")).toBeTruthy();
-    expect(screen.getByText(/Démo · données rejouées · 15 janv\. 2025/)).toBeTruthy();
+    const text = screen.getByText(/Démo · données rejouées · 15 janv\. 2025/);
+    expect(text.props.numberOfLines).toBeUndefined(); // jamais tronqué, texte agrandi compris
+  });
+});
+
+describe("onglets segmentés", () => {
+  const options = [
+    { value: "probabilities", label: "Probabilités" },
+    { value: "why", label: "Pourquoi" },
+  ];
+  // le module lui-même (un `import * as` en serait une copie) ; le préréglage Jest de
+  // React Native annonce un texte agrandi (fontScale 2), d'où le réglage explicite
+  const rn = jest.requireActual<typeof ReactNative>("react-native");
+  let spy: jest.SpyInstance | undefined;
+  const dimensions = (fontScale: number) => {
+    spy = jest.spyOn(rn, "useWindowDimensions").mockReturnValue({ width: 400, height: 800, scale: 2, fontScale });
+  };
+  afterEach(() => spy?.mockRestore());
+
+  it("côte à côte : un libellé trop long est réduit sur une ligne, l'onglet actif est annoncé", async () => {
+    dimensions(1);
+    const select = jest.fn();
+    await render(<Segmented options={options} selected="probabilities" onSelect={select} />);
+    expect(screen.queryByTestId("segmented-stacked")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Probabilités", selected: true })).toBeTruthy();
+    const label = screen.getByText("Pourquoi");
+    expect(label.props.numberOfLines).toBe(1);
+    expect(label.props.adjustsFontSizeToFit).toBe(true);
+    await fireEvent.press(screen.getByRole("tab", { name: "Pourquoi", selected: false }));
+    expect(select).toHaveBeenCalledWith("why");
+  });
+
+  it("texte agrandi : les onglets s'empilent, aucun mot coupé", async () => {
+    dimensions(STACK_FONT_SCALE);
+    await render(<Segmented options={options} selected="why" onSelect={() => undefined} testIDPrefix="auth" />);
+    expect(screen.getByTestId("segmented-stacked")).toBeTruthy();
+    expect(screen.getByTestId("auth-probabilities")).toBeTruthy();
+    expect(screen.getByText("Probabilités").props.numberOfLines).toBeUndefined();
+  });
+});
+
+describe("barre d'onglets", () => {
+  it("le libellé grossit avec le réglage du système, jusqu'à un plafond", async () => {
+    await render(<TabLabel focused>Classement</TabLabel>);
+    const label = screen.getByText("Classement");
+    expect(label.props.maxFontSizeMultiplier).toBe(TAB_LABEL_MAX_SCALE);
+    expect(label.props.numberOfLines).toBe(1);
   });
 });
 
@@ -41,6 +92,33 @@ describe("états", () => {
     expect(retry).toHaveBeenCalledTimes(1);
     await rerender(<ErrorState error={new ApiError(503, "indisponible")} onRetry={retry} />);
     expect(screen.getByText("Le serveur n'a pas pu répondre.")).toBeTruthy();
+  });
+});
+
+describe("annonces aux lecteurs d'écran", () => {
+  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  afterEach(() => announce.mockClear());
+
+  function Value({ text }: { text: string | null }) {
+    useAnnounce(text, { initial: false });
+    return null;
+  }
+
+  it("iOS : une erreur ou un message d'état est annoncé à VoiceOver (pas de région live)", async () => {
+    expect(Platform.OS).toBe("ios"); // préréglage jest-expo
+    await render(<ErrorState error={new TypeError("Network request failed")} onRetry={() => undefined} />);
+    expect(announce).toHaveBeenCalledWith("Impossible de joindre le serveur.");
+    await render(<LiveText alert>Adresse e-mail invalide.</LiveText>);
+    expect(announce).toHaveBeenLastCalledWith("Adresse e-mail invalide.");
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("une valeur réglée est annoncée quand elle change, pas quand elle se charge", async () => {
+    const { rerender } = await render(<Value text={null} />);
+    await rerender(<Value text="Plafond : aucun" />);
+    expect(announce).not.toHaveBeenCalled();
+    await rerender(<Value text="Plafond : 1 par jour" />);
+    expect(announce).toHaveBeenCalledWith("Plafond : 1 par jour");
   });
 });
 

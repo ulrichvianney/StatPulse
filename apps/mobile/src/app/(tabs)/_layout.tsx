@@ -2,8 +2,9 @@
 // verrouillés (pas d'onglet dédié).
 import { Redirect } from "expo-router";
 import { Tabs } from "expo-router/tabs";
-import { colors, fonts } from "@statpulse/ui-tokens";
+import { colors } from "@statpulse/ui-tokens";
 import { ChartIcon, MatchesIcon, UserIcon } from "@/components/icons";
+import { TabLabel } from "@/components/tab-label";
 import { useMessages } from "@/stores/locale";
 import { useOnboardingStore } from "@/stores/onboarding";
 
@@ -19,7 +20,7 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: { backgroundColor: colors.nav, borderTopColor: colors.border, minHeight: 64 },
-        tabBarLabelStyle: { fontFamily: fonts.bodySemibold, fontSize: 11 },
+        tabBarLabel: TabLabel,
         sceneStyle: { backgroundColor: colors.background },
       }}
     >

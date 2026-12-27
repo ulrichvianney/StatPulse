@@ -10,6 +10,7 @@ import { useFollows } from "@/lib/queries";
 import { useSessionStore } from "@/lib/session";
 import { useLocale, useMessages } from "@/stores/locale";
 import { BellIcon } from "./icons";
+import { LiveText } from "./live-text";
 
 export function FollowButton({ fixtureId }: { fixtureId: number }) {
   const t = useMessages();
@@ -49,6 +50,7 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
         onPress={toggle}
         disabled={busy}
         accessibilityRole="button"
+        accessibilityLabel={following ? t.follow.following : t.follow.follow}
         accessibilityState={{ selected: following, busy }}
         testID="follow"
         className={`min-h-11 flex-row items-center justify-center gap-2 rounded-pill border px-4 ${
@@ -64,7 +66,7 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
           {following ? t.follow.following : t.follow.follow}
         </Text>
       </Pressable>
-      {message ? <Text className="text-center font-body text-sm text-muted">{message}</Text> : null}
+      {message ? <LiveText className="text-center font-body text-sm text-muted">{message}</LiveText> : null}
     </View>
   );
 }

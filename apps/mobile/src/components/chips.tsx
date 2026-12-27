@@ -1,5 +1,9 @@
 // Puces filtrantes horizontales (compétitions) et onglets segmentés (fiche match).
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+
+// Au-delà de ce grossissement du texte (réglage d'accessibilité), les onglets segmentés
+// s'empilent : côte à côte, « Probabilités » se couperait au milieu du mot.
+export const STACK_FONT_SCALE = 1.3;
 
 type Option<T> = { value: T; label: string };
 
@@ -48,13 +52,20 @@ export function Segmented<T extends string>({
   options,
   selected,
   onSelect,
+  testIDPrefix = "tab",
 }: {
   options: Option<T>[];
   selected: T;
   onSelect: (value: T) => void;
+  testIDPrefix?: string;
 }) {
+  const stacked = useWindowDimensions().fontScale >= STACK_FONT_SCALE;
   return (
-    <View className="flex-row gap-1 rounded-pill border border-border bg-surface p-1" accessibilityRole="tablist">
+    <View
+      className={`gap-1 border border-border bg-surface p-1 ${stacked ? "rounded-card" : "flex-row rounded-pill"}`}
+      accessibilityRole="tablist"
+      testID={stacked ? "segmented-stacked" : undefined}
+    >
       {options.map((o) => {
         const active = o.value === selected;
         return (
@@ -62,11 +73,17 @@ export function Segmented<T extends string>({
             key={o.value}
             onPress={() => onSelect(o.value)}
             accessibilityRole="tab"
+            accessibilityLabel={o.label}
             accessibilityState={{ selected: active }}
-            testID={`tab-${o.value}`}
-            className={`min-h-11 flex-1 items-center justify-center rounded-pill ${active ? "bg-primary" : ""}`}
+            testID={`${testIDPrefix}-${o.value}`}
+            className={`min-h-11 items-center justify-center rounded-pill px-3 ${stacked ? "" : "flex-1"} ${active ? "bg-primary" : ""}`}
           >
-            <Text className={`font-body-semibold text-md ${active ? "text-on-primary" : "text-soft"}`}>
+            {/* côte à côte, un libellé trop long est réduit plutôt que coupé */}
+            <Text
+              className={`text-center font-body-semibold text-md ${active ? "text-on-primary" : "text-soft"}`}
+              numberOfLines={stacked ? undefined : 1}
+              adjustsFontSizeToFit={!stacked}
+            >
               {o.label}
             </Text>
           </Pressable>
