@@ -54,6 +54,7 @@ export default function RootLayout() {
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="match/[id]" />
         <Stack.Screen name="info/[page]" />
+        <Stack.Screen name="feedback" />
         <Stack.Screen name="vip" options={{ presentation: "modal" }} />
       </Stack>
     </PersistQueryClientProvider>
