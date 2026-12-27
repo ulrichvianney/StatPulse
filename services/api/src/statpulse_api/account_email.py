@@ -27,11 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from statpulse_api import auth, schemas
 from statpulse_api.accounts import delete_account
-from statpulse_api.mailer import Email
 from statpulse_api.runtime import Runtime, _limit, auth_rate_limit, client_key, runtime, session_dep
 from statpulse_core.clock import real_now
 from statpulse_core.models import AuthIdentity, EmailToken, RefreshToken, User
 from statpulse_core.settings import Settings
+from statpulse_providers.mailer import Email
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["comptes"])

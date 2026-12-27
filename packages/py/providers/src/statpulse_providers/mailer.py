@@ -3,7 +3,8 @@
 SMTP générique (STARTTLS) : Brevo, Resend ou Postmark fournissent un accès SMTP, sans
 dépendance à un SDK. Sans `SMTP_HOST`, rien ne part : l'absence est journalisée sans
 l'adresse du destinataire (pas de donnée personnelle dans les logs). Les tests injectent un
-faux (`create_app(mailer=...)`).
+faux (`create_app(mailer=...)`). Partagé par l'API (liens par e-mail) et le worker (alertes
+d'exploitation, docs/adr/0015) ; l'appel externe passe par ce paquet (règle 5).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from email.message import EmailMessage
 from typing import Protocol
 
 from statpulse_core.settings import Settings
+from statpulse_providers.errors import ProviderError
 
 log = logging.getLogger(__name__)
 
@@ -55,8 +57,12 @@ class SmtpMailer:
                 smtp.login(s.smtp_username, password)
             smtp.send_message(message)
 
-    async def send(self, email: Email) -> None:
+    async def send(self, email: Email, *, strict: bool = False) -> None:
+        """Envoie l'e-mail. Un échec est journalisé, ou levé en `ProviderError` si `strict`
+        (alertes d'exploitation : l'appelant doit savoir si le message est parti)."""
         if not self.configured:
+            if strict:
+                raise ProviderError("SMTP non configuré")
             log.warning("e-mail non envoyé (SMTP non configuré) : %s", email.subject)
             return
         try:
@@ -64,6 +70,8 @@ class SmtpMailer:
         except (OSError, smtplib.SMTPException) as exc:
             # jamais l'adresse ni le contenu (lien à usage unique) dans les logs
             log.error("échec d'envoi d'e-mail (%s) : %s", email.subject, type(exc).__name__)
+            if strict:
+                raise ProviderError(f"échec d'envoi d'e-mail : {type(exc).__name__}") from None
 
 
 @dataclass

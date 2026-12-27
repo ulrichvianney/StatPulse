@@ -31,7 +31,12 @@ from statpulse_ingest import ledger_publication, sync
 from statpulse_providers import PlanLimitError, QuotaExceeded
 from statpulse_providers.github_ledger import GitHubLedgerPublisher
 from statpulse_worker import scheduled
-from statpulse_worker.app import DEMO_SCHEDULE, PRODUCTION_SCHEDULE, beat_schedule
+from statpulse_worker.app import (
+    DEMO_SCHEDULE,
+    PRODUCTION_SCHEDULE,
+    WATCHDOG_SCHEDULE,
+    beat_schedule,
+)
 
 DAY = datetime(2024, 11, 9, tzinfo=UTC)  # samedi : matchs synthétiques à 15, 17 et 19 h
 
@@ -52,11 +57,17 @@ def test_beat_is_enabled_only_by_configuration() -> None:
         "statpulse.publish_hashes",
         "statpulse.send_notifications",
         "statpulse.weekly_retrain",
+        "statpulse.watchdog",
     }
     demo = _settings(statpulse_beat_enabled=True, statpulse_mode="demo", statpulse_demo_speed=24)
     assert beat_schedule(demo) == DEMO_SCHEDULE
     manual = _settings(statpulse_beat_enabled=True, statpulse_mode="demo")
     assert beat_schedule(manual) == DEMO_SCHEDULE  # la vitesse réelle est lue en base
+    # serveur de production avant la reprise de l'historique : la surveillance seule
+    assert beat_schedule(_settings(statpulse_mode="production")) == WATCHDOG_SCHEDULE
+    production = _settings(statpulse_mode="production", statpulse_beat_enabled=True)
+    assert beat_schedule(production) == PRODUCTION_SCHEDULE
+    assert WATCHDOG_SCHEDULE.items() <= PRODUCTION_SCHEDULE.items()
 
 
 def test_tasks_are_registered() -> None:
@@ -263,3 +274,23 @@ async def test_quota_pauses_and_plan_limits_are_noted(
             (await session.execute(select(JobRun.status).order_by(JobRun.id))).scalars()
         )
     assert statuses == ["success", "paused"]
+
+
+async def test_night_sync_fails_when_every_provider_call_fails(
+    migrated: tuple[AsyncEngine, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Clé API refusée ou compte suspendu : la tâche est en échec (la surveillance alerte)."""
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def refused(*args: Any, **kwargs: Any) -> None:
+        raise PlanLimitError("clé API refusée")
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", refused)
+    monkeypatch.setattr(sync, "sync_injuries", refused)
+    failed = await scheduled.night_sync(sessions, None, now=datetime(2026, 12, 26, 3, tzinfo=UTC))  # type: ignore[arg-type]
+    assert failed["status"] == "failed"
+    assert failed["error"].startswith("10 appel(s) fournisseur sur 10 en erreur : fixtures:")
+    async with AsyncSession(engine) as session:
+        run = (await session.execute(select(JobRun))).scalar_one()
+    assert run.status == "failed" and (run.details or {}).get("error") == failed["error"]

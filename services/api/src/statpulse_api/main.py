@@ -3,7 +3,7 @@
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -13,13 +13,13 @@ from statpulse_api.account_email import router as account_email_router
 from statpulse_api.accounts import router as accounts_router
 from statpulse_api.admin_routes import router as admin_router
 from statpulse_api.auth import IdTokenVerifier
-from statpulse_api.mailer import Mailer
 from statpulse_api.me import router as me_router
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
 from statpulse_core.clock import Mode
 from statpulse_core.db import check_database, create_engine
 from statpulse_core.settings import Settings, get_settings
+from statpulse_providers.mailer import Mailer
 
 
 class HealthResponse(BaseModel):
@@ -44,6 +44,8 @@ def create_app(
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         conf = settings or get_settings()
         chosen: Mode = mode or conf.statpulse_mode
+        if chosen == "demo" and conf.statpulse_production:
+            raise RuntimeError("mode démo désactivé sur ce serveur (STATPULSE_MODE=production)")
         own_engine = engine is None and bool(conf.database_url)
         db = create_engine(conf, mode=chosen) if own_engine else engine
         st = store or await make_store(conf)
@@ -66,15 +68,26 @@ def create_app(
         lifespan=lifespan,
     )
 
-    @app.get("/health", response_model=HealthResponse, tags=["system"], operation_id="getHealth")
-    async def health() -> HealthResponse:
-        """Version de l'API, mode (normal ou démo) et état de la connexion à la base."""
+    @app.get(
+        "/health",
+        response_model=HealthResponse,
+        tags=["system"],
+        operation_id="getHealth",
+        responses={503: {"model": HealthResponse, "description": "Base de données injoignable"}},
+    )
+    async def health(response: Response) -> HealthResponse:
+        """Version de l'API, mode (normal ou démo) et état de la connexion à la base.
+
+        503 quand la base est configurée mais injoignable : la surveillance externe et les
+        contrôles de santé de Docker voient alors la panne (docs/adr/0015)."""
         rt: Runtime = app.state.runtime
         database: Literal["ok", "error", "unconfigured"]
         if rt.engine is None:
             database = "unconfigured"
         else:
             database = "ok" if await check_database(rt.engine) else "error"
+        if database == "error":
+            response.status_code = 503
         return HealthResponse(
             version=__version__,
             status="ok" if database == "ok" else "degraded",

@@ -1,0 +1,35 @@
+# Caddy, seul service exposé à Internet (docs/adr/0015) : HTTPS automatique (Let's Encrypt)
+# pour le site (avec /admin) et l'API. Domaines lus dans l'environnement du conteneur
+# (SITE_DOMAIN, API_DOMAIN, ACME_EMAIL : .env du serveur).
+# Pas de journal d'accès : aucune adresse IP de visiteur conservée par le proxy.
+# Sur le serveur : /opt/statpulse/caddy/Caddyfile, déposé par la CI, validé puis rechargé par
+# server/deploy.sh.
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# Site public, track record, vérification du journal et back-office (/admin, relais vers
+# l'API par le réseau interne, docs/adr/0013).
+{$SITE_DOMAIN} {
+	import common
+	reverse_proxy web:3000
+}
+
+# API publique /v1 (app mobile, site). Les routes du back-office ne passent que par le
+# relais du site : elles ne sont jamais servies directement sur Internet.
+{$API_DOMAIN} {
+	import common
+	@admin path /v1/admin /v1/admin/*
+	respond @admin 404
+	reverse_proxy api:8000
+}

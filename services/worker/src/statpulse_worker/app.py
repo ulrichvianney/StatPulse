@@ -15,6 +15,16 @@ app = Celery("statpulse", broker=REDIS_URL, backend=REDIS_URL, include=["statpul
 app.conf.timezone = "UTC"
 app.conf.enable_utc = True
 
+# Surveillance (docs/adr/0015) : alertes et battement de cœur vers le service externe. Sur le
+# serveur de production, elle tourne même sans les tâches planifiées (STATPULSE_BEAT_ENABLED=false
+# à la mise en service, avant la reprise de l'historique) : disque, quota, journal, battement.
+WATCHDOG_SCHEDULE: dict[str, dict[str, Any]] = {
+    "watchdog": {
+        "task": "statpulse.watchdog",
+        "schedule": crontab(minute="*/5"),
+        "options": {"expires": 280},
+    },
+}
 # Planification de production (heures UTC). Chaque tâche est idempotente et prend un verrou : deux
 # déclenchements ne produisent jamais deux effets. Au démarrage du worker, `statpulse.catch_up`
 # rattrape règlement et scellement (ADR 0011) ; un J-1 manqué part au recalcul H-45 (en retard).
@@ -35,6 +45,7 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
         "task": "statpulse.weekly_retrain",
         "schedule": crontab(day_of_week=1, hour=4, minute=0),
     },
+    **WATCHDOG_SCHEDULE,
 }
 # Mode démo : un tick par minute ; sans effet tant que la vitesse en base est nulle ou que la
 # démo n'est pas démarrée. Aucune tâche de production.
@@ -52,9 +63,10 @@ EXAMPLE_BEAT_SCHEDULE = {
 
 
 def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
-    """Vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai (activable par configuration)."""
+    """Vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai (activable par configuration), sauf
+    la surveillance sur le serveur de production (`STATPULSE_MODE=production`)."""
     if not settings.statpulse_beat_enabled:
-        return {}
+        return dict(WATCHDOG_SCHEDULE) if settings.statpulse_production else {}
     if settings.statpulse_mode == "demo":
         return DEMO_SCHEDULE  # la vitesse réelle est en base (statpulse demo start --speed)
     return PRODUCTION_SCHEDULE

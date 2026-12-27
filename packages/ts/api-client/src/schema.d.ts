@@ -14,6 +14,9 @@ export interface paths {
         /**
          * Health
          * @description Version de l'API, mode (normal ou démo) et état de la connexion à la base.
+         *
+         *     503 quand la base est configurée mais injoignable : la surveillance externe et les
+         *     contrôles de santé de Docker voient alors la panne (docs/adr/0015).
          */
         get: operations["getHealth"];
         put?: never;
@@ -2319,6 +2322,15 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+            /** @description Base de données injoignable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

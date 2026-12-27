@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [develop, main]
+  # appelé par deploy.yml avant toute mise en production (tag v*)
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -148,3 +150,358 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  infra-lint:
+    # Workflows (actionlint, avec shellcheck des blocs run) et scripts du serveur (shellcheck) :
+    # deploy.yml ne s'exécute qu'au premier tag, il est donc vérifié ici à chaque PR. Même
+    # version d'Ubuntu que le serveur (bash, coreutils).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: actionlint 1.7.7 (empreinte épinglée)
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: shellcheck (infra/server)
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y -q shellcheck
+          shellcheck --version
+          shellcheck --severity=warning infra/server/*.sh
+
+      - name: Fonctions communes du serveur (lib.sh)
+        run: |
+          # shellcheck source=/dev/null
+          . infra/server/lib.sh
+          # fichier NOM=valeur lu sans être exécuté : espaces, guillemets, commentaires
+          printf '%s\n' '# commentaire' '' 'KEYS=age1aaa age1bbb' 'QUOTED="a # b"' \
+            'NOTE=valeur # note' 'SPACES=  x  ' 'EMPTY=' 'QC="c d" # note' "SQ='e f'  # x" \
+            > "$RUNNER_TEMP/ok.env"
+          load_env "$RUNNER_TEMP/ok.env"
+          [[ "$KEYS" == "age1aaa age1bbb" && "$QUOTED" == "a # b" && "$NOTE" == "valeur" ]]
+          [[ "$SPACES" == "x" && -z "$EMPTY" && "$QC" == "c d" && "$SQ" == "e f" ]]
+          for bad in 'PAS UNE LIGNE' 'ESC="ab\"cd"' "OPEN='abc"; do
+            printf '%s\n' "$bad" > "$RUNNER_TEMP/bad.env"
+            if load_env "$RUNNER_TEMP/bad.env"; then echo "::error::ligne acceptée à tort : $bad"; exit 1; fi
+          done
+          # journal de production plus récent que la sauvegarde : détecté (restore.sh)
+          [[ "$(ledger_loss 12 2027-01-03 9 2027-01-02)" == 3 ]]
+          [[ "$(ledger_loss 9 2027-01-03 9 -)" == 0 ]]
+          if ledger_loss 9 2027-01-02 9 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
+          if ledger_loss 0 - 16 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
+          # verrou des déploiements : celui hérité de la commande imposée est gardé, sans être
+          # relâché ; tenu par un autre processus, il est refusé
+          lockdir="$RUNNER_TEMP/lock"
+          mkdir -p "$lockdir"
+          # shellcheck disable=SC2016
+          take_lock() { bash -c '. infra/server/lib.sh && deploy_lock "$1"' _ "$lockdir"; }
+          exec 9>"$lockdir/.deploy.lock"
+          flock -n 9
+          take_lock || { echo "::error::verrou hérité relâché ou refusé"; exit 1; }
+          exec 9>&-
+          exec 8>"$lockdir/.deploy.lock"
+          flock -n 8
+          if take_lock; then echo "::error::verrou pris deux fois"; exit 1; fi
+          exec 8>&-
+          take_lock || { echo "::error::verrou libre refusé"; exit 1; }
+
+      - name: Commande imposée de la clé de CI (ssh-gate.sh)
+        run: |
+          root="$RUNNER_TEMP/gate"
+          mkdir -p "$root/server"
+          sed "s|^ROOT=\"/opt/statpulse\"$|ROOT=\"$root\"|" infra/server/ssh-gate.sh > "$RUNNER_TEMP/gate.sh"
+          grep -qx "ROOT=\"$root\"" "$RUNNER_TEMP/gate.sh"
+          gate() { SSH_ORIGINAL_COMMAND="$1" bash "$RUNNER_TEMP/gate.sh"; }
+          refused() { if "$@"; then echo "::error::accepté à tort : $*"; exit 1; fi; }
+          compose="$RUNNER_TEMP/compose.yml"
+          printf 'services: {}\n' > "$compose"
+          compose_sum="$(sha256sum "$compose" | cut -d' ' -f1)"
+          # hors liste blanche, sans empreinte ou empreinte fausse : refusés
+          refused gate "put .env $compose_sum" < "$compose"
+          refused gate "put ../compose.prod.yml $compose_sum" < "$compose"
+          refused gate "put compose.prod.yml" < "$compose"
+          refused gate "put compose.prod.yml $(printf '%064d' 0)" < "$compose"
+          [[ ! -e "$root/incoming/compose.prod.yml" ]]
+          # dépôt dans incoming/ : rien ne change avant le déploiement
+          gate "put compose.prod.yml $compose_sum" < "$compose"
+          [[ -f "$root/incoming/compose.prod.yml" && ! -e "$root/compose.prod.yml" ]]
+          # deploy.sh factice : la mise en place précède son lancement ; le verrou est encore
+          # tenu à son départ (jamais relâché depuis la commande imposée), puis repris
+          fake="$RUNNER_TEMP/deploy.sh"
+          # shellcheck disable=SC2016
+          printf '#!/usr/bin/env bash\nflock -n "%s/.deploy.lock" true && exit 7\n. "%s/server/lib.sh"\ndeploy_lock "%s" || exit 9\necho "deploy $1 $IMAGE_OWNER $(cat "%s/compose.prod.yml")"\n' \
+            "$root" "$root" "$root" "$root" > "$fake"
+          fake_sum="$(sha256sum "$fake" | cut -d' ' -f1)"
+          lib_sum="$(sha256sum infra/server/lib.sh | cut -d' ' -f1)"
+          gate "put server/deploy.sh $fake_sum" < "$fake"
+          gate "put server/lib.sh $lib_sum" < infra/server/lib.sh
+          # déploiement en cours (verrou tenu) : dépôt et lancement refusés
+          exec 8>"$root/.deploy.lock"
+          flock 8
+          refused gate "put compose.prod.yml $compose_sum" < "$compose"
+          refused gate "deploy v1.2.3 ci"
+          exec 8>&-
+          refused gate "deploy 1.2.3 ci"
+          refused gate "deploy v1.2.3 Owner"
+          [[ ! -e "$root/compose.prod.yml" ]]
+          [[ "$(gate "deploy v1.2.3 ci")" == "deploy v1.2.3 ci services: {}" ]]
+          [[ -x "$root/server/deploy.sh" && -f "$root/server/lib.sh" && ! -e "$root/incoming/compose.prod.yml" ]]
+          flock -n "$root/.deploy.lock" true # déploiement fini : verrou libre
+          refused gate "shell"
+
+  images:
+    # Les images de production se construisent (sans être poussées) : un Dockerfile cassé se
+    # voit dans la PR. Sur un tag, deploy.yml les construit et les pousse lui-même.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, worker, web]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construire infra/Dockerfile.${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker build -f "infra/Dockerfile.$IMAGE" --build-arg SITE_URL=https://statpulse.invalid \
+            -t "statpulse-$IMAGE:ci" .
+          docker image ls "statpulse-$IMAGE:ci"
+
+      - name: Démarrage de l'image (migrations, imports, pages servies)
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          case "$IMAGE" in
+            api)
+              # service `migrate` de production : alembic upgrade head depuis l'image, puis CLI
+              docker network create smoke
+              docker run -d --name pg --network smoke -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci \
+                -e POSTGRES_DB=ci postgres:16
+              # en TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket
+              for _ in $(seq 1 30); do docker exec pg pg_isready -h 127.0.0.1 -U ci -d ci >/dev/null 2>&1 && break; sleep 1; done
+              db=postgresql+asyncpg://ci:ci@pg:5432/ci
+              docker run --rm --network smoke -e DATABASE_URL="$db" statpulse-api:ci alembic upgrade head
+              docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
+                statpulse-api:ci statpulse ledger verify
+              docker run --rm statpulse-api:ci test -f data/seeds/team_aliases_api_sports.csv
+              ;;
+            worker)
+              docker run --rm statpulse-worker:ci python -c "import statpulse_worker.tasks"
+              docker run --rm statpulse-worker:ci python -m statpulse_worker.watchdog --help
+              ;;
+            web)
+              docker run -d --name web -p 127.0.0.1:3000:3000 -e SITE_URL=https://statpulse.invalid \
+                -e API_URL=http://127.0.0.1:9 -e PUBLIC_API_URL=https://api.statpulse.invalid statpulse-web:ci
+              for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/robots.txt && break; sleep 1; done
+              robots=$(curl -fsS http://127.0.0.1:3000/robots.txt)
+              grep -q "https://statpulse.invalid/sitemap.xml" <<<"$robots"
+              curl -fsS -o /dev/null http://127.0.0.1:3000/fr
+              # adresse publique de l'API lue à l'exécution (jamais figée au build)
+              verify=$(curl -fsS http://127.0.0.1:3000/fr/verify)
+              grep -q "https://api.statpulse.invalid/v1" <<<"$verify"
+              ;;
+          esac
+
+  backup-restore:
+    # Sauvegarde chiffrée puis restauration (infra/server/backup.sh, restore.sh) avec le fichier
+    # Compose de production, sur une base jetable remplie de données synthétiques ; le stockage
+    # hors serveur est simulé par un remote rclone local. Même version d'Ubuntu que le serveur.
+    runs-on: ubuntu-24.04
+    env:
+      STATPULSE_ROOT: ${{ github.workspace }}/../prod
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Outils (age, rclone) et dépendances
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q age rclone
+          uv sync --frozen
+
+      - name: Serveur simulé (/opt/statpulse)
+        run: |
+          root="$STATPULSE_ROOT"
+          mkdir -p "$root/server" "$root/caddy" "$RUNNER_TEMP/offsite"
+          cp infra/compose.prod.yml "$root/"
+          cp infra/Caddyfile "$root/caddy/"
+          cp infra/server/lib.sh infra/server/compose.sh infra/server/backup.sh infra/server/restore.sh \
+            "$root/server/"
+          # valeurs tirées à chaque exécution : jamais de secret dans le dépôt
+          pw=$(openssl rand -hex 16)
+          echo "::add-mask::$pw"
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          {
+            echo "POSTGRES_USER=statpulse"
+            echo "POSTGRES_PASSWORD=$pw"
+            echo "POSTGRES_DB=statpulse"
+            echo "SITE_DOMAIN=statpulse.invalid"
+            echo "API_DOMAIN=api.statpulse.invalid"
+            echo "ACME_EMAIL=ops@statpulse.invalid"
+            echo "ADMIN_RELAY_SECRET=$(openssl rand -hex 32)"
+          } > "$root/.env"
+          printf 'IMAGE_TAG=v0.0.0-ci\nIMAGE_OWNER=ci\n' > "$root/release.env"
+          # PostgreSQL publié sur 127.0.0.1 pour ce test seulement (remplissage et contrôles depuis
+          # le runner) ; en production, aucun port (réseau interne)
+          printf 'services:\n  postgres:\n    networks: [data, edge]\n    ports: ["127.0.0.1:55432:5432"]\n' \
+            > "$root/compose.ci.yml"
+          # deux clés (principale et secours), écrites comme dans la doc : séparées par une
+          # espace, sans guillemets ; backup.env est lu sans être exécuté
+          age-keygen -o "$RUNNER_TEMP/age.key" 2>/dev/null
+          age-keygen -o "$RUNNER_TEMP/age-secours.key" 2>/dev/null
+          {
+            echo "# commentaire"
+            echo "BACKUP_AGE_RECIPIENTS=$(age-keygen -y "$RUNNER_TEMP/age.key") $(age-keygen -y "$RUNNER_TEMP/age-secours.key")"
+            echo "BACKUP_REMOTE=offsite:$RUNNER_TEMP/offsite"
+            echo "BACKUP_RETENTION_DAYS=30"
+            echo "RCLONE_CONFIG_OFFSITE_TYPE=local"
+          } > "$root/backup.env"
+          {
+            echo "ADMIN_SECRET_KEY=$key"
+            echo "DB=postgresql://statpulse:$pw@127.0.0.1:55432"
+          } >> "$GITHUB_ENV"
+
+      - name: Caddyfile de production (validé comme par deploy.sh)
+        run: |
+          "$STATPULSE_ROOT/server/compose.sh" run --rm --no-deps -T caddy \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Base de production simulée (migrations, données synthétiques)
+        run: |
+          cd "$STATPULSE_ROOT"
+          set -a; . ./release.env; set +a
+          docker compose --env-file .env -f compose.prod.yml -f compose.ci.yml up -d --wait postgres
+          cd "$GITHUB_WORKSPACE"
+          export DATABASE_URL="$DB/statpulse"
+          uv run alembic upgrade head
+          STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out "$RUNNER_TEMP/accounts.json"
+
+      - name: Sauvegarde chiffrée et rétention
+        run: |
+          # copie de plus de 30 jours : supprimée par la sauvegarde
+          old="$RUNNER_TEMP/offsite/statpulse-20200101T000000Z-nightly.dump.age"
+          echo ancienne > "$old"
+          touch -d '40 days ago' "$old"
+          "$STATPULSE_ROOT/server/backup.sh" ci
+          ls -l "$RUNNER_TEMP/offsite"
+          test ! -e "$old"
+          set -- "$RUNNER_TEMP"/offsite/statpulse-*-ci.dump.age
+          [[ $# -eq 1 && -s $1 ]]
+          # chiffré : en-tête age, aucune trace du format pg_dump (PGDMP)
+          test "$(head -c 21 "$1")" = "age-encryption.org/v1"
+          if grep -q PGDMP "$1"; then echo "::error::sauvegarde en clair"; exit 1; fi
+
+      - name: Image de l'API (vérification du journal par restore.sh, service migrate)
+        run: docker build -f infra/Dockerfile.api -t ghcr.io/ci/statpulse-api:v0.0.0-ci .
+
+      - name: Restauration dans une base de test
+        run: |
+          restore="$STATPULSE_ROOT/server/restore.sh"
+          refused() { if "$@"; then echo "::error::accepté à tort : $*"; exit 1; fi; }
+          # gardes : la production ne se remplace qu'avec --replace-production, jamais une
+          # base système
+          refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse
+          refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target "x;drop"
+          refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target postgres
+          # clé de secours : chaque destinataire déchiffre ; vérification du journal comprise
+          "$restore" --identity "$RUNNER_TEMP/age-secours.key" --latest --target statpulse_restore_test
+
+      - name: Base restaurée identique (lignes, chaîne du journal, triggers)
+        run: |
+          compose="$STATPULSE_ROOT/server/compose.sh"
+          count() { # nombre exact de lignes de chaque table des schémas public et demo
+            "$compose" exec -T postgres psql -U statpulse -d "$1" -v ON_ERROR_STOP=1 -At <<'SQL'
+          SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname || '.' || tablename, schemaname, tablename)
+          FROM pg_tables WHERE schemaname IN ('public', 'demo') ORDER BY 1
+          \gexec
+          SQL
+          }
+          count statpulse > "$RUNNER_TEMP/before.txt"
+          count statpulse_restore_test > "$RUNNER_TEMP/after.txt"
+          cat "$RUNNER_TEMP/after.txt"
+          diff "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt"
+          grep -E '^demo\.prediction_ledger\|[1-9]' "$RUNNER_TEMP/after.txt"
+          DATABASE_URL="$DB/statpulse_restore_test" uv run statpulse ledger verify --chain demo
+          # le journal restauré reste en ajout seul (trigger recréé par pg_restore)
+          if "$compose" exec -T postgres psql -U statpulse -d statpulse_restore_test \
+              -v ON_ERROR_STOP=1 -c "DELETE FROM demo.prediction_ledger"; then
+            echo "::error::journal restauré modifiable"; exit 1
+          fi
+
+      - name: Remplacement de la base de production (sinistre)
+        run: |
+          compose="$STATPULSE_ROOT/server/compose.sh"
+          restore="$STATPULSE_ROOT/server/restore.sh"
+          psql() { "$compose" exec -T postgres psql -U statpulse -v ON_ERROR_STOP=1 -At "$@"; }
+          no_staging() { [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]; }
+          refused_for() { # $1 : motif attendu dans la sortie ; puis la commande, qui doit échouer
+            local reason=$1 out
+            shift
+            if out="$("$@" 2>&1)"; then
+              printf '%s\n' "$out"; echo "::error::accepté à tort : $*"; exit 1
+            fi
+            printf '%s\n' "$out"
+            grep -qF "$reason" <<<"$out" || { echo "::error::refus sans le motif « $reason »"; exit 1; }
+          }
+          # déploiement en cours (verrou de deploy.sh tenu) : refusé avant toute restauration
+          exec 8>"$STATPULSE_ROOT/.deploy.lock"
+          flock 8
+          refused_for "un déploiement est en cours" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          exec 8>&-
+          no_staging
+          # écriture après la sauvegarde : absente de la production restaurée, gardée dans
+          # l'ancienne base
+          psql -d statpulse -c "CREATE TABLE ci_after_backup (x int)"
+          # archive illisible (mauvaise clé) : la production n'est pas touchée
+          age-keygen -o "$RUNNER_TEMP/autre.key" 2>/dev/null
+          refused_for "no identity matched" \
+            "$restore" --identity "$RUNNER_TEMP/autre.key" --latest --replace-production --yes
+          [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          # lignes du journal de production écrites après la sauvegarde (copie de la chaîne
+          # démo) : le remplacement les effacerait, il est refusé
+          psql -d statpulse <<'SQL'
+          BEGIN;
+          INSERT INTO public.model_versions SELECT * FROM demo.model_versions;
+          INSERT INTO public.feature_snapshots SELECT * FROM demo.feature_snapshots;
+          -- colonne mode : « demo » dans le schéma démo, « normal » exigé dans public
+          CREATE TEMP TABLE ci_predictions ON COMMIT DROP AS SELECT * FROM demo.predictions;
+          UPDATE ci_predictions SET mode = 'normal';
+          INSERT INTO public.predictions SELECT * FROM ci_predictions;
+          CREATE TEMP TABLE ci_ledger ON COMMIT DROP AS SELECT * FROM demo.prediction_ledger;
+          UPDATE ci_ledger SET mode = 'normal';
+          INSERT INTO public.prediction_ledger SELECT * FROM ci_ledger;
+          INSERT INTO public.ledger_daily_hashes SELECT * FROM demo.ledger_daily_hashes;
+          COMMIT;
+          SQL
+          rows="$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")"
+          [[ "$rows" -gt 0 ]]
+          refused_for "ligne(s) de journal plus récente(s) que la sauvegarde" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
+          no_staging
+          # sinistre assumé : remplacement forcé, l'ancienne base garde tout
+          "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --accept-ledger-loss --yes
+          [[ -z "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" ]]
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == 0 ]]
+          old="$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")"
+          [[ -n "$old" && "$(psql -d "$old" -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          [[ "$(psql -d "$old" -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
+          no_staging
+          # production identique à la sauvegarde, rien à perdre : remplacement sans option
+          "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          [[ "$(psql -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")" == 2 ]]
+          no_staging
+          cd "$GITHUB_WORKSPACE"
+          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo

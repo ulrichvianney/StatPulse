@@ -61,6 +61,9 @@ def _run[T](
             typer.echo("DATABASE_URL n'est pas défini (voir .env.example).", err=True)
             raise typer.Exit(2)
         chosen: Mode = mode or settings.statpulse_mode
+        if chosen == "demo" and settings.statpulse_production:
+            typer.echo("Mode démo désactivé sur ce serveur (STATPULSE_MODE=production).", err=True)
+            raise typer.Exit(2)
         engine = create_engine(mode=chosen)
         sessions = create_session_factory(engine)
         try:
@@ -366,6 +369,8 @@ def ledger_verify(
     if chain not in ("normal", "demo", "both"):
         typer.echo("--chain doit valoir normal, demo ou both.", err=True)
         raise typer.Exit(2)
+    if chain == "both" and get_settings().statpulse_production:
+        chain = "normal"  # aucune chaîne démo sur un serveur de production
 
     async def job(sessions: Sessions) -> ledger.VerifyReport:
         async with sessions() as session:

@@ -18,12 +18,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from statpulse_api import auth
-from statpulse_api.mailer import OutboxMailer
 from statpulse_api.main import create_app
 from statpulse_api.runtime import MemoryStore, Runtime, _limit
 from statpulse_core.clock import real_now
 from statpulse_core.models import AccountDeletion, AuthIdentity, EmailToken, RefreshToken, User
 from statpulse_core.settings import Settings
+from statpulse_providers.mailer import OutboxMailer
 
 ADULT = (date.today() - timedelta(days=365 * 30)).isoformat()
 SITE = "https://statpulse.example"

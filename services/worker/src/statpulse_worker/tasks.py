@@ -18,8 +18,8 @@ from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, build_api_sports
 from statpulse_providers.expo_push import ExpoPushClient
-from statpulse_worker import scheduled
-from statpulse_worker.app import app
+from statpulse_worker import scheduled, watchdog
+from statpulse_worker.app import REDIS_URL, app
 
 
 @asynccontextmanager
@@ -226,6 +226,21 @@ def send_notifications() -> dict[str, Any]:
             await engine.dispose()
 
     return asyncio.run(main())
+
+
+@app.task(name="statpulse.watchdog", soft_time_limit=120, time_limit=150)
+def watchdog_task() -> dict[str, Any]:
+    """Surveillance d'exploitation (docs/adr/0015) : alertes et battement de cœur."""
+    settings = get_settings()
+
+    async def job(sessions: async_sessionmaker[AsyncSession]) -> dict[str, Any]:
+        state = watchdog.RedisAlertState(settings.redis_url or REDIS_URL)
+        try:
+            return await watchdog.run(sessions, settings, state)
+        finally:
+            await state.aclose()
+
+    return run_scheduled(job)
 
 
 @app.task(name="statpulse.catch_up", soft_time_limit=900, time_limit=960)

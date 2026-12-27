@@ -12,11 +12,21 @@
           "system"
         ],
         "summary": "Health",
-        "description": "Version de l'API, mode (normal ou démo) et état de la connexion à la base.",
+        "description": "Version de l'API, mode (normal ou démo) et état de la connexion à la base.\n\n503 quand la base est configurée mais injoignable : la surveillance externe et les\ncontrôles de santé de Docker voient alors la panne (docs/adr/0015).",
         "operationId": "getHealth",
         "responses": {
           "200": {
             "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Base de données injoignable",
             "content": {
               "application/json": {
                 "schema": {

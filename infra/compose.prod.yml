@@ -1,0 +1,187 @@
+# Production : un seul serveur (VPS Hostinger, Ubuntu 24.04), docs/adr/0015.
+# Images construites en CI et tirées du registre : rien n'est construit sur le serveur.
+# Lancé depuis /opt/statpulse par server/compose.sh (secrets dans .env, version dans release.env).
+#
+# Réseaux : seul Caddy publie des ports (80, 443). PostgreSQL et Redis sont sur le réseau
+# `data`, interne (sans accès à Internet) et sans aucun port publié : ne jamais leur en ajouter
+# (Docker contourne le pare-feu UFW pour les ports publiés).
+name: statpulse
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-database: &database
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?POSTGRES_USER manquant dans .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB manquant dans .env}
+  REDIS_URL: redis://redis:6379/0
+  # chaîne de production, démo interdite (docs/adr/0015)
+  STATPULSE_MODE: production
+
+services:
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?SITE_DOMAIN manquant dans .env}
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN manquant dans .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL manquant dans .env}
+    volumes:
+      # le dossier, pas le fichier seul : un Caddyfile remplacé (nouvel inode) reste visible
+      # du conteneur, et deploy.sh le recharge (caddy reload)
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on: [web, api]
+    logging: *logging
+
+  web:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER:?IMAGE_OWNER manquant (release.env)}/statpulse-web:${IMAGE_TAG:?IMAGE_TAG manquant (release.env)}
+    restart: unless-stopped
+    # Seules les variables utiles au site : il ne voit aucun autre secret.
+    environment:
+      API_URL: http://api:8000
+      PUBLIC_API_URL: https://${API_DOMAIN}
+      SITE_URL: https://${SITE_DOMAIN}
+      ADMIN_RELAY_SECRET: ${ADMIN_RELAY_SECRET:?ADMIN_RELAY_SECRET manquant dans .env}
+    networks: [edge]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  api:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/statpulse-api:${IMAGE_TAG}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *database
+      SITE_URL: https://${SITE_DOMAIN}
+      # derrière Caddy : l'adresse du client est le dernier élément de X-Forwarded-For
+      API_TRUST_PROXY: "true"
+    command:
+      - uvicorn
+      - statpulse_api.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "2"
+      - --no-server-header
+      - --timeout-graceful-shutdown
+      - "20"
+    stop_grace_period: 25s # au-delà de l'arrêt gracieux d'uvicorn (10 s par défaut sinon)
+    networks: [edge, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+    logging: *logging
+
+  worker:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/statpulse-worker:${IMAGE_TAG}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *database
+      SITE_URL: https://${SITE_DOMAIN}
+    # `edge` : accès sortant (API-Sports, Expo Push, GitHub, SMTP, Telegram, battement de cœur)
+    networks: [edge, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A statpulse_worker.app:app inspect ping -d celery@$$HOSTNAME"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 60s
+    logging: *logging
+
+  # Migrations Alembic, lancées par server/deploy.sh avant chaque mise en service, PostgreSQL
+  # déjà démarré : server/compose.sh run --rm --no-deps migrate (à la main : sans --no-deps)
+  migrate:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/statpulse-api:${IMAGE_TAG}
+    profiles: [tools]
+    env_file: .env
+    environment:
+      <<: *database
+    command: ["alembic", "upgrade", "head"]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    shm_size: 256mb
+    healthcheck:
+      # en TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    # file d'attente Celery et état des alertes conservés au redémarrage
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+networks:
+  edge: {}
+  data:
+    internal: true
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:
+  redis_data:

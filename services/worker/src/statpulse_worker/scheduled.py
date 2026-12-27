@@ -105,6 +105,15 @@ async def _each(info: dict[str, Any], label: str, call: Callable[[], Awaitable[A
         info.setdefault("errors", []).append(f"{label}: {exc}")
 
 
+def _fail_if_nothing_worked(info: dict[str, Any], calls: int) -> None:
+    """Tous les appels fournisseur en erreur (clé refusée, compte suspendu...) : la tâche est
+    en échec, pour que la surveillance alerte. Des erreurs isolées restent notées sans échec."""
+    errors = info.get("errors", [])
+    if calls and len(errors) >= calls:
+        info["status"] = "failed"
+        info["error"] = f"{len(errors)} appel(s) fournisseur sur {calls} en erreur : {errors[0]}"
+
+
 async def night_sync(
     sessions: Sessions, provider: ApiSportsProvider, *, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -128,6 +137,7 @@ async def night_sync(
                     sessions, provider, c, season, max_age=NIGHT_MAX_AGE
                 ),
             )
+        _fail_if_nothing_worked(info, calls=3 + len(API_SPORTS_COMPETITIONS))
 
     return await locked(sessions, "night_sync", body)
 
