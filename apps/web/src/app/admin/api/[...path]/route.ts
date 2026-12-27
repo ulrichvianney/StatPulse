@@ -5,7 +5,8 @@ import { createHmac } from "node:crypto";
 import { connection, type NextRequest } from "next/server";
 
 const FORWARDED_REQUEST = ["content-type", "cookie", "x-csrf-token", "user-agent", "accept"];
-const FORWARDED_RESPONSE = ["content-type", "set-cookie", "retry-after", "cache-control"];
+// nosniff et CSP : ceux que l'API pose sur la capture d'un retour (servie telle quelle)
+const FORWARDED_RESPONSE = ["content-type", "set-cookie", "retry-after", "cache-control", "x-content-type-options", "content-security-policy"];
 
 async function relay(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   await connection();
