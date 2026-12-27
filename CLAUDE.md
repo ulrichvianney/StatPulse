@@ -66,8 +66,9 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   cache Redis, limite de débit, voir `docs/adr/0007-api-publique-v1.md`)
 - `uv run statpulse ingest backfill -c 39 -s 2024` · `uv run statpulse data-report [--details]` :
   ingestion et contrôle qualité des données (`seed teams`, `seed team-aliases`,
-  `provider status` qui lit le plan réel via `/status`, `unmatched list|adopt|map`) ; les tests
-  qui touchent PostgreSQL exigent `TEST_DATABASE_URL`, sinon ils sont ignorés
+  `provider status` qui lit le plan réel via `/status`, `unmatched list|adopt|adopt-all|map`,
+  `adopt-all` n'écrivant rien sans `--yes`) ; les tests qui touchent PostgreSQL exigent
+  `TEST_DATABASE_URL`, sinon ils sont ignorés
 - `uv run statpulse predict --fixture <id> [--as-of 2025-01-12] [--publish]` ·
   `uv run statpulse ledger verify` : pronostic d'un match (probabilités, score probable,
   explications, `data_quality`), publication dans le journal immuable et vérification de la

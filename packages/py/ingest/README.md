@@ -7,6 +7,7 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 | --- | --- |
 | `normalize.py` | compétitions, saisons (et leur couverture), équipes, matchs, résultats, absences, stats joueurs, détail des matchs |
 | `resolver.py` | `TeamResolver` : id fournisseur, sinon nom ; **jamais de création silencieuse** |
+| `unmatched.py` | rapprochement explicite : `adopt`, `map`, et `adopt-all` (aperçu, puis `--yes`) |
 | `seed.py` | clubs et alias openfootball initiaux (repris de `teams.py` du prototype) |
 | `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixture_details`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `backfill` |
 | `report.py` | `data-report` : couverture par compétition-saison |
@@ -16,7 +17,26 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 
 - Une équipe inconnue ou ambiguë va dans `unmatched_entities` (et dans les logs) ; le match
   concerné est ignoré tant qu'elle n'est pas rapprochée. Le cache brut évite de redépenser
-  du quota après rapprochement.
+  du quota après rapprochement. Le contexte de l'entité s'enrichit à chaque lecture : le pays
+  lu dans `/teams` reste après la lecture des matchs.
+- **Rapprochement groupé** (`statpulse unmatched adopt-all`) :
+  - n'écrit rien sans `--yes` ; avec `--yes`, recalcule le plan et crée ce qu'il propose,
+    dans une seule transaction (une erreur annule tout), puis liste les équipes créées ;
+  - ne crée un club que si son pays est connu et qu'il ne ressemble à aucune équipe du même
+    pays (nom, clé, alias), ni à un autre club de la liste, et qu'aucun club d'un autre pays
+    (équipe connue ou club déjà prévu dans la liste) ne porte le même nom ;
+  - jamais pour un identifiant déjà rattaché à une équipe : `map` le confirme, `adopt` et `map`
+    vers une autre équipe le refusent ;
+  - le pays est celui du championnat où le club a été vu (clé `league` du contexte, gardée
+    quand une coupe d'Europe est lue ensuite), sinon celui que donne `/teams` pour les coupes
+    d'Europe (55 fédérations de l'UEFA, `reference_data.ALL_COUNTRY_NAMES`) ;
+  - le reste est listé par `unmatched list` avec sa raison et les équipes en cause, pour `map`
+    ou `adopt`.
+- Un nom sans lettre latine ni chiffre se normalise en chaîne vide : il ne sert jamais au
+  rapprochement par nom, et `adopt-all` le laisse au choix manuel.
+- Un identifiant en attente dans `unmatched_entities` n'est jamais rattaché ensuite par son nom
+  (raison `à confirmer`) : une équipe de même nom apparue entre-temps peut être un homonyme
+  d'un autre pays, et aucun de ses matchs n'est écrit avant `map` ou `adopt`.
 - `score.fulltime` est le score à 90 minutes ; prolongation et tirs au but sont stockés à part.
 - `backfill` s'arrête proprement (`paused`) quand le quota est atteint et indique l'étape
   où reprendre ; le relancer ne coûte aucune requête pour ce qui est en cache.
