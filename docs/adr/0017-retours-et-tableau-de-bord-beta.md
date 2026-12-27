@@ -27,13 +27,21 @@ galerie peut aussi porter la position et le modèle de l'appareil dans ses méta
 
    Rien d'autre n'est collecté : ni modèle d'appareil, ni version du système, ni position.
 2. **Envoi** : `POST /v1/me/feedback`, compte obligatoire.
-   - Au plus 10 retours par compte sur 24 heures glissantes (429 au-delà).
+   - Au plus 10 retours par compte sur 24 heures glissantes (429 au-delà), recomptés sous
+     verrou du compte juste avant l'insertion : des envois simultanés ne dépassent pas le
+     plafond.
    - La capture arrive en base64 (8 Mo au plus, environ 6 Mo d'image). Elle n'est acceptée
      qu'avec `consent: true` ; l'app ne l'envoie qu'après la case d'accord.
-   - L'API la décode puis la **réencode** avec Pillow : PNG, JPEG ou WebP en entrée, 50 millions
-     de pixels au plus (bombe de décompression), orientation appliquée, réduite à 2 000 px. Elle
-     enregistre un JPEG neuf **sans aucune métadonnée**. Le back-office n'affiche que ce JPEG,
-     jamais le fichier reçu.
+   - L'API la décode puis la **réencode** avec Pillow : PNG, JPEG ou WebP en entrée (aucun
+     autre lecteur de Pillow n'est essayé), 20 millions de pixels au plus, refusée avant
+     décodage (la plus grande capture d'iPad fait environ 5,7 millions de pixels). Elle est
+     réduite à 2 000 px avant d'être orientée, les zones transparentes posées sur un fond noir.
+     L'API enregistre un JPEG neuf **sans aucune métadonnée** (ni EXIF, ni XMP, ni profil ICC,
+     ni commentaire). Le back-office n'affiche que ce JPEG, jamais le fichier reçu.
+   - Coût borné : deux réencodages à la fois par processus, hors de la boucle d'événements et
+     sans garder de connexion à la base ; 20 envois avec capture par compte et par jour, refusés
+     compris (compteur incrémenté avant le décodage). Un fichier malformé donne un 422, jamais
+     une erreur 500.
    - Caddy plafonne le corps des requêtes de l'API à 10 Mo.
 3. **Back-office** (rôle `viewer`, comme la liste des comptes) :
    - `GET /v1/admin/feedback` : retours du plus récent au plus ancien, avec l'e-mail du compte
@@ -46,8 +54,9 @@ galerie peut aussi porter la position et le modèle de l'appareil dans ses méta
      réelle. Une session dure 15 minutes : chaque ouverture de l'app la renouvelle ;
    - **comptes avec appareil**, **VIP actifs** (RevenueCat) ;
    - **pronostics publiés** : matchs distincts ayant une ligne publiée avant match (`publish`
-     ou `supersede`, rejeux exclus) jusqu'à l'heure de l'application ; annulations ; dernier
-     jour scellé ; dernier jour publié dans le dépôt public ;
+     ou `supersede`, rejeux exclus) jusqu'à l'heure de l'application ; annulations (celles des
+     rejeux exclues aussi) ; dernier jour scellé ; dernier jour publié dans le dépôt public
+     (vide en mode démo : la publication ne concerne que la chaîne de production) ;
    - **track record** : le même calcul que `/v1/track-record`, avec le seuil de 200 matchs
      réglés en dessous duquel les chiffres ne sont pas significatifs ;
    - **retours** : total, 7 derniers jours, avec capture.
