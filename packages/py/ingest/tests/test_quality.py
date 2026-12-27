@@ -51,6 +51,14 @@ def test_gate_requires_coverage_no_duplicate_and_nothing_unmatched() -> None:
     assert row(fixtures=0, with_result=0).pct(0) == 0.0
 
 
+def test_results_are_measured_on_matches_already_due() -> None:
+    # saison en cours : 190 matchs joués sur 380, tous avec leur résultat
+    assert row(due=190, with_result=190).ok
+    assert not row(due=190, with_result=170).ok  # 89,5 % des matchs joués
+    assert row(due=0, with_result=0, with_player_stats=380).ok  # saison pas commencée
+    assert ReportRow(**{**row().__dict__, "due": 0, "finished": 0}).details_ok
+
+
 def test_gate_ignores_player_stats_the_provider_does_not_cover() -> None:
     old = ReportRow(**{**row().__dict__, "with_player_stats": 0, "with_absences": 0,
                        "coverage": {"players": False, "injuries": False}})  # fmt: skip
