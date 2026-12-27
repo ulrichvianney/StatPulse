@@ -30,8 +30,20 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-notifications",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "StatPulse opens your photos only to attach the screenshot you choose to your feedback.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
+    "locales": {
+      "fr": "./locales/fr.json",
+      "en": "./locales/en.json"
+    },
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

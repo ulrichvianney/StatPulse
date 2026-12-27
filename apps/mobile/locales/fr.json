@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "StatPulse ouvre vos photos seulement pour joindre à votre avis la capture que vous choisissez."
+  }
+}
