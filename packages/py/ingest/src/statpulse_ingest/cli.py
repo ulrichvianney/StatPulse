@@ -3,8 +3,9 @@
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -12,11 +13,11 @@ import typer
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from statpulse_core import admin_accounts, demo
+from statpulse_core import admin_accounts, demo, reference
 from statpulse_core.clock import Mode, SystemClock, set_clock
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
-from statpulse_engine import demo_ops, ledger, service
+from statpulse_engine import backtest, demo_ops, ledger, service
 from statpulse_engine.cli_support import parse_as_of, render_text
 from statpulse_engine.features import FeatureError
 from statpulse_engine.predictor import EngineError
@@ -457,6 +458,63 @@ def predict(
             typer.echo(f"\nDéjà publié à l'identique (ligne {published.ledger_seq} du journal).")
         else:
             typer.echo(f"\nPublié : ligne {published.ledger_seq} du journal.")
+
+
+@app.command("backtest")
+def backtest_command(
+    start: Annotated[
+        str | None,
+        typer.Option(
+            "--from", help="Premier jour (AAAA-MM-JJ, UTC). Défaut : celui de la référence."
+        ),
+    ] = None,
+    end: Annotated[
+        str | None,
+        typer.Option(
+            "--to", help="Dernier jour inclus (AAAA-MM-JJ, UTC). Défaut : celui de la référence."
+        ),
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Agrégats en JSON.")] = False,
+) -> None:
+    """Backtest d'acceptation : le modèle C rejoué chaque lundi sur la base, comparé à la
+    référence du prototype. Lecture seule ; compte rendu sur la sortie standard, avancement sur
+    la sortie d'erreur."""
+    try:
+        ref = reference.backtest_reference()
+    except reference.ReferenceMissing as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    try:
+        first = date.fromisoformat(start or ref["period"]["from"])
+        last = date.fromisoformat(end or ref["period"]["to"])
+    except ValueError as exc:
+        typer.echo(f"Date invalide : {exc}", err=True)
+        raise typer.Exit(2) from exc
+    period_start = datetime(first.year, first.month, first.day, tzinfo=UTC)
+    period_end = datetime(last.year, last.month, last.day, tzinfo=UTC) + timedelta(days=1)
+    started = time.monotonic()
+
+    def progress(done: int, total: int, as_of: datetime, matches: int) -> None:
+        typer.echo(
+            f"  entraînement du {as_of.date().isoformat()} : {matches} match(s) ({done}/{total})",
+            err=True,
+        )
+
+    async def job(sessions: Sessions) -> backtest.BacktestRun:
+        return await backtest.run_backtest(sessions, period_start, period_end, progress=progress)
+
+    try:
+        run = _run(job, "normal", clock=False)
+        threshold = ref["all_matches"]["high_confidence"]["threshold"]
+        summary = backtest.summarize(run.scored, high_confidence=threshold)
+    except (backtest.BacktestError, FeatureError) as exc:
+        typer.echo(f"Backtest impossible : {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Terminé en {(time.monotonic() - started) / 60:.0f} min.", err=True)
+    if as_json:
+        typer.echo(json.dumps(backtest.as_json(run, summary, ref), ensure_ascii=False, indent=2))
+    else:
+        typer.echo(backtest.render(run, summary, ref), nl=False)
 
 
 CHAIN_LABEL = {"normal": "production", "demo": "démo"}
