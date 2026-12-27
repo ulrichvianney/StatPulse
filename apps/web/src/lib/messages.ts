@@ -190,7 +190,7 @@ const fr = {
     privacy: {
       title: "Politique de confidentialité",
       sections: [
-        { title: "Données collectées", body: ["Compte : adresse e-mail, pays, confirmation de majorité (la date de naissance n'est pas conservée). Compte Apple ou Google : une empreinte chiffrée de l'adresse vérifiée par le fournisseur, jamais l'adresse elle-même, pour permettre la suppression du compte depuis ce site. Préférences de notification et matchs suivis. Abonnement : statut fourni par le magasin d'applications via RevenueCat. [À COMPLÉTER]"] },
+        { title: "Données collectées", body: ["Compte : adresse e-mail, pays, confirmation de majorité (la date de naissance n'est pas conservée). Compte Apple ou Google : une empreinte chiffrée de l'adresse vérifiée par le fournisseur, jamais l'adresse elle-même, pour permettre la suppression du compte depuis ce site. Préférences de notification et matchs suivis. Abonnement : statut fourni par le magasin d'applications via RevenueCat. Avis envoyés depuis l'app : message, version de l'app et système (iOS ou Android) ; capture d'écran seulement si vous la joignez et acceptez de l'envoyer, enregistrée sans ses métadonnées (position, appareil). Les avis sont supprimés avec le compte. [À COMPLÉTER]"] },
         { title: "Mesure d'audience", body: ["Ce site ne dépose aucun cookie de mesure d'audience. Si une mesure est ajoutée, elle ne fonctionnera qu'après votre consentement, et la refuser sera aussi simple que l'accepter."] },
         { title: "Durées de conservation et droits", body: ["Durées, base légale, droits d'accès, de rectification et d'effacement, réclamation auprès de l'autorité de contrôle : [À COMPLÉTER]."] },
       ],
@@ -476,7 +476,7 @@ const en: Messages = {
     privacy: {
       title: "Privacy policy",
       sections: [
-        { title: "Data we collect", body: ["Account: email address, country, adult confirmation (the date of birth is not stored). Apple or Google account: a keyed hash of the address verified by the provider, never the address itself, so the account can be deleted from this site. Notification preferences and followed matches. Subscription: status provided by the app store through RevenueCat. [TO BE COMPLETED]"] },
+        { title: "Data we collect", body: ["Account: email address, country, adult confirmation (the date of birth is not stored). Apple or Google account: a keyed hash of the address verified by the provider, never the address itself, so the account can be deleted from this site. Notification preferences and followed matches. Subscription: status provided by the app store through RevenueCat. Feedback sent from the app: message, app version and system (iOS or Android); a screenshot only if you attach it and agree to send it, stored without its metadata (location, device). Feedback is deleted with the account. [TO BE COMPLETED]"] },
         { title: "Audience measurement", body: ["This site sets no audience measurement cookie. If measurement is added, it will only run after your consent, and refusing will be as easy as accepting."] },
         { title: "Retention and rights", body: ["Retention periods, legal basis, rights of access, rectification and erasure, complaint to the supervisory authority: [TO BE COMPLETED]."] },
       ],

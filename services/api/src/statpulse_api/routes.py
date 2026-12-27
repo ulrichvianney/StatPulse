@@ -30,7 +30,6 @@ from statpulse_api.runtime import (
     session_dep,
 )
 from statpulse_core import reference
-from statpulse_engine import settlement
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(rate_limit)])
 Session = Annotated[AsyncSession, Depends(session_dep)]
@@ -236,20 +235,7 @@ async def get_track_record(request: Request, response: Response, session: Sessio
     """Résultats des pronostics publiés avant match et réglés (rejeux exclus)."""
 
     async def produce(now: datetime) -> dict[str, Any]:
-        record = await settlement.track_record(session, until=now)
-        return {
-            "data": schemas.TrackRecord(
-                settled=record.settled,
-                min_settled=settlement.MIN_SETTLED_FOR_TRACK_RECORD,
-                enough_data=record.enough_data,
-                favourite_win_rate=record.favourite_win_rate,
-                log_loss=record.log_loss,
-                brier=record.brier,
-                calibration=[schemas.CalibrationBucket(**b) for b in record.calibration],
-                by_competition=[schemas.CompetitionRecord(**c) for c in record.by_competition],
-                replays_excluded=record.replays_excluded,
-            ),
-        }
+        return {"data": await queries.track_record(session, now)}
 
     return await serve(request, response, session, produce, ttl=300)
 

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from statpulse_api import admin_schemas as s
+from statpulse_api import queries
 from statpulse_api.accounts import delete_account
 from statpulse_api.admin_auth import (
     Admin,
@@ -38,14 +39,17 @@ from statpulse_core.models import (
     AccountDeletion,
     AuditLog,
     AuthIdentity,
+    Device,
     Entitlement,
     FeatureFlag,
+    Feedback,
     JobRun,
     LedgerDailyHash,
     LedgerEntry,
     LedgerPublication,
     ModelVersion,
     Prediction,
+    RefreshToken,
     UnmatchedEntity,
     User,
 )
@@ -625,3 +629,160 @@ async def admin_audit(
         s.AuditOut.model_validate(a, from_attributes=True)
         for a in (await db.execute(stmt)).scalars()
     ]
+
+
+# --------------------------------------------------------------------------- bêta
+
+
+@router.get("/feedback", response_model=list[s.FeedbackRow], operation_id="adminFeedback")
+async def admin_feedback(
+    ctx: Viewer,
+    db: Session,
+    before_id: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[s.FeedbackRow]:
+    """Retours envoyés depuis l'app, du plus récent au plus ancien (pagination par `before_id`)."""
+    stmt = (
+        select(
+            Feedback.id,
+            Feedback.created_at,
+            Feedback.user_id,
+            User.email,
+            Feedback.message,
+            Feedback.app_version,
+            Feedback.platform,
+            Feedback.screenshot_consent_at,
+        )
+        .join(User, User.id == Feedback.user_id)
+        .order_by(Feedback.id.desc())
+        .limit(limit)
+    )
+    if before_id is not None:
+        stmt = stmt.where(Feedback.id < before_id)
+    return [
+        s.FeedbackRow(
+            id=r.id,
+            created_at=r.created_at,
+            user_id=r.user_id,
+            email=r.email,
+            message=r.message,
+            app_version=r.app_version,
+            platform=r.platform,
+            has_screenshot=r.screenshot_consent_at is not None,
+            screenshot_consent_at=r.screenshot_consent_at,
+        )
+        for r in (await db.execute(stmt)).all()
+    ]
+
+
+@router.get(
+    "/feedback/{feedback_id}/screenshot",
+    response_class=Response,
+    operation_id="adminFeedbackScreenshot",
+    responses={
+        200: {"content": {"image/jpeg": {}}, "description": "Capture, JPEG sans métadonnées"},
+        404: {"description": "Retour inconnu ou sans capture"},
+    },
+)
+async def admin_feedback_screenshot(feedback_id: int, ctx: Viewer, db: Session) -> Response:
+    """Capture jointe au retour (réencodée par l'API à la réception)."""
+    data = await db.scalar(select(Feedback.screenshot).where(Feedback.id == feedback_id))
+    if data is None:
+        raise HTTPException(404, "aucune capture pour ce retour")
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/beta", response_model=s.BetaDashboard, operation_id="adminBeta")
+async def admin_beta(request: Request, ctx: Viewer, db: Session) -> s.BetaDashboard:
+    """Tableau de bord de la bêta. Testeurs et retours à l'heure réelle ; pronostics et track
+    record à l'heure de l'application (simulée en mode démo), rejeux exclus."""
+    rt = runtime(request)
+    real = clock.real_now()
+    now = (await app_time(db, rt.mode)).now
+
+    async def count(stmt: Any) -> int:
+        return int(await db.scalar(stmt) or 0)
+
+    def active(since: Any) -> Any:
+        return select(func.count(func.distinct(RefreshToken.user_id))).where(
+            RefreshToken.created_at >= since
+        )
+
+    testers = s.BetaTesters(
+        accounts=await count(select(func.count()).select_from(User)),
+        active_24h=await count(active(real - timedelta(hours=24))),
+        active_7d=await count(active(real - timedelta(days=7))),
+        with_device=await count(select(func.count(func.distinct(Device.user_id)))),
+        vip=await count(
+            select(func.count())
+            .select_from(Entitlement)
+            .where(
+                Entitlement.entitlement == rt.settings.revenuecat_vip_entitlement,
+                or_(Entitlement.expires_at.is_(None), Entitlement.expires_at > real),
+            )
+        ),
+    )
+
+    target = aliased(LedgerEntry)
+    live = (
+        LedgerEntry.entry_type.in_(("publish", "supersede")),
+        LedgerEntry.payload["replay"].astext.is_(None),
+        LedgerEntry.created_at <= now,
+    )
+    matches = (
+        select(func.count(func.distinct(Prediction.fixture_id)))
+        .select_from(LedgerEntry)
+        .join(Prediction, Prediction.id == LedgerEntry.prediction_id)
+        .where(*live)
+    )
+    predictions = s.BetaPredictions(
+        published=await count(matches),
+        published_7d=await count(matches.where(LedgerEntry.created_at > now - timedelta(days=7))),
+        # annulations de pronostics publiés (pas celles des rejeux, exclus comme ci-dessus)
+        cancelled=await count(
+            select(func.count())
+            .select_from(LedgerEntry)
+            .join(target, target.seq == LedgerEntry.references_seq)
+            .where(
+                LedgerEntry.entry_type == "cancel",
+                LedgerEntry.created_at <= now,
+                target.payload["replay"].astext.is_(None),
+            )
+        ),
+        last_published_at=await db.scalar(select(func.max(LedgerEntry.created_at)).where(*live)),
+        last_sealed_day=await db.scalar(select(func.max(LedgerDailyHash.day))),
+        # la publication externe ne concerne que la chaîne de production (`public`)
+        last_external_day=None
+        if rt.mode == "demo"
+        else await db.scalar(select(func.max(LedgerPublication.day))),
+    )
+
+    track = await queries.track_record(db, now)
+
+    total, last_7d, with_screenshot = (
+        await db.execute(
+            select(
+                func.count(),
+                func.count().filter(Feedback.created_at > real - timedelta(days=7)),
+                func.count(Feedback.screenshot_consent_at),
+            ).select_from(Feedback)
+        )
+    ).one()
+    return s.BetaDashboard(
+        mode=rt.mode,
+        now=now,
+        testers=testers,
+        predictions=predictions,
+        track_record=track,
+        feedback=s.BetaFeedback(
+            total=int(total), last_7d=int(last_7d), with_screenshot=int(with_screenshot)
+        ),
+    )

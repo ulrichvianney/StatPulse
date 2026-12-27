@@ -10,6 +10,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from statpulse_core.models.feedback import FEEDBACK_MAX_MESSAGE
+
 Mode = Literal["normal", "demo"]
 Confidence = Literal["low", "medium", "high"]
 Access = Literal["discovery", "vip"]
@@ -284,6 +286,50 @@ class ResponsibleGamingOut(BaseModel):
     daily_notification_cap: int
     paused_until: datetime | None
     paused: bool = Field(description="Une pause est en cours (heure réelle du serveur).")
+
+
+SCREENSHOT_MAX_BASE64 = 8 * 1024 * 1024  # environ 6 Mo d'image
+
+
+class FeedbackScreenshot(BaseModel):
+    data: str = Field(
+        min_length=1,
+        max_length=SCREENSHOT_MAX_BASE64,
+        description="Image PNG, JPEG ou WebP en base64 (réencodée en JPEG sans métadonnées).",
+    )
+    consent: Literal[True] = Field(
+        description="Accord explicite de l'utilisateur pour envoyer cette capture."
+    )
+
+
+class FeedbackIn(BaseModel):
+    message: str = Field(min_length=1, max_length=FEEDBACK_MAX_MESSAGE)
+    app_version: str = Field(
+        min_length=1,
+        max_length=32,
+        pattern=r"^[0-9A-Za-z.()+ -]+$",
+        description="Version de l'app et numéro de build, ex. « 1.0.0 (12) ».",
+    )
+    platform: Literal["ios", "android"]
+    screenshot: FeedbackScreenshot | None = Field(
+        default=None, description="Capture facultative, seulement avec l'accord explicite."
+    )
+
+    @field_validator("message")
+    @classmethod
+    def _message(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("message vide")
+        if "\x00" in value:
+            raise ValueError("caractère nul refusé")
+        return value
+
+
+class FeedbackOut(BaseModel):
+    id: int
+    created_at: datetime
+    screenshot: bool = Field(description="Une capture a été enregistrée avec le retour.")
 
 
 class WebhookAck(BaseModel):

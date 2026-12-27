@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from statpulse_api.schemas import TrackRecord
+
 Role = Literal["viewer", "operator", "admin"]
 REASON = Field(
     min_length=10, max_length=1000, description="Motif obligatoire (10 caractères minimum)."
@@ -201,3 +203,47 @@ class AuditOut(BaseModel):
     after: dict[str, Any] | None
     reason: str | None
     ip: str | None
+
+
+class FeedbackRow(BaseModel):
+    id: int
+    created_at: datetime
+    user_id: uuid.UUID
+    email: str | None = Field(description="E-mail du compte (absent : connexion Apple masquée).")
+    message: str
+    app_version: str
+    platform: Literal["ios", "android"]
+    has_screenshot: bool = Field(description="Capture lisible par /feedback/{id}/screenshot.")
+    screenshot_consent_at: datetime | None = Field(description="Date de l'accord pour la capture.")
+
+
+class BetaTesters(BaseModel):
+    accounts: int
+    active_24h: int = Field(description="Comptes connectés à l'app ces dernières 24 h.")
+    active_7d: int = Field(description="Comptes connectés à l'app ces 7 derniers jours.")
+    with_device: int = Field(description="Comptes avec au moins un appareil (notifications).")
+    vip: int = Field(description="Droits VIP actifs (RevenueCat).")
+
+
+class BetaPredictions(BaseModel):
+    published: int = Field(description="Pronostics publiés avant match (rejeux exclus).")
+    published_7d: int
+    cancelled: int = Field(description="Lignes d'annulation du journal.")
+    last_published_at: datetime | None
+    last_sealed_day: date | None
+    last_external_day: date | None = Field(description="Dernier jour publié dans le dépôt public.")
+
+
+class BetaFeedback(BaseModel):
+    total: int
+    last_7d: int
+    with_screenshot: int
+
+
+class BetaDashboard(BaseModel):
+    mode: Literal["normal", "demo"]
+    now: datetime = Field(description="Heure de l'application (simulée en mode démo).")
+    testers: BetaTesters
+    predictions: BetaPredictions
+    track_record: TrackRecord
+    feedback: BetaFeedback

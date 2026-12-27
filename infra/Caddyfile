@@ -31,5 +31,9 @@
 	import common
 	@admin path /v1/admin /v1/admin/*
 	respond @admin 404
+	# corps de requête plafonné : le plus gros est un retour avec capture (8 Mo en base64)
+	request_body {
+		max_size 10MB
+	}
 	reverse_proxy api:8000
 }

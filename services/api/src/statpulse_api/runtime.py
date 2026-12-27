@@ -287,6 +287,12 @@ async def login_rate_limit(request: Request) -> None:
         await _limit(rt, f"rl-login:{digest}", rt.settings.auth_rate_limit_per_minute)
 
 
+async def attempt_limit(request: Request, key: str, limit: int, *, window_seconds: int) -> None:
+    """Compteur d'essais (aboutis ou non) d'une clé sur une fenêtre fixe ; 429 au-delà.
+    Compteur indisponible : la requête passe (les autres plafonds restent appliqués)."""
+    await _limit(runtime(request), key, limit, window_seconds=window_seconds)
+
+
 async def refresh_rate_limit(request: Request) -> None:
     """Rafraîchissement : limite à part et plus large (NAT mobile : beaucoup d'apps par IP)."""
     rt = runtime(request)
