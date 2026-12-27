@@ -1,0 +1,159 @@
+name: Déploiement
+
+# Mise en production (docs/adr/0015, procédure : docs/exploitation/production.md).
+# - Tag de version vX.Y.Z poussé sur un commit de main : CI complète, images construites et
+#   poussées sur ghcr.io, puis mise en service par SSH (environnement GitHub « production »).
+# - Retour arrière : Actions → Déploiement → Run workflow, « Use workflow from » = le tag de la
+#   version à remettre (images déjà construites : ni CI ni construction).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      owner: ${{ steps.version.outputs.owner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Version et branche
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            echo "::error::À lancer sur un tag de version (Run workflow → Use workflow from → Tags)."
+            exit 1
+          fi
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag invalide « $GITHUB_REF_NAME » : vX.Y.Z ou vX.Y.Z-suffixe."
+            exit 1
+          fi
+          # une version publiée vient de main (fusion de develop à chaque version)
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Le commit du tag n'est pas sur main : fusionner develop dans main, puis taguer main."
+            exit 1
+          fi
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: check
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: [check, ci]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [api, worker, web]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construire et pousser statpulse-${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          TAG: ${{ needs.check.outputs.tag }}
+          OWNER: ${{ needs.check.outputs.owner }}
+          # adresse publique du site, lue au build par les pages pré-rendues (variable du dépôt)
+          SITE_URL: ${{ vars.SITE_URL }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "$IMAGE" == web && ! "$SITE_URL" =~ ^https://[a-z0-9.-]+$ ]]; then
+            echo "::error::Variable du dépôt SITE_URL manquante ou invalide (https://votre-domaine)."
+            exit 1
+          fi
+          ref="ghcr.io/$OWNER/statpulse-$IMAGE"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f "infra/Dockerfile.$IMAGE" --build-arg "SITE_URL=$SITE_URL" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$TAG" \
+            -t "$ref:$TAG" -t "$ref:sha-${GITHUB_SHA::12}" .
+          docker push --all-tags "$ref"
+          docker logout ghcr.io
+
+  deploy:
+    needs: [check, images]
+    # tag poussé : après la CI et les images ; retour arrière (Run workflow) : directement
+    if: >-
+      always() && needs.check.result == 'success' &&
+      (needs.images.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && needs.images.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Clé SSH de déploiement
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+        run: |
+          if [[ -z "$DEPLOY_SSH_KEY" || -z "$DEPLOY_KNOWN_HOSTS" || -z "$DEPLOY_HOST" ]]; then
+            echo "::error::Environnement production : secret DEPLOY_SSH_KEY, variables DEPLOY_HOST et DEPLOY_KNOWN_HOSTS."
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            echo "Host statpulse"
+            echo "  HostName $DEPLOY_HOST"
+            echo "  User ${DEPLOY_USER:-deploy}"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  BatchMode yes"
+            echo "  ServerAliveInterval 30"
+          } > ~/.ssh/config
+
+      - name: Fichiers du serveur (liste blanche de la commande imposée)
+        run: |
+          for f in compose.prod.yml Caddyfile; do
+            ssh statpulse put "$f" < "infra/$f"
+          done
+          for f in deploy.sh backup.sh restore.sh compose.sh; do
+            ssh statpulse put "server/$f" < "infra/server/$f"
+          done
+
+      - name: Accès du serveur au registre (jeton de ce job, effacé à la fin)
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | ssh statpulse login "$GITHUB_ACTOR"
+
+      - name: Mise en service ${{ needs.check.outputs.tag }}
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          OWNER: ${{ needs.check.outputs.owner }}
+        run: ssh statpulse deploy "$TAG" "$OWNER"
+
+      - name: Nettoyage
+        if: always()
+        run: |
+          ssh statpulse logout || true
+          rm -f ~/.ssh/deploy_key

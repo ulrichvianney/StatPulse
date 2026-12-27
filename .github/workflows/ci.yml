@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [develop, main]
+  # appelé par deploy.yml avant toute mise en production (tag v*)
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -148,3 +150,168 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  infra-lint:
+    # Workflows (actionlint, avec shellcheck des blocs run) et scripts du serveur (shellcheck) :
+    # deploy.yml ne s'exécute qu'au premier tag, il est donc vérifié ici à chaque PR.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: actionlint 1.7.7 (empreinte épinglée)
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      - name: shellcheck (infra/server)
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y -q shellcheck
+          shellcheck --version
+          shellcheck --severity=warning infra/server/*.sh
+
+  images:
+    # Les images de production se construisent (sans être poussées) : un Dockerfile cassé se
+    # voit dans la PR. Sur un tag, deploy.yml les construit et les pousse lui-même.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, worker, web]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construire infra/Dockerfile.${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker build -f "infra/Dockerfile.$IMAGE" --build-arg SITE_URL=https://statpulse.invalid \
+            -t "statpulse-$IMAGE:ci" .
+          docker image ls "statpulse-$IMAGE:ci"
+
+  backup-restore:
+    # Sauvegarde chiffrée puis restauration (infra/server/backup.sh, restore.sh) avec le fichier
+    # Compose de production, sur une base jetable remplie de données synthétiques ; le stockage
+    # hors serveur est simulé par un remote rclone local.
+    runs-on: ubuntu-latest
+    env:
+      STATPULSE_ROOT: ${{ github.workspace }}/../prod
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Outils (age, rclone) et dépendances
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q age rclone
+          uv sync --frozen
+
+      - name: Serveur simulé (/opt/statpulse)
+        run: |
+          root="$STATPULSE_ROOT"
+          mkdir -p "$root/server" "$RUNNER_TEMP/offsite"
+          cp infra/compose.prod.yml infra/Caddyfile "$root/"
+          cp infra/server/compose.sh infra/server/backup.sh infra/server/restore.sh "$root/server/"
+          # valeurs tirées à chaque exécution : jamais de secret dans le dépôt
+          pw=$(openssl rand -hex 16)
+          echo "::add-mask::$pw"
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          {
+            echo "POSTGRES_USER=statpulse"
+            echo "POSTGRES_PASSWORD=$pw"
+            echo "POSTGRES_DB=statpulse"
+            echo "SITE_DOMAIN=statpulse.invalid"
+            echo "API_DOMAIN=api.statpulse.invalid"
+            echo "ACME_EMAIL=ops@statpulse.invalid"
+            echo "ADMIN_RELAY_SECRET=$(openssl rand -hex 32)"
+          } > "$root/.env"
+          printf 'IMAGE_TAG=v0.0.0-ci\nIMAGE_OWNER=ci\n' > "$root/release.env"
+          # PostgreSQL publié sur 127.0.0.1 pour ce test seulement (remplissage et contrôles depuis
+          # le runner) ; en production, aucun port (réseau interne)
+          printf 'services:\n  postgres:\n    networks: [data, edge]\n    ports: ["127.0.0.1:55432:5432"]\n' \
+            > "$root/compose.ci.yml"
+          age-keygen -o "$RUNNER_TEMP/age.key" 2>/dev/null
+          {
+            echo "BACKUP_AGE_RECIPIENTS=$(age-keygen -y "$RUNNER_TEMP/age.key")"
+            echo "BACKUP_REMOTE=offsite:$RUNNER_TEMP/offsite"
+            echo "BACKUP_RETENTION_DAYS=30"
+            echo "RCLONE_CONFIG_OFFSITE_TYPE=local"
+          } > "$root/backup.env"
+          {
+            echo "ADMIN_SECRET_KEY=$key"
+            echo "DB=postgresql://statpulse:$pw@127.0.0.1:55432"
+          } >> "$GITHUB_ENV"
+
+      - name: Base de production simulée (migrations, données synthétiques)
+        run: |
+          cd "$STATPULSE_ROOT"
+          set -a; . ./release.env; set +a
+          docker compose --env-file .env -f compose.prod.yml -f compose.ci.yml up -d --wait postgres
+          cd "$GITHUB_WORKSPACE"
+          export DATABASE_URL="$DB/statpulse"
+          uv run alembic upgrade head
+          STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out "$RUNNER_TEMP/accounts.json"
+
+      - name: Sauvegarde chiffrée et rétention
+        run: |
+          # copie de plus de 30 jours : supprimée par la sauvegarde
+          old="$RUNNER_TEMP/offsite/statpulse-20200101T000000Z-nightly.dump.age"
+          echo ancienne > "$old"
+          touch -d '40 days ago' "$old"
+          "$STATPULSE_ROOT/server/backup.sh" ci
+          ls -l "$RUNNER_TEMP/offsite"
+          test ! -e "$old"
+          set -- "$RUNNER_TEMP"/offsite/statpulse-*-ci.dump.age
+          test "$#" -eq 1 && test -s "$1"
+          # chiffré : en-tête age, aucune trace du format pg_dump (PGDMP)
+          test "$(head -c 21 "$1")" = "age-encryption.org/v1"
+          if grep -q PGDMP "$1"; then echo "::error::sauvegarde en clair"; exit 1; fi
+
+      - name: Restauration dans une base de test
+        run: |
+          restore="$STATPULSE_ROOT/server/restore.sh"
+          refused() { if "$@"; then echo "::error::accepté à tort : $*"; exit 1; fi; }
+          # gardes : la production ne se remplace qu'avec --replace-production
+          refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse
+          refused "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target "x;drop"
+          "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse_restore_test --no-verify
+
+      - name: Base restaurée identique (lignes, chaîne du journal, triggers)
+        run: |
+          compose="$STATPULSE_ROOT/server/compose.sh"
+          count() { # nombre exact de lignes de chaque table des schémas public et demo
+            "$compose" exec -T postgres psql -U statpulse -d "$1" -v ON_ERROR_STOP=1 -At <<'SQL'
+          SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname || '.' || tablename, schemaname, tablename)
+          FROM pg_tables WHERE schemaname IN ('public', 'demo') ORDER BY 1
+          \gexec
+          SQL
+          }
+          count statpulse > "$RUNNER_TEMP/before.txt"
+          count statpulse_restore_test > "$RUNNER_TEMP/after.txt"
+          cat "$RUNNER_TEMP/after.txt"
+          diff "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt"
+          grep -E '^demo\.prediction_ledger\|[1-9]' "$RUNNER_TEMP/after.txt"
+          DATABASE_URL="$DB/statpulse_restore_test" uv run statpulse ledger verify --chain demo
+          # le journal restauré reste en ajout seul (trigger recréé par pg_restore)
+          if "$compose" exec -T postgres psql -U statpulse -d statpulse_restore_test \
+              -v ON_ERROR_STOP=1 -c "DELETE FROM demo.prediction_ledger"; then
+            echo "::error::journal restauré modifiable"; exit 1
+          fi
+
+      - name: Remplacement de la base de production (sinistre)
+        run: |
+          compose="$STATPULSE_ROOT/server/compose.sh"
+          # écriture après la sauvegarde : elle disparaît avec le remplacement
+          "$compose" exec -T postgres psql -U statpulse -d statpulse -v ON_ERROR_STOP=1 -c "CREATE TABLE ci_after_backup (x int)"
+          "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes --no-verify
+          test -z "$("$compose" exec -T postgres psql -U statpulse -d statpulse -At -c "SELECT to_regclass('public.ci_after_backup')")"
+          cd "$GITHUB_WORKSPACE"
+          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo
