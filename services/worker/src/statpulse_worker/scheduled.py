@@ -17,13 +17,14 @@ plan Pro), relevé des cotes toutes les 15 min (plan Pro, CLV interne), règleme
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, literal, or_, select, text
@@ -50,12 +51,18 @@ NOT_STARTED = ("NS", "TBD")
 # passage du recalcul (toutes les 5 min) tant qu'une équipe n'a pas la sienne.
 LINEUPS_AHEAD = timedelta(minutes=60)
 LINEUPS_MAX_AGE = timedelta(minutes=4)
-# Cotes (CLV interne) : un relevé la veille, puis un dans l'heure qui précède le coup d'envoi.
-# Une réponse vide (cotes pas encore ouvertes) reste en cache : la veille, redemandée au plus
-# toutes les 6 h ; dans la dernière heure, à chaque passage (toutes les 15 min).
-ODDS_OPENING_AHEAD = timedelta(hours=30)
+# Temps maximal (s) des appels fournisseur qui précèdent un travail en base : compositions avant
+# le recalcul H-45 (tâche de 240 s), resynchronisation avant le règlement (tâche de 600 s).
+LINEUPS_BUDGET = 60.0
+RESYNC_BUDGET = 180.0
+# Cotes (CLV interne) : un premier relevé au créneau des pronostics J-1 (18:00 UTC, matchs du
+# lendemain ; un match du jour sans relevé est rattrapé au passage suivant), puis la clôture
+# dans le dernier quart d'heure avant le coup d'envoi : Beat passe toutes les 15 min, donc une
+# fois dans cette fenêtre. Une réponse vide (cotes pas encore ouvertes) n'écrit rien et reste en
+# cache : redemandée au plus toutes les 6 h pour le premier relevé.
+ODDS_OPENING_HOUR = 18  # créneau de `day_before` (app.py)
 ODDS_OPENING_MAX_AGE = timedelta(hours=6)
-ODDS_CLOSING_AHEAD = timedelta(minutes=60)
+ODDS_CLOSING_AHEAD = timedelta(minutes=15)
 ODDS_CLOSING_MAX_AGE = timedelta(minutes=10)
 
 
@@ -212,27 +219,68 @@ async def near_kickoff(
     provider: ApiSportsProvider | None = None,
     *,
     now: datetime | None = None,
+    refresh_plan: bool = False,
 ) -> dict[str, Any]:
     """Toutes les 5 min : compositions officielles (plan Pro), puis recalcul des matchs qui
     commencent dans les 45 min.
 
     Une ligne `supersede` n'est écrite que si une probabilité 1N2 bouge d'au moins 0,5 point ;
-    sinon rien. Les compositions sont lues avant le recalcul, qui les voit donc
-    (`data_quality.lineups_known`). Quota atteint ou fournisseur en erreur : le recalcul se
-    fait quand même. Plan gratuit : pas de compositions.
+    sinon rien. Les compositions sont lues avant le recalcul : un recalcul qui publie les voit
+    (`data_quality.lineups_known`), mais elles ne changent jamais les probabilités (règle 6),
+    donc ne déclenchent pas à elles seules de publication. Quota atteint, fournisseur en erreur
+    ou muet : le recalcul se fait quand même, les compositions (lecture du plan comprise,
+    `refresh_plan`) ayant au plus `LINEUPS_BUDGET` secondes. Plan gratuit : pas de compositions.
     """
 
     async def body(info: dict[str, Any]) -> None:
-        if provider is not None and is_pro(provider):
-            try:
-                await _lineups_before_kickoff(sessions, provider, now or clock.real_now(), info)
-            except QuotaExceeded:
-                info["lineups_status"] = "paused"
-            except ProviderError as exc:
-                info.update(lineups_status="error", lineups_error=str(exc))
+        if provider is not None:
+            await _bounded(
+                info,
+                LINEUPS_BUDGET,
+                lambda: _lineups_step(
+                    sessions, provider, now or clock.real_now(), info, refresh_plan
+                ),
+                status="lineups_status",
+                error="lineups_error",
+            )
         info.update(await schedule.recalc_near_kickoff(sessions, now=now))
 
     return await locked(sessions, "near_kickoff", body)
+
+
+async def _bounded(
+    info: dict[str, Any],
+    budget: float,
+    call: Callable[[], Awaitable[None]],
+    *,
+    status: str,
+    error: str,
+) -> None:
+    """Appels fournisseur d'une étape préalable, en `budget` secondes au plus : quota atteint,
+    erreur ou délai dépassé sont notés sous `status` (motif de l'erreur sous `error`), et la
+    tâche continue (travail en base)."""
+    try:
+        async with asyncio.timeout(budget):
+            await call()
+    except TimeoutError:
+        info[status] = "timeout"
+    except QuotaExceeded:
+        info[status] = "paused"
+    except ProviderError as exc:
+        info.update({status: "error", error: str(exc)})
+
+
+async def _lineups_step(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    when: datetime,
+    info: dict[str, Any],
+    refresh_plan: bool,
+) -> None:
+    if refresh_plan:
+        await provider.refresh_status()  # /status : ne consomme rien
+    if is_pro(provider):
+        await _lineups_before_kickoff(sessions, provider, when, info)
 
 
 async def _lineups_before_kickoff(
@@ -282,11 +330,16 @@ async def settle(
 
     async def body(info: dict[str, Any]) -> None:
         if provider is not None:
-            try:
-                await _resync_due_days(sessions, provider, when, info)
-            except QuotaExceeded:
-                info["resync"] = "paused"  # quota : on règle quand même ce qui est en base
-                info.pop("status", None)
+            # quota, panne ou délai dépassé : on règle quand même ce qui est en base
+            await _bounded(
+                info,
+                RESYNC_BUDGET,
+                lambda: _resync_due_days(sessions, provider, when, info),
+                status="resync",
+                error="resync_error",
+            )
+            if info.get("resync") == "paused":
+                info.pop("status", None)  # posé par _each : le règlement, lui, n'est pas en pause
         info.update(await schedule.settle(sessions, now=now))
 
     return await locked(sessions, "settle", body)
@@ -371,11 +424,15 @@ async def publish_hashes(
 
 
 async def odds_due(session: AsyncSession, when: datetime) -> tuple[list[int], list[int]]:
-    """Ids API-Sports des matchs à relever : (la veille, dans l'heure qui précède).
+    """Ids API-Sports des matchs à relever : (premier relevé, clôture).
 
-    La veille : pas encore de relevé, coup d'envoi dans les 30 h. Dans l'heure : pas de relevé
-    pris depuis une heure avant le coup d'envoi.
+    Premier relevé : aucun relevé encore, match du jour (UTC) ou, à partir de 18:00 UTC, du
+    lendemain. Clôture : coup d'envoi dans le quart d'heure, aucun relevé pris depuis le début
+    de ce quart d'heure.
     """
+    utc = when.astimezone(UTC)
+    days = 2 if utc.hour >= ODDS_OPENING_HOUR else 1
+    horizon = datetime.combine(utc.date() + timedelta(days=days), time.min, tzinfo=UTC)
     last = (
         select(func.max(OddsSnapshot.captured_at))
         .where(OddsSnapshot.fixture_id == Fixture.id)
@@ -390,7 +447,7 @@ async def odds_due(session: AsyncSession, when: datetime) -> tuple[list[int], li
         .where(
             Fixture.status.in_(NOT_STARTED),
             Fixture.kickoff_at > when,
-            or_(and_(Fixture.kickoff_at <= when + ODDS_OPENING_AHEAD, last.is_(None)), closing),
+            or_(and_(Fixture.kickoff_at < horizon, last.is_(None)), closing),
         )
         .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
     )
@@ -404,9 +461,10 @@ async def odds_due(session: AsyncSession, when: datetime) -> tuple[list[int], li
 async def odds_snapshots(
     sessions: Sessions, provider: ApiSportsProvider | None, *, now: datetime | None = None
 ) -> dict[str, Any]:
-    """Toutes les 15 min (plan Pro) : cotes 1N2 de chaque match la veille, puis dans l'heure qui
-    précède le coup d'envoi (clôture). Pour le CLV interne seulement : jamais affichées, ni par
-    l'API ni par l'app (ADR 0016). Les cotes n'entrent pas dans le moteur."""
+    """Toutes les 15 min (plan Pro) : cotes 1N2 de chaque match au créneau des pronostics J-1,
+    puis dans le dernier quart d'heure avant le coup d'envoi (clôture). Pour le CLV interne
+    seulement : jamais affichées, ni par l'API ni par l'app (ADR 0016). Les cotes n'entrent pas
+    dans le moteur. Tous les relevés en erreur : la tâche échoue, la surveillance alerte."""
     when = now or clock.real_now()
 
     async def body(info: dict[str, Any]) -> None:
@@ -418,18 +476,24 @@ async def odds_snapshots(
         async with sessions() as session:
             opening_ids, closing_ids = await odds_due(session, when)
         info.update(opening=len(opening_ids), closing=len(closing_ids))
+        tried = failed = 0
         for label, ids, max_age in (
             ("closing", closing_ids, ODDS_CLOSING_MAX_AGE),
             ("opening", opening_ids, ODDS_OPENING_MAX_AGE),
         ):
-            if ids:
-                await _each(
-                    info,
-                    f"odds:{label}",
-                    lambda ids=ids, max_age=max_age: sync.snapshot_odds(  # type: ignore[misc]
-                        sessions, provider, ids, max_age=max_age
-                    ),
-                )
+            if not ids:
+                continue
+            try:
+                done = await sync.snapshot_odds(sessions, provider, ids, max_age=max_age)
+            except QuotaExceeded:
+                info["status"] = "paused"
+                raise
+            info[f"odds:{label}"] = done
+            tried += done.get("read", 0) + done.get("errors", 0)
+            failed += done.get("errors", 0)
+        if tried and failed >= tried:
+            info["status"] = "failed"
+            info["error"] = f"{failed} relevé(s) de cotes sur {tried} en erreur"
 
     return await locked(sessions, "odds_snapshots", body)
 

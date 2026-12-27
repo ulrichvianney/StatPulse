@@ -41,28 +41,48 @@ async def read_plan(provider: ApiSportsProvider) -> None:
         )
 
 
+# Fournisseur « rapide » : une requête de 10 s au plus, sans nouvel essai.
+QUICK_TIMEOUT = 10.0
+
+
 @asynccontextmanager
-async def runtime() -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], ApiSportsProvider]]:
+async def runtime(
+    *, quick: bool = False
+) -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], ApiSportsProvider]]:
     """Sessions et fournisseur construits depuis la configuration (clé côté serveur seulement).
 
     L'ingestion travaille toujours en mode normal et à l'heure réelle, même si le worker est
     configuré en démo : les matchs, absences et quotas sont des faits du monde réel. Le plan
     est lu sur le compte avant chaque tâche.
+
+    `quick` : pour les tâches dont le travail en base ne doit jamais attendre le fournisseur
+    (recalcul H-45, règlement). Requêtes courtes sans nouvel essai, et plan non lu ici : la
+    tâche le lit elle-même, dans un temps borné, si elle en a besoin.
     """
     engine = create_engine(mode="normal")
     sessions = create_session_factory(engine)
-    provider = build_api_sports(get_settings(), sessions)
+    settings = get_settings()
+    provider = (
+        build_api_sports(settings, sessions, timeout=QUICK_TIMEOUT, retry_waits=())
+        if quick
+        else build_api_sports(settings, sessions)
+    )
     try:
-        await read_plan(provider)
+        if not quick:
+            await read_plan(provider)
         yield sessions, provider
     finally:
         await provider.aclose()
         await engine.dispose()
 
 
-def run[T](job: Callable[[async_sessionmaker[AsyncSession], ApiSportsProvider], Awaitable[T]]) -> T:
+def run[T](
+    job: Callable[[async_sessionmaker[AsyncSession], ApiSportsProvider], Awaitable[T]],
+    *,
+    quick: bool = False,
+) -> T:
     async def main() -> T:
-        async with runtime() as (sessions, provider):
+        async with runtime(quick=quick) as (sessions, provider):
             return await job(sessions, provider)
 
     return asyncio.run(main())
@@ -194,12 +214,14 @@ def has_api_key(settings: Any) -> bool:
 def near_kickoff() -> dict[str, Any]:
     """Compositions officielles (plan Pro) puis recalcul H-45 : chaîne de production.
 
-    Sans clé API, le recalcul se fait quand même, sans compositions.
+    Sans clé API, le recalcul se fait quand même, sans compositions. Le fournisseur est
+    « rapide » et les compositions (plan compris) ont un temps borné : une panne d'API-Sports
+    ne retarde jamais le recalcul au-delà du temps de la tâche.
     """
     if not has_api_key(get_settings()):
         return run_scheduled(scheduled.near_kickoff)
     set_clock(SystemClock())  # production : jamais l'horloge démo d'une tâche précédente
-    return run(lambda s, p: scheduled.near_kickoff(s, p))
+    return run(lambda s, p: scheduled.near_kickoff(s, p, refresh_plan=True), quick=True)
 
 
 @app.task(name="statpulse.odds_snapshots", soft_time_limit=600, time_limit=660)
@@ -210,7 +232,8 @@ def odds_snapshots() -> dict[str, Any]:
 
 @app.task(name="statpulse.settle", soft_time_limit=600, time_limit=660)
 def settle() -> dict[str, Any]:
-    return run(lambda s, p: scheduled.settle(s, p))
+    """Règlement ; la resynchronisation des jours dus a un temps borné (fournisseur rapide)."""
+    return run(lambda s, p: scheduled.settle(s, p), quick=True)
 
 
 @app.task(name="statpulse.seal", soft_time_limit=120, time_limit=160)

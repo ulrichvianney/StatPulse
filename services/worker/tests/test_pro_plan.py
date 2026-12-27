@@ -1,5 +1,5 @@
 """Worker avec le plan Pro (ADR 0016) : détail des matchs la nuit, compositions avant le coup
-d'envoi, relevés de cotes, plan lu sur le compte.
+d'envoi, relevés de cotes, plan lu sur le compte, fournisseur muet ou injoignable.
 
 Jeu synthétique du moteur (aucune donnée fournisseur réelle) ; les appels au fournisseur sont
 remplacés : seul le plan du compte simulé compte ici.
@@ -7,21 +7,22 @@ remplacés : seul le plan du compte simulé compte ici.
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
-from engine_db_support import load_fixtures, load_reference
+from engine_db_support import Loaded, finish_fixtures, load_fixtures, load_reference
 from engine_support import Synthetic
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from statpulse_core.models import Fixture, JobRun, Lineup, OddsSnapshot, Player
+from statpulse_core.models import Fixture, JobRun, Lineup, OddsSnapshot, Player, Prediction
 from statpulse_core.settings import Settings
 from statpulse_ingest import sync
-from statpulse_providers import Plan, PlanLimitError, ProviderError, QuotaExceeded
+from statpulse_providers import NetworkFailure, Plan, PlanLimitError, ProviderError, QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
 from statpulse_worker import scheduled, tasks
 
@@ -44,7 +45,7 @@ def _settings(**values: Any) -> Settings:
     return Settings(_env_file=None, database_url=None, **values)  # type: ignore[call-arg]
 
 
-async def _saturday(engine: AsyncEngine, synth: Synthetic) -> None:
+async def _saturday(engine: AsyncEngine, synth: Synthetic) -> Loaded:
     """Historique joué avant le samedi, matchs du samedi à venir."""
     async with AsyncSession(engine) as session, session.begin():
         ref = await load_reference(session, synth)
@@ -52,6 +53,7 @@ async def _saturday(engine: AsyncEngine, synth: Synthetic) -> None:
         await load_fixtures(
             session, synth, ref, after=DAY, before=DAY + timedelta(days=1), unplayed=True
         )
+    return ref
 
 
 async def _kicking_off(engine: AsyncEngine, hour: int) -> list[int]:
@@ -75,6 +77,43 @@ async def _last_run(engine: AsyncEngine, name: str) -> JobRun:
                 select(JobRun).where(JobRun.job_name == name).order_by(JobRun.id.desc()).limit(1)
             )
         ).scalar_one()
+
+
+async def _lineups_of(engine: AsyncEngine, api_id: int, at: datetime) -> None:
+    """Compositions des deux équipes de ce match, lues à `at`."""
+    async with AsyncSession(engine) as session, session.begin():
+        fixture = (
+            await session.execute(select(Fixture).where(Fixture.api_sports_id == api_id))
+        ).scalar_one()
+        for team_id in (fixture.home_team_id, fixture.away_team_id):
+            player = Player(name=f"Titulaire {team_id}", position="Goalkeeper")
+            session.add(player)
+            await session.flush()
+            session.add(
+                Lineup(
+                    fixture_id=fixture.id,
+                    team_id=team_id,
+                    player_id=player.id,
+                    is_starter=True,
+                    fetched_at=at,
+                )
+            )
+
+
+async def _lineups_known(engine: AsyncEngine) -> dict[int, bool]:
+    """`data_quality.lineups_known` des pronostics publiés, par id API-Sports du match."""
+    async with AsyncSession(engine) as session:
+        rows = (
+            await session.execute(
+                select(Fixture.api_sports_id, Prediction.output).join(
+                    Fixture, Fixture.id == Prediction.fixture_id
+                )
+            )
+        ).all()
+    return {
+        int(api_id): bool(output["prediction"]["data_quality"]["lineups_known"])
+        for api_id, output in rows
+    }
 
 
 # --------------------------------------------------------------------------- nuit
@@ -159,6 +198,9 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
     engine, _ = migrated
     await _saturday(engine, synth)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    near = DAY + timedelta(hours=14, minutes=20)  # 40 min avant les matchs de 15 h
+    at_three = await _kicking_off(engine, 15)
+    assert len(at_three) >= 2  # le jeu synthétique a plusieurs matchs à 15 h
     asked: list[list[int]] = []
 
     async def fetch(
@@ -167,43 +209,30 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
         assert kw["max_age"] == scheduled.LINEUPS_MAX_AGE  # relu à chaque passage
         asked.append(list(api_ids))
         counts["details"] += len(api_ids)
+        if len(asked) == 1:  # premier passage : les compositions du premier match sont parues
+            await _lineups_of(engine, api_ids[0], at=near - timedelta(minutes=1))
 
     monkeypatch.setattr(sync, "fetch_details", fetch)
-    near = DAY + timedelta(hours=14, minutes=20)  # 40 min avant les matchs de 15 h
-    at_three = await _kicking_off(engine, 15)
-    assert at_three  # le jeu synthétique a des matchs à 15 h
-
     done = await scheduled.near_kickoff(sessions, PRO, now=near)
     # les matchs de 17 h, à plus d'une heure, ne sont pas demandés
     assert asked == [at_three]
     assert done["lineups"] == {"fixtures": len(at_three), "details": len(at_three)}
+    # le recalcul qui suit les voit : publiés à H-45 (pas de pronostic J-1 ici), les pronostics
+    # disent les compositions connues pour ce match seulement
+    assert done["published_late"] == len(at_three)
+    assert await _lineups_known(engine) == {api_id: api_id == at_three[0] for api_id in at_three}
 
-    async with AsyncSession(engine) as session, session.begin():
-        first = (
-            await session.execute(select(Fixture).where(Fixture.api_sports_id == at_three[0]))
-        ).scalar_one()
-        for team_id in (first.home_team_id, first.away_team_id):
-            player = Player(name=f"Titulaire {team_id}", position="Goalkeeper")
-            session.add(player)
-            await session.flush()
-            session.add(
-                Lineup(
-                    fixture_id=first.id,
-                    team_id=team_id,
-                    player_id=player.id,
-                    is_starter=True,
-                    fetched_at=near,
-                )
-            )
-    await scheduled.near_kickoff(sessions, PRO, now=near + timedelta(minutes=5))
+    again = await scheduled.near_kickoff(sessions, PRO, now=near + timedelta(minutes=5))
     assert asked[-1] == at_three[1:]  # les deux compositions connues : plus redemandé
+    # les compositions ne changent pas les probabilités : rien de republié
+    assert again["unchanged"] == len(at_three) and "superseded" not in again
 
     async def quota(*args: Any, **kwargs: Any) -> None:
         raise QuotaExceeded("réserve atteinte")
 
     monkeypatch.setattr(sync, "fetch_details", quota)
     paused = await scheduled.near_kickoff(sessions, PRO, now=near + timedelta(minutes=10))
-    assert paused["lineups_status"] == "paused"
+    assert paused["lineups_status"] == "paused" and paused["unchanged"] == len(at_three)
     assert (await _last_run(engine, "near_kickoff")).status == "success"  # recalcul fait
 
     async def down(*args: Any, **kwargs: Any) -> None:
@@ -212,6 +241,7 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
     monkeypatch.setattr(sync, "fetch_details", down)
     noted = await scheduled.near_kickoff(sessions, PRO, now=near + timedelta(minutes=15))
     assert (noted["lineups_status"], noted["lineups_error"]) == ("error", "fournisseur injoignable")
+    assert noted["unchanged"] == len(at_three)
     assert (await _last_run(engine, "near_kickoff")).status == "success"
 
     monkeypatch.setattr(sync, "fetch_details", fetch)
@@ -221,10 +251,71 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
     assert asked == []  # plan gratuit ou pas de fournisseur : recalcul seul
 
 
+async def test_recalculation_does_not_wait_for_a_silent_or_unreadable_provider(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, _ = migrated
+    await _saturday(engine, synth)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    near = DAY + timedelta(hours=14, minutes=20)
+    at_three = await _kicking_off(engine, 15)
+
+    async def silent(*args: Any, **kwargs: Any) -> None:
+        await asyncio.sleep(60)  # API-Sports ne répond plus
+
+    monkeypatch.setattr(sync, "fetch_details", silent)
+    monkeypatch.setattr(scheduled, "LINEUPS_BUDGET", 0.2)
+    done = await scheduled.near_kickoff(sessions, PRO, now=near)
+    assert done["lineups_status"] == "timeout"
+    assert done["published_late"] == len(at_three)  # le recalcul s'est fait quand même
+    assert (await _last_run(engine, "near_kickoff")).status == "success"
+
+    class Unreadable:
+        """/status injoignable : le plan ne peut pas être lu."""
+
+        plan = Plan.PRO
+
+        async def refresh_status(self) -> None:
+            raise NetworkFailure("api_sports /status : connexion coupée 1 fois")
+
+    provider: Any = Unreadable()
+    noted = await scheduled.near_kickoff(
+        sessions, provider, now=near + timedelta(minutes=5), refresh_plan=True
+    )
+    assert noted["lineups_status"] == "error" and noted["unchanged"] == len(at_three)
+
+
+# --------------------------------------------------------------------------- règlement
+
+
+async def test_settlement_does_not_wait_for_a_silent_provider(
+    migrated: tuple[AsyncEngine, str], synth: Synthetic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, _ = migrated
+    ref = await _saturday(engine, synth)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    assert (await scheduled.day_before(sessions, now=DAY - timedelta(hours=6)))["published"]
+    async with AsyncSession(engine) as session, session.begin():
+        # matchs de 15 et 17 h terminés ; ceux de 19 h attendent leur résultat
+        await finish_fixtures(session, synth, ref, DAY, DAY + timedelta(hours=18))
+    resynced: list[date] = []
+
+    async def silent(sessions: Any, provider: Any, day: date) -> None:
+        resynced.append(day)
+        await asyncio.sleep(60)  # API-Sports ne répond plus
+
+    monkeypatch.setattr(sync, "sync_fixtures_by_date", silent)
+    monkeypatch.setattr(scheduled, "RESYNC_BUDGET", 0.2)
+    done = await scheduled.settle(sessions, PRO, now=DAY + timedelta(days=1, hours=3))
+    assert resynced == [DAY.date()]
+    assert done["resync"] == "timeout" and done["settled"] > 0  # réglés quand même
+    assert (await _last_run(engine, "settle")).status == "success"
+
+
 # --------------------------------------------------------------------------- cotes
 
 
-async def test_odds_are_taken_the_day_before_then_within_the_last_hour(
+async def test_odds_are_taken_at_the_day_before_slot_then_in_the_last_quarter_hour(
     migrated: tuple[AsyncEngine, str], synth: Synthetic, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, _ = migrated
@@ -252,16 +343,11 @@ async def test_odds_are_taken_the_day_before_then_within_the_last_hour(
                         captured_at=at,
                     )
                 )
-        return {"requested": len(api_ids)}
+        return {"read": len(api_ids)}
 
     monkeypatch.setattr(sync, "snapshot_odds", snapshot)
-    saturday = sorted(
-        [
-            *await _kicking_off(engine, 15),
-            *await _kicking_off(engine, 17),
-            *await _kicking_off(engine, 19),
-        ]
-    )
+    at_three, at_five, at_seven = [await _kicking_off(engine, h) for h in (15, 17, 19)]
+    saturday = sorted([*at_three, *at_five, *at_seven])
     async with AsyncSession(engine) as session:
         upcoming = sorted(
             int(i)
@@ -271,24 +357,53 @@ async def test_odds_are_taken_the_day_before_then_within_the_last_hour(
         )
     assert upcoming == saturday  # tous les matchs à venir sont le samedi à 15, 17 ou 19 h
 
-    at = DAY - timedelta(hours=6)  # vendredi 18:00 UTC : la veille
+    at = DAY - timedelta(hours=6, minutes=15)  # vendredi 17:45 UTC : avant le créneau J-1
+    early = await scheduled.odds_snapshots(sessions, PRO, now=at)
+    assert (early["opening"], early["closing"]) == (0, 0) and taken == []
+
+    at = DAY - timedelta(hours=6)  # vendredi 18:00 UTC : créneau des pronostics J-1
     first = await scheduled.odds_snapshots(sessions, PRO, now=at)
     assert (first["opening"], first["closing"]) == (len(saturday), 0)
+    assert first["odds:opening"] == {"read": len(saturday)}
     assert [(sorted(ids), age) for ids, age in taken] == [
         (saturday, scheduled.ODDS_OPENING_MAX_AGE)
     ]
 
-    at = DAY + timedelta(hours=14, minutes=10)  # 50 min avant les matchs de 15 h
-    await scheduled.odds_snapshots(sessions, PRO, now=at)
-    assert taken[-1] == (await _kicking_off(engine, 15), scheduled.ODDS_CLOSING_MAX_AGE)
-
-    at = DAY + timedelta(hours=14, minutes=25)
+    at = DAY + timedelta(hours=14, minutes=30)  # 30 min avant les matchs de 15 h : trop tôt
     quiet = await scheduled.odds_snapshots(sessions, PRO, now=at)
-    assert (quiet["opening"], quiet["closing"]) == (0, 0) and len(taken) == 2  # rien de dû
+    assert (quiet["opening"], quiet["closing"]) == (0, 0) and len(taken) == 1
+
+    at = DAY + timedelta(hours=14, minutes=45)  # passage de Beat dans le dernier quart d'heure
+    await scheduled.odds_snapshots(sessions, PRO, now=at)
+    assert taken[-1] == (at_three, scheduled.ODDS_CLOSING_MAX_AGE)
+    at = DAY + timedelta(hours=14, minutes=50)  # passage en retard : clôture déjà relevée
+    late = await scheduled.odds_snapshots(sessions, PRO, now=at)
+    assert (late["opening"], late["closing"]) == (0, 0) and len(taken) == 2
+
+    # un match du jour sans relevé (ajouté au calendrier après le créneau J-1) : rattrapé
+    async with AsyncSession(engine) as session, session.begin():
+        ids = select(Fixture.id).where(Fixture.api_sports_id.in_(at_seven))
+        await session.execute(delete(OddsSnapshot).where(OddsSnapshot.fixture_id.in_(ids)))
+    at = DAY + timedelta(hours=15)
+    caught = await scheduled.odds_snapshots(sessions, PRO, now=at)
+    assert (caught["opening"], caught["closing"]) == (len(at_seven), 0)
+    assert taken[-1] == (at_seven, scheduled.ODDS_OPENING_MAX_AGE)
 
     skipped = await scheduled.odds_snapshots(sessions, FREE, now=at)
-    assert skipped["status"] == "skipped" and len(taken) == 2
+    assert skipped["status"] == "skipped" and len(taken) == 3
     assert (await _last_run(engine, "odds_snapshots")).status == "skipped"  # pas une panne
+
+    async def broken(
+        sessions: Any, provider: Any, api_ids: list[int], *, max_age: timedelta
+    ) -> dict[str, Any]:
+        return {"errors": len(api_ids), "error": f"{api_ids[0]}: HTTP 500"}
+
+    monkeypatch.setattr(sync, "snapshot_odds", broken)
+    at = DAY + timedelta(hours=16, minutes=45)  # clôture des matchs de 17 h, tous en erreur
+    failed = await scheduled.odds_snapshots(sessions, PRO, now=at)
+    assert failed["status"] == "failed"
+    assert failed["error"] == f"{len(at_five)} relevé(s) de cotes sur {len(at_five)} en erreur"
+    assert (await _last_run(engine, "odds_snapshots")).status == "failed"  # la surveillance alerte
 
 
 async def test_odds_quota_pauses_the_task(
@@ -326,6 +441,41 @@ async def test_plan_is_read_on_the_account_and_kept_when_status_is_unreadable() 
     await tasks.read_plan(readable)
     await tasks.read_plan(unreadable)
     assert readable.plan is Plan.PRO and unreadable.plan is Plan.FREE
+
+
+async def test_quick_runtime_has_short_requests_and_leaves_the_plan_to_the_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recalcul H-45 et règlement : fournisseur « rapide », plan lu par la tâche elle-même
+    (dans son temps borné), jamais avant elle."""
+    built: list[dict[str, Any]] = []
+    plans_read: list[Any] = []
+
+    class Closable:
+        async def aclose(self) -> None:
+            return None
+
+        async def dispose(self) -> None:
+            return None
+
+    def build(settings: Any, sessions: Any, **kw: Any) -> Any:
+        built.append(kw)
+        return Closable()
+
+    async def read_plan(provider: Any) -> None:
+        plans_read.append(provider)
+
+    monkeypatch.setattr(tasks, "create_engine", lambda mode: Closable())
+    monkeypatch.setattr(tasks, "create_session_factory", lambda engine: "sessions")
+    monkeypatch.setattr(tasks, "get_settings", lambda: "settings")
+    monkeypatch.setattr(tasks, "build_api_sports", build)
+    monkeypatch.setattr(tasks, "read_plan", read_plan)
+    async with tasks.runtime(quick=True):
+        pass
+    assert built == [{"timeout": tasks.QUICK_TIMEOUT, "retry_waits": ()}] and plans_read == []
+    async with tasks.runtime():
+        pass
+    assert built[-1] == {} and len(plans_read) == 1
 
 
 def test_recalculation_does_not_need_the_api_key() -> None:
