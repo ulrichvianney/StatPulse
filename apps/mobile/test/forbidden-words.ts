@@ -17,6 +17,7 @@ export const BETTING_WORDS: readonly RegExp[] = [
   word("paris? s[uû]rs?"),
   word("cotes?"),
   word("miser|misez"),
+  word("mises?(?! à jour)"), // l'enjeu, pas les « mises à jour »
   word("bookmakers?|bookies?"),
   word("battre les bookmakers|beat the bookmakers?"),
   word("tipsters?"),
@@ -27,5 +28,5 @@ export const BETTING_WORDS: readonly RegExp[] = [
   word("winnings?"),
   word("sure (?:bets?|wins?)"),
   word("guaranteed? (?:wins?|profits?)"),
-  word("bet365|unibet|betclic|winamax|1xbet|parions ?sport|pmu"),
+  word("bet365|unibet|betclic|winamax|1xbet|parions ?sport|pmu|fdj|betway|premier ?bet|sportybet|melbet"),
 ];

@@ -24,7 +24,8 @@ const KEYWORDS_BYTES = 100;
 // interdits propres aux fiches, en plus du vocabulaire de pari commun à l'app
 const STORE_ONLY = [
   word("paris?"), // « Paris Saint-Germain » est retiré avant le contrôle
-  word("gagnants?"),
+  word("gagnant(?:e|s|es)?"),
+  word("jeux d'argent"),
   word("tips?"),
   word("picks?"),
   word("gambl(?:e|ing)"),
@@ -134,5 +135,7 @@ describe("liste des mots interdits", () => {
     expect(matches("Analyses à titre informatif, sans garantie de résultat")).toBe(false);
     expect(matches("Information only, with no guaranteed outcome")).toBe(false);
     expect(matches("Côte d'Ivoire, mises à jour, gagné")).toBe(false);
+    expect(matches("Doublez votre mise")).toBe(true);
+    expect(matches("Offre SportyBet")).toBe(true);
   });
 });
