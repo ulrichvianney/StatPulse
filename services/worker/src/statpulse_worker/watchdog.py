@@ -6,8 +6,9 @@ Contrôles, sur la chaîne de production et en heure réelle :
   quand ils sont désactivés). Sans tâches planifiées (serveur de production avant la reprise
   de l'historique), seuls les contrôles suivants tournent ;
 - tâches planifiées actives : plus de 5 % des matchs terminés de la semaine sans tirs cadrés
-  des deux équipes (détail non lu : plan expiré, night_sync en panne). Le modèle C les compte
-  alors sur les buts seuls, sans que `data_quality` le dise (ADR 0016) ;
+  des deux équipes (détail non lu : plan expiré, night_sync en panne), saisons dont le
+  fournisseur ne fournit pas les statistiques exclues. Le modèle C les compte alors sur les
+  buts seuls, sans que `data_quality` le dise (ADR 0016) ;
 - quota API-Sports utilisé au-delà de `ALERT_QUOTA_THRESHOLD` (80 % par défaut) ;
 - jour UTC écoulé qui a des lignes au journal mais n'est pas scellé (après 00:45 UTC) ;
 - jour scellé non publié dans le dépôt public, si la publication est configurée (après
@@ -42,9 +43,9 @@ from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
-from statpulse_core.models import Fixture, JobRun, TeamMatchStat
+from statpulse_core.models import Fixture, JobRun, Season, TeamMatchStat
 from statpulse_core.settings import Settings, get_settings
-from statpulse_ingest.normalize import FINISHED
+from statpulse_ingest.normalize import FINISHED, covers
 from statpulse_providers import ProviderError
 from statpulse_providers.config import API_SPORTS_DEFAULT_DAILY_LIMIT
 from statpulse_providers.heartbeat import ping
@@ -245,34 +246,47 @@ async def check_ledger(session: AsyncSession, now: datetime, *, publication: boo
 
 
 async def check_details(session: AsyncSession, now: datetime) -> list[Problem]:
-    """Matchs terminés de la semaine sans tirs cadrés des deux équipes, au-delà de 5 %."""
+    """Matchs terminés de la semaine sans tirs cadrés des deux équipes, au-delà de 5 %.
+
+    Les saisons dont le fournisseur dit ne pas fournir les statistiques de match ne comptent
+    pas (comme dans `data-report`) : la donnée n'existe pas.
+    """
     sot_teams = (
         select(func.count())
         .where(TeamMatchStat.fixture_id == Fixture.id, TeamMatchStat.shots_on_target.is_not(None))
         .scalar_subquery()
     )
     missing = sot_teams < 2
-    finished, without, oldest = (
+    rows = (
         await session.execute(
             select(
+                Season.coverage,
                 func.count(),
                 func.count().filter(missing),
                 func.min(Fixture.kickoff_at).filter(missing),
-            ).where(
+            )
+            .outerjoin(Season, Season.id == Fixture.season_id)
+            .where(
                 Fixture.status.in_(sorted(FINISHED)),
                 Fixture.kickoff_at >= now - DETAILS_GRACE - DETAILS_WINDOW,
                 Fixture.kickoff_at < now - DETAILS_GRACE,
             )
+            .group_by(Season.id)
         )
-    ).one()
+    ).all()
+    covered = [r for r in rows if covers(r[0], "statistics") is not False]
+    finished = sum(r[1] for r in covered)
+    without = sum(r[2] for r in covered)
     if not without or without / finished <= DETAILS_MISSING_SHARE:
         return []
+    oldest = min(r[3] for r in covered if r[3] is not None)
     return [
         Problem(
             "details-missing",
             f"Détail des matchs : {without} match(s) terminé(s) sur {finished} cette semaine sans"
             f" tirs cadrés (le plus ancien : {_when(oldest)}). Le modèle les compte sur les buts"
-            " seuls : vérifier le plan API-Sports (provider status) et la tâche night_sync.",
+            " seuls. Un match lu sans tirs cadrés est relu une fois la nuit suivante : si l'alerte"
+            " dure, vérifier le plan API-Sports (provider status) et la tâche night_sync.",
         )
     ]
 

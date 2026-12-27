@@ -265,16 +265,22 @@ async def test_finished_matches_without_shots_on_target(migrated: tuple[AsyncEng
         session.add(comp)
         await session.flush()
         season = Season(competition_id=comp.id, year=2026)
+        # saison dont le fournisseur ne fournit pas les statistiques : la donnée n'existe pas
+        uncovered = Season(
+            competition_id=comp.id, year=2025, coverage={"fixtures": {"statistics_fixtures": False}}
+        )
         home = Team(internal_key="ENG:Alpha", name="Alpha")
         away = Team(internal_key="ENG:Beta", name="Beta")
-        session.add_all([season, home, away])
+        session.add_all([season, uncovered, home, away])
         await session.flush()
 
-        def fixture(api_id: int, kickoff: datetime, status: str = "FT") -> Fixture:
+        def fixture(
+            api_id: int, kickoff: datetime, status: str = "FT", of: Season = season
+        ) -> Fixture:
             return Fixture(
                 api_sports_id=api_id,
                 competition_id=comp.id,
-                season_id=season.id,
+                season_id=of.id,
                 kickoff_at=kickoff,
                 status=status,
                 home_team_id=home.id,
@@ -283,11 +289,13 @@ async def test_finished_matches_without_shots_on_target(migrated: tuple[AsyncEng
             )
 
         week = [fixture(700000 + i, NOW - timedelta(days=2, hours=4 * i)) for i in range(20)]
-        # hors contrôle : trop récent (lu la nuit prochaine), trop ancien, pas encore joué
+        # hors contrôle : trop récent (lu la nuit prochaine), trop ancien, pas encore joué, et
+        # saison non couverte (ni au numérateur ni au dénominateur)
         others = [
             fixture(700100, NOW - timedelta(hours=10)),
             fixture(700101, NOW - timedelta(days=9)),
             fixture(700102, NOW + timedelta(days=1), status="NS"),
+            *(fixture(700200 + i, NOW - timedelta(days=3), of=uncovered) for i in range(5)),
         ]
         session.add_all([*week, *others])
         await session.flush()
