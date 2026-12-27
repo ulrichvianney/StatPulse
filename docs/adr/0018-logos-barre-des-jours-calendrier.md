@@ -80,7 +80,8 @@ usage dans une app commerciale doit être vérifié avant le lancement public.
   - La route est déclarée avant `/v1/fixtures/{id}`.
 - L'app montre une barre de jours qui défile, centrée sur le jour choisi. Une icône ouvre le
   calendrier du mois : les jours sans match y sont estompés et la semaine commence le lundi.
-  Les deux suivent la date de l'app (simulée en démo).
+  Le calendrier va de 12 mois en arrière à 3 mois en avant ; il remplace l'ancienne limite des
+  flèches (de la veille à J+6). Les deux suivent la date de l'app (simulée en démo).
 
 ## Conséquences
 
