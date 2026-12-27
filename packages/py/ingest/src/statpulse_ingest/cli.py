@@ -490,6 +490,9 @@ def backtest_command(
     except ValueError as exc:
         typer.echo(f"Date invalide : {exc}", err=True)
         raise typer.Exit(2) from exc
+    if last < first:
+        typer.echo(f"Période invalide : --to ({last}) avant --from ({first}).", err=True)
+        raise typer.Exit(2)
     period_start = datetime(first.year, first.month, first.day, tzinfo=UTC)
     period_end = datetime(last.year, last.month, last.day, tzinfo=UTC) + timedelta(days=1)
     started = time.monotonic()

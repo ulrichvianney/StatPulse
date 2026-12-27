@@ -77,6 +77,10 @@ def test_backtest_rejects_bad_dates_and_reports_errors(monkeypatch: pytest.Monke
     _fake(monkeypatch, {})
     bad = runner.invoke(cli.app, ["backtest", "--from", "01/07/2023"])
     assert bad.exit_code == 2 and "Date invalide" in bad.output
+    reversed_period = runner.invoke(
+        cli.app, ["backtest", "--from", "2024-09-01", "--to", "2024-08-01"]
+    )
+    assert reversed_period.exit_code == 2 and "Période invalide" in reversed_period.output
 
     def failing(*_: Any, **__: Any) -> Any:
         raise BacktestError("aucun match pronostiqué sur la période")
