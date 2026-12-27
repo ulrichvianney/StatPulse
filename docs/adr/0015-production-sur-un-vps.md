@@ -61,9 +61,11 @@ comme événements RevenueCat `SANDBOX`, ignorés quand `APP_ENV=production`. On
    construction et la poussée des images.
 2. Le job `deploy` (environnement GitHub `production`, relecteur obligatoire) se connecte en
    SSH avec une clé **limitée par commande imposée** (`statpulse-ssh-gate`, propriété de root) :
-   dépôt d'une liste blanche de fichiers (Compose, Caddyfile, scripts), chacun installé
-   seulement si son empreinte SHA-256 correspond, connexion au registre avec le jeton éphémère
-   du job, `deploy <tag>`. Pas de shell.
+   connexion au registre avec le jeton éphémère du job, dépôt d'une liste blanche de fichiers
+   (Compose, Caddyfile, scripts) dans `incoming/`, chacun gardé seulement si son empreinte
+   SHA-256 correspond, puis `deploy <tag>`, qui les met en place sous le verrou des
+   déploiements avant de lancer `deploy.sh`. Un job interrompu avant `deploy` ne change rien
+   sur le serveur. Pas de shell.
 3. `deploy.sh` : vérifie le Caddyfile, tire les images, sauvegarde la base (`pre-<tag>`),
    applique les migrations, redémarre, recharge Caddy, attend la santé des conteneurs puis
    `https://API_DOMAIN/health`. En cas d'échec, les fichiers de la version précédente sont

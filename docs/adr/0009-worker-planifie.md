@@ -23,7 +23,9 @@ ADR 0006).
    | `statpulse.weekly_retrain` | lundi 04:00 | préparé, désactivé |
 
 2. **Activation par configuration** : Beat est intégré au conteneur worker (`celery worker -B`),
-   mais la planification reste vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai. En mode
+   mais la planification reste vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai. Seule
+   exception : sur le serveur de production (`STATPULSE_MODE=production`), la surveillance
+   (`statpulse.watchdog`, ADR 0015) est planifiée même sans les autres tâches. En mode
    démo, seul `statpulse.demo_tick` est planifié (chaque minute) : jamais les tâches de
    production. La vitesse est lue en base (`demo start --speed`) ; le tick ne fait rien, sans
    erreur, si la démo n'est pas démarrée ou si sa vitesse est nulle. Il prend le verrou des
