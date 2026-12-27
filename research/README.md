@@ -31,3 +31,11 @@ Les fichiers `raw/`, `api_cache/` et `*.pkl` sont exclus du dépôt (`.gitignore
 
 Chiffres de référence à retrouver : log loss 1N2 du modèle C de 0,9815 sur
 5 256 matchs de championnat (2023-24 à 2025-26).
+
+## acceptation-plan-pro/
+
+Backtest d'acceptation du plan Pro : le même walk-forward rejoué sur la base de production
+avec le moteur de production (`statpulse backtest`), comparé à
+`data/reference/backtest_reference.json`. Méthode, commande et écarts attendus dans son
+`README.md` ; le compte rendu de l'exécution sur le serveur y sera versé (agrégats
+seulement).
