@@ -1,7 +1,8 @@
 // Track record (deux vues séparées, chiffres affichés tels quels) et écran VIP (sans clé
 // RevenueCat : aucun prix, aucun achat proposé).
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import TrackRecordScreen from "@/app/(tabs)/track-record";
+import type * as ReactNative from "react-native";
+import TrackRecordScreen, { Calibration } from "@/app/(tabs)/track-record";
 import VipScreen from "@/app/vip";
 import { useBacktest, useLedgerDays, useTrackRecord } from "@/lib/queries";
 import { useMetaStore } from "@/stores/meta";
@@ -76,6 +77,32 @@ describe("track record", () => {
     // log loss sur tous les matchs (coupes comprises), distincte de celle face au marché
     expect(screen.getByTestId("bt-log-loss")).toHaveTextContent(new RegExp(fr(backtest.all_matches.log_loss)));
     expect(screen.getAllByText(/^\d{1,3}([\s\u00a0\u202f]\d{3})* issues$/)).toHaveLength(backtest.all_matches.calibration_bins.length);
+  });
+});
+
+describe("calibration et texte agrandi", () => {
+  // le module lui-même (un `import * as` en serait une copie)
+  const rn = jest.requireActual<typeof ReactNative>("react-native");
+  let spy: jest.SpyInstance | undefined;
+  const fontScale = (scale: number) => {
+    spy = jest.spyOn(rn, "useWindowDimensions").mockReturnValue({ width: 400, height: 800, scale: 2, fontScale: scale });
+  };
+  afterEach(() => spy?.mockRestore());
+
+  it("taille normale : tranche, barre et taux sur une ligne", async () => {
+    fontScale(1);
+    await render(<Calibration bins={live.calibration} />);
+    expect(screen.queryByTestId("calibration-stacked")).toBeNull();
+    expect(screen.getByText("4 issues")).toBeTruthy();
+  });
+
+  it("texte agrandi : tranche et taux au-dessus de la barre, même lecture d'écran", async () => {
+    fontScale(2);
+    await render(<Calibration bins={live.calibration} />);
+    expect(screen.getAllByTestId("calibration-stacked")).toHaveLength(2);
+    expect(screen.getAllByLabelText(/^Tranche 60-70/)[0].props.accessibilityLabel).toBe(
+      "Tranche 60-70\u202f% : annoncé 65\u202f%, observé 100\u202f% · 4 issues",
+    );
   });
 });
 

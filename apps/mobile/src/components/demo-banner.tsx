@@ -20,9 +20,8 @@ export function DemoBanner() {
       accessibilityRole="text"
       accessibilityLabel={fill(t.common.demoBannerLabel, { date })}
     >
-      <Text className="font-body-semibold text-sm text-primary" numberOfLines={1}>
-        {fill(t.common.demoBanner, { date })}
-      </Text>
+      {/* jamais tronqué : la date simulée doit rester lisible, texte agrandi compris */}
+      <Text className="text-center font-body-semibold text-sm text-primary">{fill(t.common.demoBanner, { date })}</Text>
     </View>
   );
 }
