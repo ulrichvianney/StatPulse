@@ -22,6 +22,7 @@ from statpulse_core.models import (
     FixtureDetail,
     FixtureResult,
     Lineup,
+    OddsSnapshot,
     Player,
     PlayerAlias,
     PlayerMatchStat,
@@ -31,7 +32,7 @@ from statpulse_core.models import (
     utcnow,
 )
 from statpulse_ingest.resolver import TeamResolver
-from statpulse_providers.config import CompetitionConfig
+from statpulse_providers.config import ODDS_BET_MATCH_WINNER, CompetitionConfig
 
 PROVIDER = "api_sports"
 FINISHED = {"FT", "AET", "PEN"}
@@ -766,3 +767,75 @@ async def _player_match_stats(
             counts["player_match_stats"] += 1
             stored = True
     return stored
+
+
+# --- cotes (CLV interne, jamais affichées) ----------------------------------------------
+
+ODDS_MARKET_1X2 = "1x2"
+_ODDS_OUTCOMES = {"home": "home", "draw": "draw", "away": "away"}  # « Home », « Draw », « Away »
+
+
+def _utc_or_none(value: Any) -> datetime | None:
+    """Date ISO avec fuseau, ou None si elle manque ou ne se lit pas : jamais d'exception."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return parse_utc(value)
+    except ValueError:
+        return None
+
+
+async def ingest_odds(
+    session: AsyncSession, body: dict[str, Any], *, captured_at: datetime
+) -> Counter[str]:
+    """Cotes 1N2 d'avant-match (`/odds?fixture=…&bet=1`), pour le CLV interne : jamais affichées.
+
+    Une ligne par bookmaker et par issue, à l'heure du relevé (`captured_at`, point-in-time) ;
+    l'heure de mise à jour chez le fournisseur (`update`) est gardée à part. Un relevé rejoué à
+    la même heure n'écrit rien en double.
+    """
+    counts: Counter[str] = Counter()
+    for item in _list(body.get("response")):
+        api_id = _int(_dict(_dict(item).get("fixture")).get("id"))
+        fixture_pk = (
+            await session.scalar(select(Fixture.id).where(Fixture.api_sports_id == api_id))
+            if api_id is not None
+            else None
+        )
+        if fixture_pk is None:
+            counts["odds_skipped_unknown_fixture"] += 1
+            continue
+        updated_at = _utc_or_none(item.get("update"))
+        for bookmaker in _list(item.get("bookmakers")):
+            name = str(_dict(bookmaker).get("name") or "").strip()[:64]
+            bets = [
+                b
+                for b in _list(_dict(bookmaker).get("bets"))
+                if _int(_dict(b).get("id")) == ODDS_BET_MATCH_WINNER
+            ]
+            if not name or not bets:
+                counts["odds_skipped_bookmaker"] += 1
+                continue
+            for value in _list(_dict(bets[0]).get("values")):
+                outcome = _ODDS_OUTCOMES.get(str(_dict(value).get("value") or "").strip().lower())
+                odd = _decimal(_dict(value).get("odd"))
+                if outcome is None or odd is None or not Decimal(1) < odd < Decimal(100000):
+                    counts["odds_skipped_value"] += 1
+                    continue
+                stmt = (
+                    insert(OddsSnapshot)
+                    .values(
+                        fixture_id=fixture_pk,
+                        bookmaker=name,
+                        market=ODDS_MARKET_1X2,
+                        outcome=outcome,
+                        odd=odd,
+                        captured_at=captured_at,
+                        provider_updated_at=updated_at,
+                    )
+                    .on_conflict_do_nothing(constraint="uq_odds_snapshot")
+                )
+                await session.execute(stmt)
+                counts["odds"] += 1
+        counts["odds_fixtures"] += 1
+    return counts

@@ -27,6 +27,7 @@ from statpulse_ingest.normalize import (
     ingest_fixtures,
     ingest_injuries,
     ingest_league_seasons,
+    ingest_odds,
     ingest_players,
     ingest_teams,
     season_coverage,
@@ -37,6 +38,7 @@ from statpulse_providers import ApiSportsProvider, Plan, QuotaExceeded, RateLimi
 from statpulse_providers.config import (
     API_SPORTS_COMPETITIONS,
     FIXTURES_IDS_BATCH,
+    ODDS_BET_MATCH_WINNER,
     PRO_FIRST_SEASON,
     api_sports_season,
 )
@@ -351,6 +353,38 @@ async def sync_fixture_details(
             await fetch_details(
                 sessions, provider, again, counts, max_age=REREAD_MAX_AGE, sleep=sleep
             )
+        finally:
+            info.update(counts)
+    return info
+
+
+async def snapshot_odds(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    api_ids: Sequence[int],
+    *,
+    max_age: timedelta,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Cotes 1N2 de ces matchs (une requête par match), pour le CLV interne : jamais affichées.
+
+    `max_age` : une réponse en cache plus récente est reprise sans requête. Une réponse vide
+    (cotes pas encore ouvertes) n'écrit rien ; le quota arrête la tâche après le dernier match
+    écrit.
+    """
+    async with track_job(sessions, "snapshot_odds", {"fixtures": len(api_ids)}) as info:
+        counts: Counter[str] = Counter()
+        try:
+            for api_id in api_ids:
+                body = await _with_rate_limit(
+                    lambda api_id=api_id: provider.odds(  # type: ignore[misc]
+                        fixture=api_id, bet=ODDS_BET_MATCH_WINNER, max_age=max_age
+                    ),
+                    sleep,
+                )
+                async with sessions() as session, session.begin():
+                    counts.update(await ingest_odds(session, body, captured_at=clock.real_now()))
+                counts["requested"] += 1
         finally:
             info.update(counts)
     return info
