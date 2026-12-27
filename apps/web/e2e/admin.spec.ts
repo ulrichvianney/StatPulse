@@ -1,6 +1,6 @@
-// Back-office : connexion 2FA, adoption d'une entité, annulation motivée, audit, viewer.
+// Back-office : connexion 2FA, adoption d'une entité, annulation motivée, audit, viewer, bêta.
 import { expect, test } from "@playwright/test";
-import { accounts, login, wrongCode } from "./support";
+import { accounts, login, showPage, wrongCode } from "./support";
 
 // Pas de nouvel essai : l'entité adoptée, la ligne annulée et les codes TOTP consommés ne
 // peuvent pas être rejoués, un second essai masquerait le vrai échec.
@@ -78,4 +78,27 @@ test("viewer : lecture seule, écriture refusée par l'API", async ({ page }) =>
   });
   // refus dû au rôle (jeton CSRF valide), pas à une autre vérification
   expect(status).toEqual({ status: 403, detail: "rôle « operator » requis" });
+});
+
+test("viewer : tableau de bord de la bêta, retours et capture jointe", async ({ page }) => {
+  await login(page, "viewer");
+  await page.getByRole("link", { name: "Bêta" }).click();
+  await expect(page.getByTestId("beta")).toBeVisible();
+  for (const section of ["beta-testers", "beta-predictions", "beta-calibration", "beta-feedback"]) {
+    await expect(page.getByTestId(section)).toBeVisible();
+  }
+  // peu de matchs réglés dans la base de test : le message de volume insuffisant s'affiche
+  await expect(page.getByTestId("beta-not-enough")).toBeVisible();
+  await showPage(page);
+
+  await page.getByRole("link", { name: "Voir les retours" }).click();
+  await expect(page.getByTestId("feedback-list")).toBeVisible();
+  await expect(page.getByText("Capture jointe : barres de probabilités (retour synthétique).")).toBeVisible();
+  await expect(page.getByText("Le score probable manque sur la fiche (retour synthétique).")).toBeVisible();
+  const shot = page.locator('[data-testid^="screenshot-"]');
+  await expect(shot).toHaveCount(1); // un seul retour a une capture acceptée
+  await expect(shot).toBeVisible();
+  // l'image est bien servie par le relais (JPEG lisible, pas une erreur)
+  await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+  await showPage(page);
 });
