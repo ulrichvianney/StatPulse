@@ -2,7 +2,7 @@
 
 const fr = {
   title: "StatPulse · back-office",
-  nav: { health: "Santé", data: "Données", journal: "Journal", models: "Modèles", flags: "Drapeaux", users: "Utilisateurs", audit: "Audit" },
+  nav: { health: "Santé", beta: "Bêta", feedback: "Retours", data: "Données", journal: "Journal", models: "Modèles", flags: "Drapeaux", users: "Utilisateurs", audit: "Audit" },
   common: {
     loading: "Chargement…",
     error: "Erreur",
@@ -97,6 +97,45 @@ const fr = {
     admin: "un administrateur",
   },
   audit: { title: "Journal d'audit", head: ["Date", "Qui", "Rôle", "Action", "Cible", "Motif", "Avant → après", "IP"], more: "Plus ancien" },
+  beta: {
+    title: "Bêta",
+    lead: "Testeurs et retours à l'heure réelle ; pronostics et calibration à l'heure de l'application, rejeux exclus.",
+    mode: "Mode",
+    now: "Heure de l'application",
+    testers: "Testeurs",
+    accounts: "Comptes",
+    active24h: "Actifs (24 h)",
+    active7d: "Actifs (7 jours)",
+    withDevice: "Avec appareil (notifications)",
+    vip: "VIP actifs",
+    activeNote: "Actif : session ouverte ou renouvelée dans l'app pendant la période (une session dure 15 min).",
+    predictions: "Pronostics publiés",
+    published: "Matchs analysés",
+    published7d: "7 derniers jours",
+    cancelled: "Annulations",
+    lastPublished: "Dernière publication",
+    lastSealed: "Dernier jour scellé (UTC)",
+    lastExternal: "Dernier jour publié dans le dépôt public (UTC)",
+    calibration: "Calibration réelle",
+    notEnough:
+      "Volume insuffisant : {settled} matchs réglés sur les {min} nécessaires pour des chiffres significatifs. Les chiffres ci-dessous sont provisoires.",
+    summary: "{settled} matchs réglés · log loss {logLoss} · favori vainqueur {hit}",
+    calibrationHead: ["Tranche", "Issues", "Probabilité annoncée", "Fréquence observée"],
+    calibrationLow: "Tranches en retrait : moins de {min} issues, trop peu pour conclure.",
+    feedback: "Retours",
+    feedbackTotal: "Total",
+    feedback7d: "7 derniers jours",
+    withScreenshot: "Avec capture",
+    seeFeedback: "Voir les retours",
+  },
+  feedback: {
+    title: "Retours",
+    lead: "Avis envoyés depuis l'app (Compte → Donner un avis). Une capture n'existe qu'avec l'accord de l'utilisateur ; elle est enregistrée sans métadonnées et supprimée avec le compte.",
+    head: ["Date", "Compte", "Système", "Version", "Message", "Capture"],
+    screenshot: "Capture jointe au retour {id}",
+    open: "Ouvrir la capture du retour {id} en grand (nouvel onglet)",
+    more: "Plus ancien",
+  },
 };
 
 type Shape<T> = T extends string ? string : T extends readonly unknown[] ? { [K in keyof T]: Shape<T[K]> } : { [K in keyof T]: Shape<T[K]> };
@@ -104,7 +143,7 @@ export type AdminMessages = Shape<typeof fr>;
 
 const en: AdminMessages = {
   title: "StatPulse · back office",
-  nav: { health: "Health", data: "Data", journal: "Ledger", models: "Models", flags: "Flags", users: "Users", audit: "Audit" },
+  nav: { health: "Health", beta: "Beta", feedback: "Feedback", data: "Data", journal: "Ledger", models: "Models", flags: "Flags", users: "Users", audit: "Audit" },
   common: {
     loading: "Loading…",
     error: "Error",
@@ -199,6 +238,45 @@ const en: AdminMessages = {
     admin: "an administrator",
   },
   audit: { title: "Audit log", head: ["Date", "Who", "Role", "Action", "Target", "Reason", "Before → after", "IP"], more: "Older" },
+  beta: {
+    title: "Beta",
+    lead: "Testers and feedback in real time; predictions and calibration in application time, replays excluded.",
+    mode: "Mode",
+    now: "Application time",
+    testers: "Testers",
+    accounts: "Accounts",
+    active24h: "Active (24 h)",
+    active7d: "Active (7 days)",
+    withDevice: "With a device (notifications)",
+    vip: "Active VIP",
+    activeNote: "Active: app session opened or renewed during the period (a session lasts 15 min).",
+    predictions: "Published predictions",
+    published: "Matches analysed",
+    published7d: "Last 7 days",
+    cancelled: "Cancellations",
+    lastPublished: "Latest publication",
+    lastSealed: "Latest sealed day (UTC)",
+    lastExternal: "Latest day published to the public repository (UTC)",
+    calibration: "Live calibration",
+    notEnough:
+      "Not enough volume: {settled} settled matches out of the {min} needed for meaningful figures. The figures below are provisional.",
+    summary: "{settled} settled matches · log loss {logLoss} · favourite won {hit}",
+    calibrationHead: ["Range", "Outcomes", "Stated probability", "Observed frequency"],
+    calibrationLow: "Dimmed buckets: fewer than {min} outcomes, too few to conclude.",
+    feedback: "Feedback",
+    feedbackTotal: "Total",
+    feedback7d: "Last 7 days",
+    withScreenshot: "With screenshot",
+    seeFeedback: "See the feedback",
+  },
+  feedback: {
+    title: "Feedback",
+    lead: "Feedback sent from the app (Account → Send feedback). A screenshot only exists with the user's agreement; it is stored without metadata and deleted with the account.",
+    head: ["Date", "Account", "System", "Version", "Message", "Screenshot"],
+    screenshot: "Screenshot attached to feedback {id}",
+    open: "Open the screenshot of feedback {id} full size (new tab)",
+    more: "Older",
+  },
 };
 
 export const adminMessages = { fr, en } as const;

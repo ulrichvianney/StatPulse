@@ -7,7 +7,9 @@ Données entièrement synthétiques (CSV de test du moteur, aucune donnée fourn
   le fichier `--out` (jamais dans le dépôt) ;
 - une entité non rapprochée synthétique, à adopter depuis le back-office ;
 - deux comptes de l'app avec un lien e-mail déjà émis (mot de passe oublié, suppression depuis
-  le site) : seuls les jetons des liens partent dans `--out`, la base n'en garde que l'empreinte.
+  le site) : seuls les jetons des liens partent dans `--out`, la base n'en garde que l'empreinte ;
+- un compte de l'app avec deux retours synthétiques, dont un avec une capture dessinée par le
+  script (réencodée comme le fait l'API).
 
 Usage : `uv run alembic upgrade head` puis
 `STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out <fichier.json>`
@@ -20,6 +22,7 @@ import argparse
 import asyncio
 import csv
 import hashlib
+import io
 import json
 import secrets
 import sys
@@ -31,17 +34,31 @@ sys.path.insert(0, str(REPO / "packages/py/engine/tests"))
 
 from engine_db_support import load_fixtures, load_reference  # noqa: E402
 from engine_support import FIXTURES, Synthetic  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker  # noqa: E402
 
 from statpulse_api import auth  # noqa: E402
+from statpulse_api.feedback import reencode  # noqa: E402
 from statpulse_core import admin_accounts, clock, demo  # noqa: E402
 from statpulse_core.db import create_engine  # noqa: E402
-from statpulse_core.models import EmailToken, Team, UnmatchedEntity, User  # noqa: E402
+from statpulse_core.models import EmailToken, Feedback, Team, UnmatchedEntity, User  # noqa: E402
 from statpulse_core.settings import get_settings  # noqa: E402
 from statpulse_engine import demo_ops  # noqa: E402
 
 START = datetime(2024, 11, 8, 8, 0, tzinfo=UTC)
+
+
+def synthetic_screenshot() -> bytes:
+    """Capture dessinée (fond de l'app, barres de probabilités), réencodée comme par l'API."""
+    img = Image.new("RGB", (390, 844), "#0b1020")
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle((20, 120, 370, 300), radius=16, fill="#151b2e")
+    for i, (width, color) in enumerate(((180, "#c8f169"), (90, "#4a5472"), (80, "#8c96b2"))):
+        draw.rectangle((40, 160 + i * 40, 40 + width, 180 + i * 40), fill=color)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return reencode(buf.getvalue())
 
 
 async def main() -> dict[str, dict[str, str]]:
@@ -101,6 +118,29 @@ async def main() -> dict[str, dict[str, str]]:
                 )
             )
             accounts[f"app_{purpose}"] = {"email": email, "password": password, "token": token}
+        tester = User(email="e2e-app-feedback@example.org", country="SN", adult_confirmed_at=now)
+        session.add(tester)
+        await session.flush()
+        session.add_all(
+            [
+                Feedback(
+                    user_id=tester.id,
+                    message="Le score probable manque sur la fiche (retour synthétique).",
+                    app_version="1.0.0 (1)",
+                    platform="android",
+                    created_at=now - timedelta(hours=2),
+                ),
+                Feedback(
+                    user_id=tester.id,
+                    message="Capture jointe : barres de probabilités (retour synthétique).",
+                    app_version="1.0.0 (1)",
+                    platform="ios",
+                    screenshot=synthetic_screenshot(),
+                    screenshot_consent_at=now,
+                    created_at=now,
+                ),
+            ]
+        )
     await engine.dispose()
 
     demo_engine = create_engine(settings, mode="demo")
