@@ -2,7 +2,8 @@
 
 - `seasons.coverage` : ce que le fournisseur couvre pour la saison (`/leagues`) ;
 - `fixture_details` : un match dont le détail (`/fixtures?ids=`) a été lu, avec ce qu'il
-  contenait (statistiques, compositions, statistiques joueurs) et son statut à la lecture.
+  contenait (statistiques, compositions, statistiques joueurs), son statut à la lecture et le
+  nombre de réponses d'affilée d'où il manquait.
 
 Revision ID: 0016
 Revises: 0015
@@ -34,6 +35,7 @@ def upgrade() -> None:
         sa.Column("has_statistics", sa.Boolean(), nullable=False),
         sa.Column("has_lineups", sa.Boolean(), nullable=False),
         sa.Column("has_players", sa.Boolean(), nullable=False),
+        sa.Column("missing_reads", sa.SmallInteger(), nullable=False, server_default="0"),
         _ts("first_fetched_at"),
         _ts("fetched_at"),
     )
