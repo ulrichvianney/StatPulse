@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, date, timedelta
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
@@ -255,7 +255,9 @@ def _batches(items: Sequence[int], size: int = FIXTURES_IDS_BATCH) -> list[list[
     return [list(items[i : i + size]) for i in range(0, len(items), size)]
 
 
-MAX_MISSING_READS = 2  # absent de deux réponses d'affilée : plus redemandé
+# Deux lectures manquées d'affilée (match absent de la réponse, ou pas terminé chez le
+# fournisseur alors qu'il l'est en base) : plus redemandé.
+MAX_MISSING_READS = 2
 # Un match déjà lu (avant sa fin, ou absent de la réponse) est redemandé au fournisseur : un lot
 # de mêmes ids a la même clé de cache, et la réponse en cache est celle qui l'a laissé incomplet.
 REREAD_MAX_AGE = timedelta(0)
@@ -276,8 +278,14 @@ async def _pending(session: AsyncSession, competition: int, season: int) -> list
             Fixture.status.in_(sorted(FINISHED)),
             or_(
                 FixtureDetail.fixture_id.is_(None),
-                FixtureDetail.fixture_status.not_in(sorted(FINISHED)),
-                FixtureDetail.missing_reads.between(1, MAX_MISSING_READS - 1),
+                # lu avant la fin, ou lecture manquée : relu, mais jamais sans fin
+                and_(
+                    or_(
+                        FixtureDetail.fixture_status.not_in(sorted(FINISHED)),
+                        FixtureDetail.missing_reads > 0,
+                    ),
+                    FixtureDetail.missing_reads < MAX_MISSING_READS,
+                ),
             ),
         )
         .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
@@ -288,9 +296,9 @@ async def _pending(session: AsyncSession, competition: int, season: int) -> list
 async def pending_details(session: AsyncSession, competition: int, season: int) -> list[int]:
     """Ids API-Sports des matchs terminés de la saison sans détail lu après leur fin.
 
-    Un match absent d'une réponse (réponse tronquée ?) est redemandé une fois, au passage
-    suivant, puis plus jamais. Du plus ancien au plus récent : après une coupure, la reprise
-    refait les mêmes lots.
+    Un match absent d'une réponse (réponse tronquée ?), ou que le fournisseur ne donne plus
+    terminé, est redemandé une fois au passage suivant, puis plus jamais. Du plus ancien au plus
+    récent : après une coupure, la reprise refait les mêmes lots.
     """
     return [api_id for api_id, _ in await _pending(session, competition, season)]
 

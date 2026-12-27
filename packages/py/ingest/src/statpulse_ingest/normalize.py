@@ -36,6 +36,10 @@ from statpulse_providers.config import ODDS_BET_MATCH_WINNER, CompetitionConfig
 
 PROVIDER = "api_sports"
 FINISHED = {"FT", "AET", "PEN"}
+# Décisions définitives : match attribué sur tapis vert, forfait, match annulé. Avec les matchs
+# terminés, ce sont les statuts finals.
+DECIDED = {"AWD", "WO", "CANC"}
+FINAL = FINISHED | DECIDED
 # Statistiques d'équipe d'un match (`statistics[].statistics[].type`) : « Shots on Goal » est
 # le nombre de tirs cadrés chez API-Sports.
 STAT_SHOTS_ON_TARGET = "Shots on Goal"
@@ -273,10 +277,11 @@ async def ingest_fixtures(
         }
         stmt = insert(Fixture).values(**values)
         # Une réponse plus ancienne (cache d'une autre route, backfill relancé) ne fait jamais
-        # repasser un match terminé en « à venir » ou « en cours » : son statut et son coup
-        # d'envoi restent ceux de la fin du match.
+        # repasser un match terminé ou décidé (FINAL) à « à venir », « en cours », « reporté »
+        # ou « arrêté » : son statut et son coup d'envoi restent. Une décision remplace en
+        # revanche un match terminé : attribué après coup, il sort de l'historique du moteur.
         regress = and_(
-            Fixture.status.in_(sorted(FINISHED)), stmt.excluded.status.not_in(sorted(FINISHED))
+            Fixture.status.in_(sorted(FINAL)), stmt.excluded.status.not_in(sorted(FINAL))
         )
         upsert = stmt.on_conflict_do_update(
             index_elements=["api_sports_id"],
@@ -515,8 +520,9 @@ async def ingest_fixture_details(
 
     Le match lui-même (statut, score) est d'abord mis à jour comme par `ingest_fixtures`. Chaque
     match lu reçoit une ligne `fixture_details`, même vide ; un match demandé (`requested`, ids
-    API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu, qui compte les
-    réponses d'affilée d'où il manquait : il est redemandé une fois, puis plus jamais.
+    API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu. Cette absence, comme
+    un match terminé en base que le fournisseur ne donne plus terminé, compte comme une lecture
+    manquée (`missing_reads`) : le match est redemandé une fois, puis plus jamais.
 
     Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et
     `lineups.fetched_at` ; le moteur ne la voit qu'à partir du moment où nous l'avons eue.
@@ -573,12 +579,21 @@ async def ingest_fixture_details(
             session, pk, _list(item.get("players")), team_of, players, counts
         )
         status = str(_dict(fx.get("status")).get("short") or "?")
-        await _mark_details(session, pk, status, has_stats, has_lineups, has_players, now)
+        # Terminé en base, pas chez le fournisseur (statut corrigé après coup, que la garde ne
+        # laisse pas passer) : une relecture n'y changerait rien, elle compte comme manquée.
+        behind = found[3] in FINISHED and status not in FINISHED
+        await _mark_details(
+            session, pk, status, has_stats, has_lineups, has_players, now, incomplete=behind
+        )
         counts["details"] += 1
+        if behind:
+            counts["details_not_finished_at_provider"] += 1
     for api_id in sorted({int(r) for r in requested} - seen):
         found = known.get(api_id)
         if found is not None:
-            await _mark_details(session, found[0], found[3], False, False, False, now, missing=True)
+            await _mark_details(
+                session, found[0], found[3], False, False, False, now, incomplete=True
+            )
             counts["details_missing_from_response"] += 1
     return counts
 
@@ -592,16 +607,20 @@ async def _mark_details(
     has_players: bool,
     now: datetime,
     *,
-    missing: bool = False,
+    incomplete: bool = False,
 ) -> None:
-    """Marqueur du détail ; `missing` : demandé mais absent de la réponse (compté d'affilée)."""
+    """Marqueur du détail.
+
+    `incomplete` : lecture manquée, comptée d'affilée dans `missing_reads` (match absent de la
+    réponse, ou pas encore terminé chez le fournisseur alors qu'il l'est en base).
+    """
     stmt = insert(FixtureDetail).values(
         fixture_id=fixture_pk,
         fixture_status=status[:8],
         has_statistics=has_stats,
         has_lineups=has_lineups,
         has_players=has_players,
-        missing_reads=1 if missing else 0,
+        missing_reads=1 if incomplete else 0,
         first_fetched_at=now,
         fetched_at=now,
     )
@@ -613,7 +632,7 @@ async def _mark_details(
             "has_statistics": or_(FixtureDetail.has_statistics, stmt.excluded.has_statistics),
             "has_lineups": or_(FixtureDetail.has_lineups, stmt.excluded.has_lineups),
             "has_players": or_(FixtureDetail.has_players, stmt.excluded.has_players),
-            # absent encore : +1 ; présent dans la réponse : le compte repart de zéro
+            # encore manquée : +1 ; lecture complète : le compte repart de zéro
             "missing_reads": case(
                 (stmt.excluded.missing_reads == 0, 0),
                 else_=FixtureDetail.missing_reads + 1,

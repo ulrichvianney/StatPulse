@@ -131,8 +131,9 @@ class FixtureDetail(Base):
     `fixture_status` est le statut du match à la dernière lecture : un détail lu avant la fin
     (compositions) est relu une fois le match terminé ; un match terminé déjà lu ne l'est plus.
     Les `has_*` ne repassent jamais à faux : une relecture vide n'efface pas ce qui est en base.
-    `missing_reads` compte les réponses d'où le match manquait d'affilée : il est redemandé une
-    fois au passage suivant (réponse tronquée), puis plus jamais.
+    `missing_reads` compte les lectures manquées d'affilée : match absent de la réponse (réponse
+    tronquée ?), ou terminé en base mais pas chez le fournisseur (statut corrigé après coup). Il
+    est redemandé une fois au passage suivant, puis plus jamais.
     """
 
     __tablename__ = "fixture_details"

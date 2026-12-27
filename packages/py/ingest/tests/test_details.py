@@ -352,6 +352,29 @@ async def test_fixture_absent_from_response_is_asked_once_more_then_never(
     assert (marker.missing_reads, marker.has_statistics) == (0, True)
 
 
+async def test_a_match_the_provider_no_longer_gives_finished_is_not_asked_forever(
+    teams: AsyncEngine,
+) -> None:
+    """Terminé en base, reporté chez le fournisseur (statut corrigé après coup, que la garde ne
+    laisse pas passer) : relu une fois, puis plus jamais, au lieu d'une requête par passage."""
+    await _base_fixtures(teams)
+    postponed = detail_item(
+        900001, "2024-08-17T15:00:00+02:00", status="PST", sot=None, lineups=False, players=False
+    )
+    counts = await _ingest(teams, ingest_fixture_details, ids_body([postponed]))
+    assert counts["details_not_finished_at_provider"] == 1
+    marker = await _marker(teams, 900001)
+    assert (marker.fixture_status, marker.missing_reads) == ("PST", 1)
+    assert 900001 in await _pending(teams)
+
+    await _ingest(teams, ingest_fixture_details, ids_body([postponed]))
+    assert (await _marker(teams, 900001)).missing_reads == 2
+    assert 900001 not in await _pending(teams)
+    async with async_sessionmaker(teams)() as s:
+        status = await s.scalar(select(Fixture.status).where(Fixture.api_sports_id == 900001))
+    assert status == "FT"
+
+
 async def test_detail_read_before_the_end_is_read_again_once_finished(teams: AsyncEngine) -> None:
     await _base_fixtures(teams)
     # 900004 n'a pas commencé : compositions lues avant le match, ni statistiques ni joueurs
@@ -602,6 +625,29 @@ async def test_an_older_response_never_turns_a_finished_match_back(teams: AsyncE
     assert fixture.status == "FT"
     assert fixture.kickoff_at == datetime(2024, 9, 2, 19, tzinfo=UTC)
     assert result is not None and (result.ft_home, result.ft_away) == (1, 0)
+
+
+async def test_a_decision_replaces_a_finished_match_and_older_answers_keep_it(
+    teams: AsyncEngine,
+) -> None:
+    await _base_fixtures(teams)  # 900001 terminé, 900004 à venir
+
+    def answer(statuses: dict[int, str]) -> dict[str, Any]:
+        body = load("fixtures_39_2024.json")
+        for item in body["response"]:
+            short = statuses.get(item["fixture"]["id"])
+            if short:
+                item["fixture"]["status"] = {"long": short, "short": short}
+        return body
+
+    # 900001 attribué après coup sur tapis vert, 900004 annulé
+    await _ingest(teams, ingest_fixtures, answer({900001: "AWD", 900004: "CANC"}))
+    # puis une réponse d'avant ces décisions est rejouée (backfill relancé, autre route)
+    await _ingest(teams, ingest_fixtures, answer({900001: "NS", 900004: "PST"}))
+    async with async_sessionmaker(teams)() as s:
+        rows = (await s.execute(select(Fixture.api_sports_id, Fixture.status))).all()
+    statuses = {api_id: status for api_id, status in rows}
+    assert (statuses[900001], statuses[900004]) == ("AWD", "CANC")
 
 
 async def test_a_season_answer_without_coverage_keeps_the_known_one(teams: AsyncEngine) -> None:
