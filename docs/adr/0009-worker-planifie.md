@@ -26,10 +26,11 @@ ADR 0006).
    mais la planification reste vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai. Seule
    exception : sur le serveur de production (`STATPULSE_MODE=production`), la surveillance
    (`statpulse.watchdog`, ADR 0015) est planifiée même sans les autres tâches. En mode
-   démo, seul `statpulse.demo_tick` est planifié (chaque minute) : jamais les tâches de
-   production. La vitesse est lue en base (`demo start --speed`) ; le tick ne fait rien, sans
-   erreur, si la démo n'est pas démarrée ou si sa vitesse est nulle. Il prend le verrou des
-   avances sans attendre : pendant un `demo advance`, il s'efface au lieu de faire la queue.
+   démo, seuls `statpulse.demo_tick` et l'envoi des notifications sont planifiés (chaque
+   minute) : jamais les tâches de production. La vitesse est lue en base
+   (`demo start --speed`) ; le tick ne fait rien, sans erreur, si la démo n'est pas démarrée
+   ou si sa vitesse est nulle. Il prend le verrou des avances sans attendre : pendant un
+   `demo advance`, il s'efface au lieu de faire la queue.
    - **Une seule réplique** du conteneur worker : Beat est intégré (`-B`), deux répliques
      déclencheraient chaque échéance deux fois (sans double effet grâce aux verrous, mais avec
      des appels inutiles).

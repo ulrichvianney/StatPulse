@@ -116,9 +116,11 @@ et fail2ban, le déplacer n'ajoute presque rien et complique les accès de secou
   `statpulse ledger verify`. Remplacement de la production seulement avec
   `--replace-production` : restauration et vérification dans une base à part pendant que la
   production tourne, refus si la production a des lignes de journal absentes de la sauvegarde
-  (sauf `--accept-ledger-loss`), puis bascule par renommage ; l'ancienne base est gardée. La
-  CI rejoue à chaque PR sauvegarde, rétention, restauration, refus d'une mauvaise clé et
-  remplacement sur une base synthétique, avec le fichier Compose de production.
+  ou un journal illisible (sauf `--accept-ledger-loss`) et pendant un déploiement (verrou de
+  `deploy.sh`), puis bascule par renommage ; l'ancienne base est gardée. La CI rejoue à
+  chaque PR sauvegarde, rétention, restauration, refus (déploiement en cours, mauvaise clé,
+  perte du journal) et remplacements simple et forcé sur une base synthétique, avec le
+  fichier Compose de production.
 - Objectifs : perte de données au plus 24 h (moins après un déploiement), remise en service
   d'environ une heure sur un nouveau serveur.
 
