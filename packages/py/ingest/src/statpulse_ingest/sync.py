@@ -9,27 +9,37 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from statpulse_core.models import Fixture, Season, TeamAlias
+from statpulse_core import clock
+from statpulse_core.models import Fixture, FixtureDetail, Season, TeamAlias
 from statpulse_ingest.jobs import track_job
 from statpulse_ingest.normalize import (
+    FINISHED,
     PROVIDER,
     competition_id,
+    covers,
+    ingest_fixture_details,
     ingest_fixtures,
     ingest_injuries,
     ingest_league_seasons,
     ingest_players,
     ingest_teams,
+    season_coverage,
     upsert_competition,
 )
 from statpulse_ingest.resolver import TeamResolver
-from statpulse_providers import ApiSportsProvider, QuotaExceeded, RateLimited
-from statpulse_providers.config import API_SPORTS_COMPETITIONS
+from statpulse_providers import ApiSportsProvider, Plan, QuotaExceeded, RateLimited
+from statpulse_providers.config import (
+    API_SPORTS_COMPETITIONS,
+    FIXTURES_IDS_BATCH,
+    PRO_FIRST_SEASON,
+    api_sports_season,
+)
 
 log = logging.getLogger("statpulse.ingest")
 
@@ -71,6 +81,17 @@ async def _team_pages(
     sleep: Callable[[float], Awaitable[None]],
 ) -> list[dict[str, Any]]:
     return await _with_rate_limit(lambda: provider.players_all(team=team, season=season), sleep)
+
+
+async def _not_covered(sessions: Sessions, competition: int, season: int, what: str) -> bool:
+    """Vrai si `/leagues` dit explicitement que le fournisseur ne couvre pas `what` cette saison."""
+    async with sessions() as session:
+        return covers(await season_coverage(session, competition, season), what) is False
+
+
+def _skip(info: dict[str, Any], reason: str) -> dict[str, Any]:
+    info.update(status="skipped", reason=reason)
+    return info
 
 
 async def sync_reference(
@@ -158,6 +179,8 @@ async def sync_injuries(
     async with track_job(
         sessions, "sync_injuries", {"competition": competition, "season": season}
     ) as info:
+        if await _not_covered(sessions, competition, season, "injuries"):
+            return _skip(info, "absences non couvertes par le fournisseur pour cette saison")
         body = await _with_rate_limit(
             lambda: provider.injuries(league=competition, season=season, max_age=max_age), sleep
         )
@@ -179,6 +202,8 @@ async def sync_player_stats(
     async with track_job(
         sessions, "sync_player_stats", {"competition": competition, "season": season}
     ) as info:
+        if await _not_covered(sessions, competition, season, "players"):
+            return _skip(info, "statistiques joueurs non couvertes pour cette saison")
         async with sessions() as session:
             comp_id = await competition_id(session, competition)
             external_ids = (
@@ -217,16 +242,115 @@ async def sync_player_stats(
     return info
 
 
-FULL_BACKFILL_SEASONS = (2024, 2023, 2022)  # plan gratuit : 2022 à 2024
+def _batches(items: Sequence[int], size: int = FIXTURES_IDS_BATCH) -> list[list[int]]:
+    return [list(items[i : i + size]) for i in range(0, len(items), size)]
 
 
-def full_backfill_plan() -> list[tuple[int, int]]:
+async def pending_details(session: AsyncSession, competition: int, season: int) -> list[int]:
+    """Ids API-Sports des matchs terminés de la saison sans détail lu après leur fin.
+
+    Du plus ancien au plus récent : après une coupure, la reprise refait les mêmes lots.
+    """
+    comp_id = await competition_id(session, competition)
+    if comp_id is None:
+        return []
+    stmt = (
+        select(Fixture.api_sports_id)
+        .join(Season, Season.id == Fixture.season_id)
+        .outerjoin(FixtureDetail, FixtureDetail.fixture_id == Fixture.id)
+        .where(
+            Season.competition_id == comp_id,
+            Season.year == season,
+            Fixture.status.in_(sorted(FINISHED)),
+            or_(
+                FixtureDetail.fixture_id.is_(None),
+                FixtureDetail.fixture_status.not_in(sorted(FINISHED)),
+            ),
+        )
+        .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
+    )
+    return [int(i) for i in (await session.execute(stmt)).scalars()]
+
+
+async def fetch_details(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    api_ids: Sequence[int],
+    counts: Counter[str],
+    *,
+    max_age: timedelta | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    """Détail de ces matchs par lots de 20 (`ids`), une transaction par lot.
+
+    `counts` est complété lot après lot : un quota atteint en cours de route laisse le compte de
+    ce qui a été écrit.
+    """
+    for batch in _batches(api_ids):
+        body = await _with_rate_limit(
+            lambda batch=batch: provider.fixtures(ids=batch, max_age=max_age),  # type: ignore[misc]
+            sleep,
+        )
+        async with sessions() as session, session.begin():
+            resolver = await TeamResolver.load(session, PROVIDER)
+            counts.update(await ingest_fixture_details(session, body, resolver, requested=batch))
+        counts["batches"] += 1
+
+
+async def sync_fixture_details(
+    sessions: Sessions,
+    provider: ApiSportsProvider,
+    competition: int,
+    season: int,
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> dict[str, Any]:
+    """Détail des matchs terminés (plan Pro) : tirs cadrés, compositions, stats joueurs par match.
+
+    Une coupure ou le quota ne perdent rien de ce qui est écrit, et la reprise ne redemande que
+    les matchs sans détail. Plan gratuit, ou saison que le fournisseur ne couvre pas : rien.
+    """
+    async with track_job(
+        sessions, "sync_fixture_details", {"competition": competition, "season": season}
+    ) as info:
+        if provider.plan is Plan.FREE:
+            return _skip(info, "plan gratuit : le détail des matchs (ids) n'est pas accessible")
+        if await _not_covered(sessions, competition, season, "details"):
+            return _skip(info, "détail des matchs non couvert par le fournisseur pour cette saison")
+        async with sessions() as session:
+            pending = await pending_details(session, competition, season)
+        info["pending"] = len(pending)
+        counts: Counter[str] = Counter()
+        try:
+            await fetch_details(sessions, provider, pending, counts, sleep=sleep)
+        finally:
+            info.update(counts)
+    return info
+
+
+FREE_BACKFILL_SEASONS = (2024, 2023, 2022)  # plan gratuit : 2022 à 2024
+
+
+def backfill_seasons(plan: Plan, today: date | None = None) -> tuple[int, ...]:
+    """Saisons du backfill complet, la plus récente d'abord.
+
+    Plan gratuit : 2024, 2023 puis 2022. Plan Pro : de la saison en cours jusqu'à 2015-16.
+    """
+    if plan is Plan.FREE:
+        return FREE_BACKFILL_SEASONS
+    current = api_sports_season(today or clock.real_now().astimezone(UTC).date())
+    return tuple(range(current, PRO_FIRST_SEASON - 1, -1))
+
+
+def full_backfill_plan(plan: Plan = Plan.FREE, today: date | None = None) -> list[tuple[int, int]]:
     """Les 7 compétitions, la saison la plus récente d'abord (utile au moteur le plus tôt).
 
-    À relancer chaque jour avec le plan gratuit : chaque étape terminée est en cache et ne
-    coûte plus de requête ; la commande reprend là où le quota l'a arrêtée.
+    À relancer jusqu'au bout : chaque étape terminée est en cache et ne coûte plus de requête ;
+    la commande reprend là où le quota l'a arrêtée (plan gratuit : un passage par jour).
     """
-    return [(c.api_sports_id, s) for s in FULL_BACKFILL_SEASONS for c in API_SPORTS_COMPETITIONS]
+    return [
+        (c.api_sports_id, s) for s in backfill_seasons(plan, today) for c in API_SPORTS_COMPETITIONS
+    ]
 
 
 async def backfill(
@@ -249,15 +373,17 @@ async def backfill_plan(
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> dict[str, Any]:
-    """Enchaîne référence, matchs, absences et stats joueurs pour chaque compétition-saison.
+    """Enchaîne référence, matchs, détail (plan Pro), absences et stats joueurs par saison.
 
     Si le quota est atteint, s'arrête proprement (statut `paused`) en indiquant l'étape où
     reprendre. Relancer la commande ignore ce qui est déjà en cache : aucune requête n'est
-    consommée pour les étapes terminées.
+    consommée pour les étapes terminées. Ce que le fournisseur ne couvre pas pour une saison
+    (`/leagues`) est sauté sans appel.
     """
     steps = (
         ("reference", sync_reference),
         ("fixtures", sync_fixtures),
+        ("details", sync_fixture_details),
         ("injuries", sync_injuries),
         ("player_stats", sync_player_stats),
     )

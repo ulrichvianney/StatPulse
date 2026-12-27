@@ -1,15 +1,19 @@
 """Contrôles qualité : couverture par compétition-saison (`statpulse data-report`)."""
 
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from statpulse_ingest.normalize import covers
+
 COVERAGE_TARGET = 95.0  # porte de la phase 1 : couverture > 95 % sur les saisons accessibles
 
+# Détail des matchs (plan Pro) : rapporté aux matchs terminés, les seuls qui en ont un.
 _SQL = text(
     """
-    SELECT c.api_sports_id AS competition, c.name, s.year AS season,
+    SELECT c.api_sports_id AS competition, c.name, s.year AS season, s.coverage,
            count(f.id) AS fixtures,
            count(r.fixture_id) FILTER (WHERE r.ft_home IS NOT NULL) AS with_result,
            count(f.id) FILTER (
@@ -24,6 +28,30 @@ _SQL = text(
                    WHERE p.season_id = f.season_id AND p.team_id = f.away_team_id
                )
            ) AS with_player_stats,
+           count(f.id) FILTER (WHERE f.status IN ('FT', 'AET', 'PEN')) AS finished,
+           count(f.id) FILTER (
+               WHERE f.status IN ('FT', 'AET', 'PEN') AND (
+                   SELECT count(*) FROM team_match_stats t
+                   WHERE t.fixture_id = f.id AND t.shots_on_target IS NOT NULL
+               ) = 2
+           ) AS with_sot,
+           count(f.id) FILTER (
+               WHERE f.status IN ('FT', 'AET', 'PEN') AND (
+                   SELECT count(DISTINCT l.team_id) FROM lineups l WHERE l.fixture_id = f.id
+               ) = 2
+           ) AS with_lineups,
+           count(f.id) FILTER (
+               WHERE f.status IN ('FT', 'AET', 'PEN') AND (
+                   SELECT count(DISTINCT m.team_id) FROM player_match_stats m
+                   WHERE m.fixture_id = f.id
+               ) = 2
+           ) AS with_match_players,
+           count(f.id) FILTER (
+               WHERE f.status IN ('FT', 'AET', 'PEN') AND EXISTS (
+                   SELECT 1 FROM fixture_details d
+                   WHERE d.fixture_id = f.id AND d.fixture_status IN ('FT', 'AET', 'PEN')
+               )
+           ) AS details_read,
            count(f.id) - count(DISTINCT (
                f.home_team_id, f.away_team_id, (f.kickoff_at AT TIME ZONE 'UTC')::date
            )) AS duplicates
@@ -33,7 +61,7 @@ _SQL = text(
     LEFT JOIN fixture_results r ON r.fixture_id = f.id
     WHERE (CAST(:competition AS int) IS NULL OR c.api_sports_id = :competition)
       AND (CAST(:season AS int) IS NULL OR s.year = :season)
-    GROUP BY c.api_sports_id, c.name, s.year
+    GROUP BY s.id, c.api_sports_id, c.name, s.year, s.coverage
     ORDER BY c.api_sports_id, s.year
     """
 )
@@ -57,19 +85,54 @@ class ReportRow:
     with_player_stats: int
     duplicates: int
     unmatched: int
+    finished: int = 0
+    with_sot: int = 0
+    with_lineups: int = 0
+    with_match_players: int = 0
+    details_read: int = 0
+    coverage: dict[str, Any] | None = None
 
     def pct(self, value: int) -> float:
         return 100.0 * value / self.fixtures if self.fixtures else 0.0
 
+    def pct_finished(self, value: int) -> float:
+        """Part des matchs terminés (détail des matchs)."""
+        return 100.0 * value / self.finished if self.finished else 0.0
+
+    @property
+    def sot_covered(self) -> bool:
+        """Faux seulement si le fournisseur dit ne pas fournir les statistiques de match."""
+        return covers(self.coverage, "statistics") is not False
+
+    @property
+    def players_covered(self) -> bool:
+        """Faux seulement si le fournisseur dit ne pas fournir les stats joueurs de la saison."""
+        return covers(self.coverage, "players") is not False
+
     @property
     def ok(self) -> bool:
-        """Résultats et stats joueurs au-dessus de la cible, aucun doublon, rien en attente."""
+        """Résultats et stats joueurs au-dessus de la cible, aucun doublon, rien en attente.
+
+        Une saison dont le fournisseur ne couvre pas les stats joueurs (anciennes saisons) n'est
+        jugée que sur les résultats : la donnée n'existe pas, le backfill la saute sans appel.
+        """
         return (
             self.pct(self.with_result) > COVERAGE_TARGET
-            and self.pct(self.with_player_stats) > COVERAGE_TARGET
+            and (not self.players_covered or self.pct(self.with_player_stats) > COVERAGE_TARGET)
             and self.duplicates == 0
             and self.unmatched == 0
         )
+
+    @property
+    def details_ok(self) -> bool:
+        """Après le backfill du plan Pro : tirs cadrés des deux équipes au-dessus de la cible,
+        sauf saison que le fournisseur ne couvre pas (signalée « n.c. »)."""
+        if not self.sot_covered:
+            return True
+        return self.finished > 0 and self.pct_finished(self.with_sot) > COVERAGE_TARGET
+
+    def gate(self, details: bool) -> bool:
+        return self.ok and (self.details_ok if details else True)
 
 
 async def build_report(
@@ -90,12 +153,22 @@ async def build_report(
             with_player_stats=row.with_player_stats,
             duplicates=row.duplicates,
             unmatched=unmatched.get(row.competition, 0),
+            finished=row.finished,
+            with_sot=row.with_sot,
+            with_lineups=row.with_lineups,
+            with_match_players=row.with_match_players,
+            details_read=row.details_read,
+            coverage=row.coverage,
         )
         for row in result.all()
     ]
 
 
-def format_report(rows: list[ReportRow]) -> str:
+def _pct(value: float, covered: bool | None = True) -> str:
+    return "n.c." if covered is False else f"{value:.1f}%"
+
+
+def format_report(rows: list[ReportRow], *, details: bool = False) -> str:
     if not rows:
         return (
             "Aucun match en base. Lancer d'abord : "
@@ -103,18 +176,34 @@ def format_report(rows: list[ReportRow]) -> str:
         )
     head = (
         f"{'compétition':<24}{'saison':>7}{'matchs':>8}{'résultat':>10}{'absences':>10}"
-        f"{'stats j.':>10}{'doublons':>10}{'non rapp.':>10}  porte"
+        f"{'stats j.':>10}{'détail':>9}{'tirs c.':>9}{'compos':>9}{'j./match':>10}"
+        f"{'doublons':>10}{'non rapp.':>10}  porte"
     )
     lines = [head, "-" * len(head)]
     for r in rows:
         lines.append(
             f"{r.name[:23]:<24}{r.season:>7}{r.fixtures:>8}"
-            f"{r.pct(r.with_result):>9.1f}%{r.pct(r.with_absences):>9.1f}%"
-            f"{r.pct(r.with_player_stats):>9.1f}%{r.duplicates:>10}{r.unmatched:>10}"
-            f"  {'OK' if r.ok else 'à revoir'}"
+            f"{_pct(r.pct(r.with_result)):>10}"
+            f"{_pct(r.pct(r.with_absences), covers(r.coverage, 'injuries')):>10}"
+            f"{_pct(r.pct(r.with_player_stats), r.players_covered):>10}"
+            f"{_pct(r.pct_finished(r.details_read), covers(r.coverage, 'details')):>9}"
+            f"{_pct(r.pct_finished(r.with_sot), r.sot_covered):>9}"
+            f"{_pct(r.pct_finished(r.with_lineups), covers(r.coverage, 'lineups')):>9}"
+            f"{_pct(r.pct_finished(r.with_match_players), covers(r.coverage, 'match_players')):>10}"
+            f"{r.duplicates:>10}{r.unmatched:>10}"
+            f"  {'OK' if r.gate(details) else 'à revoir'}"
         )
     lines.append(
-        f"Cible : couverture > {COVERAGE_TARGET:.0f} % (résultats et stats joueurs), "
-        "0 doublon, 0 non rapproché."
+        f"Cible : couverture > {COVERAGE_TARGET:.0f} % (résultats et stats joueurs, si le "
+        "fournisseur les couvre), 0 doublon, 0 non rapproché."
     )
+    lines.append(
+        "Détail lu, tirs cadrés (deux équipes), compositions et joueurs par match : part des "
+        "matchs terminés (plan Pro) ; « n.c. » = non couvert par le fournisseur pour la saison."
+    )
+    if details:
+        lines.append(
+            f"--details : les tirs cadrés des deux équipes doivent aussi dépasser "
+            f"{COVERAGE_TARGET:.0f} % des matchs terminés (saisons couvertes)."
+        )
     return "\n".join(lines)

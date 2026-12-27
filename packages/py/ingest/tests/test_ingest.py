@@ -242,6 +242,7 @@ async def test_backfill_traces_jobs_and_rerun_costs_nothing(
     assert info["completed"] == [
         "39/2024/reference",
         "39/2024/fixtures",
+        "39/2024/details",  # plan gratuit : sauté sans appel
         "39/2024/injuries",
         "39/2024/player_stats",
     ]
@@ -260,6 +261,7 @@ async def test_backfill_traces_jobs_and_rerun_costs_nothing(
     assert {r for r in runs if r[0] != "backfill"} == {
         ("sync_reference", "success"),
         ("sync_fixtures", "success"),
+        ("sync_fixture_details", "skipped"),
         ("sync_injuries", "success"),
         ("sync_player_stats", "success"),
     }
