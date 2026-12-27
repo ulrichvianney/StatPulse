@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from engine_db_support import COMPETITION_API_IDS, load_fixtures, load_reference
 from engine_support import Synthetic
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -28,6 +28,7 @@ from statpulse_core.models import (
 from statpulse_engine import backtest, service
 from statpulse_engine.backtest import Gap, Scored, Target
 from statpulse_engine.codehash import model_files
+from statpulse_engine.features import build_features as real_features
 
 UTC_DAY = datetime(2024, 10, 7, tzinfo=UTC)  # un lundi
 
@@ -199,16 +200,37 @@ async def _rows(engine: AsyncEngine, model: Any) -> int:
 
 
 async def test_walk_forward_replays_the_production_engine_week_by_week(
-    migrated: tuple[AsyncEngine, str], synth: Synthetic
+    migrated: tuple[AsyncEngine, str], synth: Synthetic, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, _ = migrated
     async with AsyncSession(engine) as session, session.begin():
         extra = await _load(session, synth)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    # chaque lecture du backtest se fait dans une transaction en lecture seule
+    read_only: list[str] = []
+    real_targets = backtest.load_targets
+
+    async def _check(session: AsyncSession, step: str) -> None:
+        assert await session.scalar(text("SHOW transaction_read_only")) == "on", step
+        read_only.append(step)
+
+    async def load_targets(session: AsyncSession, *args: Any) -> Any:
+        await _check(session, "targets")
+        return await real_targets(session, *args)
+
+    async def build_features(session: AsyncSession, *args: Any, **kwargs: Any) -> Any:
+        await _check(session, "features")
+        return await real_features(session, *args, **kwargs)
+
+    monkeypatch.setattr(backtest, "load_targets", load_targets)
+    monkeypatch.setattr(backtest, "build_features", build_features)
     seen: list[tuple[int, int]] = []
     run = await backtest.run_backtest(
         sessions, START, END, progress=lambda done, total, _, n: seen.append((done, n))
     )
+    weeks = run.retrains + len(run.weeks_without_history)
+    assert read_only == ["targets"] + ["features"] * weeks
     in_period = [
         r
         for r in synth.rows

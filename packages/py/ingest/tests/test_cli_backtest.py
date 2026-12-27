@@ -74,13 +74,15 @@ def test_backtest_json_on_a_chosen_period(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_backtest_rejects_bad_dates_and_reports_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake(monkeypatch, {})
+    seen: dict[str, Any] = {}
+    _fake(monkeypatch, seen)
     bad = runner.invoke(cli.app, ["backtest", "--from", "01/07/2023"])
     assert bad.exit_code == 2 and "Date invalide" in bad.output
     reversed_period = runner.invoke(
         cli.app, ["backtest", "--from", "2024-09-01", "--to", "2024-08-01"]
     )
     assert reversed_period.exit_code == 2 and "Période invalide" in reversed_period.output
+    assert seen == {}  # aucun backtest lancé
 
     def failing(*_: Any, **__: Any) -> Any:
         raise BacktestError("aucun match pronostiqué sur la période")

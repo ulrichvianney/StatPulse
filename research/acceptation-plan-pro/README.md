@@ -74,8 +74,8 @@ Le fichier `acceptation-plan-pro.md` est ensuite versé dans ce dossier, avec la
    2023-24 et 2024-25), présente dans la base. Elle s'ajoute à « Ensemble » et à la ligne
    « Ligue Europa » du tableau par compétition, qui peut donc être signalée à cause d'elle
    seule (environ 190 matchs). Le tableau « Par compétition et saison » donne chaque saison à
-   part : la Ligue Europa des deux saisons de la référence se recalcule à partir de ses deux
-   premières lignes (moyenne des log loss pondérée par le nombre de matchs), et c'est ce
+   part : la Ligue Europa des deux saisons de la référence se recalcule à partir de ses lignes
+   2023-24 et 2024-25 (moyenne des log loss pondérée par le nombre de matchs), et c'est ce
    chiffre qui se compare à la référence.
 3. **Elo dans la semaine** : le prototype met l'Elo à jour après chaque match, même au milieu
    de la semaine. Le moteur, ici, garde les classements du lundi pour toute la semaine. En
