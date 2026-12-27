@@ -20,13 +20,20 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
   du quota après rapprochement. Le contexte de l'entité s'enrichit à chaque lecture : le pays
   lu dans `/teams` reste après la lecture des matchs.
 - **Rapprochement groupé** (`statpulse unmatched adopt-all`) :
-  - n'écrit rien sans `--yes` ;
+  - n'écrit rien sans `--yes` ; avec `--yes`, crée ce que montre l'aperçu, dans une seule
+    transaction (une erreur annule tout) ;
   - ne crée un club que si son pays est connu et qu'il ne ressemble à aucune équipe du même
-    pays (nom, clé, alias), ni à un autre club de la liste ;
-  - le pays est celui du championnat où le club a été vu, sinon celui que donne `/teams` pour
-    les coupes d'Europe (55 fédérations de l'UEFA, `reference_data.ALL_COUNTRY_NAMES`) ;
-  - le reste est listé par `unmatched list` avec les équipes qui lui ressemblent, pour `map` ou
-    `adopt`.
+    pays (nom, clé, alias), ni à un autre club de la liste, et qu'aucune équipe d'un autre pays
+    ne porte le même nom ;
+  - jamais pour un identifiant déjà rattaché à une équipe (relié par son nom pendant une
+    lecture) : `map` le confirme, `adopt` et `map` vers une autre équipe le refusent ;
+  - le pays est celui du championnat où le club a été vu (clé `league` du contexte, gardée
+    quand une coupe d'Europe est lue ensuite), sinon celui que donne `/teams` pour les coupes
+    d'Europe (55 fédérations de l'UEFA, `reference_data.ALL_COUNTRY_NAMES`) ;
+  - le reste est listé par `unmatched list` avec sa raison et les équipes en cause, pour `map`
+    ou `adopt`.
+- Un nom sans lettre latine ni chiffre se normalise en chaîne vide : il ne sert jamais au
+  rapprochement par nom, et `adopt-all` le laisse au choix manuel.
 - `score.fulltime` est le score à 90 minutes ; prolongation et tirs au but sont stockés à part.
 - `backfill` s'arrête proprement (`paused`) quand le quota est atteint et indique l'étape
   où reprendre ; le relancer ne coûte aucune requête pour ce qui est en cache.
