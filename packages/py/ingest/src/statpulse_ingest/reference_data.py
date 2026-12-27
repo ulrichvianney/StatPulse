@@ -4,6 +4,8 @@ Repris de `research/prototype-football/teams.py` (EURO_TO_DOMESTIC) : le code de
 n'importe jamais `research/`. Clé interne = « PAYS:Nom » (convention du prototype).
 """
 
+from statpulse_ingest.names import normalize_name
+
 COUNTRY_NAMES = {
     "ENG": "England",
     "ESP": "Spain",
@@ -12,35 +14,83 @@ COUNTRY_NAMES = {
     "ITA": "Italy",
 }
 
-# Tous les pays du CSV data/seeds/team_aliases_api_sports.csv (clubs des coupes d'Europe).
+# Les 55 fédérations de l'UEFA (codes FIFA) : clubs des coupes d'Europe, tours préliminaires
+# compris. Les pays du CSV data/seeds/team_aliases_api_sports.csv en font tous partie.
 ALL_COUNTRY_NAMES = {
     **COUNTRY_NAMES,
+    "ALB": "Albania",
+    "AND": "Andorra",
+    "ARM": "Armenia",
     "AUT": "Austria",
     "AZE": "Azerbaijan",
     "BEL": "Belgium",
+    "BIH": "Bosnia and Herzegovina",
+    "BLR": "Belarus",
     "BUL": "Bulgaria",
     "CRO": "Croatia",
     "CYP": "Cyprus",
     "CZE": "Czech Republic",
     "DEN": "Denmark",
+    "EST": "Estonia",
+    "FIN": "Finland",
+    "FRO": "Faroe Islands",
+    "GEO": "Georgia",
+    "GIB": "Gibraltar",
     "GRE": "Greece",
     "HUN": "Hungary",
+    "IRL": "Republic of Ireland",
+    "ISL": "Iceland",
     "ISR": "Israel",
+    "KAZ": "Kazakhstan",
+    "KVX": "Kosovo",
+    "LIE": "Liechtenstein",
+    "LTU": "Lithuania",
+    "LUX": "Luxembourg",
     "LVA": "Latvia",
     "MDA": "Moldova",
+    "MKD": "North Macedonia",
+    "MLT": "Malta",
+    "MNE": "Montenegro",
     "NED": "Netherlands",
+    "NIR": "Northern Ireland",
     "NOR": "Norway",
     "POL": "Poland",
     "POR": "Portugal",
     "ROU": "Romania",
+    "RUS": "Russia",
     "SCO": "Scotland",
+    "SMR": "San Marino",
     "SRB": "Serbia",
     "SUI": "Switzerland",
     "SVK": "Slovakia",
+    "SVN": "Slovenia",
     "SWE": "Sweden",
     "TUR": "Turkey",
     "UKR": "Ukraine",
+    "WAL": "Wales",
 }
+
+# Autres écritures du fournisseur (« Czech-Republic » et « Northern-Ireland » se ramènent déjà
+# aux noms ci-dessus une fois normalisés).
+_COUNTRY_VARIANTS = {
+    "bosnia": "BIH",
+    "bosniaherzegovina": "BIH",
+    "czechia": "CZE",
+    "fyrmacedonia": "MKD",
+    "macedonia": "MKD",
+    "ireland": "IRL",
+    "turkiye": "TUR",
+}
+_COUNTRY_BY_NAME = {normalize_name(name): code for code, name in ALL_COUNTRY_NAMES.items()}
+
+
+def country_code(name: str | None) -> str | None:
+    """Code FIFA d'un pays de l'UEFA écrit comme le fournisseur (« Czech-Republic »), ou None."""
+    if not name:
+        return None
+    key = normalize_name(name)
+    return _COUNTRY_BY_NAME.get(key) or _COUNTRY_VARIANTS.get(key)
+
 
 # clé interne -> (nom, code pays, alias openfootball)
 TEAM_SEED: dict[str, tuple[str, str, tuple[str, ...]]] = {

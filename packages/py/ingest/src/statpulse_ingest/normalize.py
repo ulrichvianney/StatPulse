@@ -227,9 +227,10 @@ async def ingest_teams(
     counts: Counter[str] = Counter()
     for item in body.get("response") or []:
         team = item["team"]
-        team_id = await resolver.resolve(
-            session, team["id"], team["name"], context={"competition": competition}
-        )
+        context: dict[str, Any] = {"competition": competition}
+        if team.get("country"):  # pays du club : clé interne des clubs des coupes d'Europe
+            context["country"] = team["country"]
+        team_id = await resolver.resolve(session, team["id"], team["name"], context=context)
         counts["teams_matched" if team_id else "teams_unmatched"] += 1
     return counts
 

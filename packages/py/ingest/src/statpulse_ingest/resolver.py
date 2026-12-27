@@ -9,7 +9,7 @@ import logging
 from collections import defaultdict
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnClause, func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,8 @@ from statpulse_core.models import Team, TeamAlias, UnmatchedEntity, utcnow
 from statpulse_ingest.names import normalize_name
 
 log = logging.getLogger("statpulse.ingest")
+
+_EMPTY_JSONB: ColumnClause[Any] = literal_column("'{}'::jsonb")
 
 
 async def record_unmatched(
@@ -44,7 +46,10 @@ async def record_unmatched(
             "occurrences": UnmatchedEntity.occurrences + 1,
             "last_seen_at": utcnow(),
             "name": stmt.excluded.name,
-            "context": stmt.excluded.context,
+            # le contexte s'enrichit : le pays lu dans /teams reste après la lecture des matchs
+            "context": func.coalesce(UnmatchedEntity.context, _EMPTY_JSONB).op("||")(
+                func.coalesce(stmt.excluded.context, _EMPTY_JSONB)
+            ),
         },
     )
     await session.execute(stmt)
