@@ -71,7 +71,7 @@ Les tests Jest de l'app vérifient :
 ## Reste à vérifier sur appareils réels
 
 - **TalkBack réel** sur un téléphone Android : ordre de lecture, gestes, onglets empilés. L'émulateur n'en fournit que l'arbre. En priorité, les messages qui apparaissent (erreurs, confirmations) : TalkBack lit sûrement le changement d'une région live, moins sûrement son apparition. C'est déjà le cas d'un message qui en remplace un autre ; si un message n'est pas lu à son apparition, garder son conteneur affiché et ne changer que le texte.
-- **VoiceOver et tailles de texte d'accessibilité iOS** (jusqu'à environ ×3) sur iPhone, avec le client de développement iPhone (#80), dont la lecture des onglets du bas (« Matchs, onglet 1 sur 3 ») et la loupe à l'appui long.
+- **VoiceOver et tailles de texte d'accessibilité iOS** (jusqu'à environ ×3) sur iPhone, avec le client de développement iPhone (#80), dont la lecture des onglets du bas (« Matchs, onglet 1 sur 3, bouton ») et la loupe à l'appui long.
 - **Contrastes** : non mesurés dans cette revue. À contrôler sur les textes atténués (`text-faint`) et les tranches de calibration estompées.
 - **Hors accessibilité, relevé en passant** :
   - les libellés « {n} issues », « {n} matchs »… n'ont pas de singulier (« 1 issues ») ;
