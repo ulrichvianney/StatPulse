@@ -79,8 +79,13 @@ describe("bibliothèque des avis", () => {
     expect(launch).toHaveBeenCalledWith(expect.objectContaining({ base64: true, exif: false, allowsEditing: false, preferredAssetRepresentationMode: "compatible" }));
     launch.mockResolvedValueOnce({ canceled: true, assets: null } as never);
     expect(await pickScreenshot()).toEqual({ kind: "canceled" });
-    launch.mockResolvedValueOnce(picked("a".repeat(MAX_SCREENSHOT_BASE64 + 4)) as never);
+    launch.mockResolvedValueOnce(picked("a".repeat(MAX_SCREENSHOT_BASE64 + 4), "file:///lourde.jpg") as never);
     expect(await pickScreenshot()).toEqual({ kind: "tooBig" });
+    // image refusée : sa copie ne reste pas dans le cache
+    expect(mockDeleted).toEqual(["file:///lourde.jpg"]);
+    launch.mockResolvedValueOnce({ canceled: false, assets: [{ uri: "file:///vide.jpg", base64: null }] } as never);
+    expect(await pickScreenshot()).toEqual({ kind: "failed" });
+    expect(mockDeleted).toEqual(["file:///lourde.jpg", "file:///vide.jpg"]);
     launch.mockRejectedValueOnce(new Error("galerie indisponible"));
     expect(await pickScreenshot()).toEqual({ kind: "failed" });
   });
@@ -178,7 +183,7 @@ describe("écran Donner un avis", () => {
     const max = new Intl.NumberFormat("fr-FR").format(4000);
     const counter = screen.getByTestId("feedback-counter");
     expect(counter.props.children).toBe(`24 / ${max}`);
-    expect(counter.props.accessibilityLabel).toBe(`24 caractères sur ${max}`);
+    expect(counter.props.accessibilityLabel).toBe(`24 sur ${max} caractères`);
     await fireEvent.press(screen.getByTestId("feedback-send"));
     await waitFor(() => expect(screen.getByTestId("feedback-sent")).toBeTruthy());
     expect((await sentBody(spy)).screenshot).toBeNull();

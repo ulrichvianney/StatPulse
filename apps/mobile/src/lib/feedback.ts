@@ -59,8 +59,12 @@ export async function pickScreenshot(): Promise<PickResult> {
     });
     if (result.canceled) return { kind: "canceled" };
     const asset = result.assets[0];
-    if (!asset?.base64) return { kind: "failed" };
-    if (asset.base64.length > MAX_SCREENSHOT_BASE64) return { kind: "tooBig" };
+    if (!asset) return { kind: "failed" };
+    // image refusée : jamais jointe, donc sa copie part tout de suite
+    if (!asset.base64 || asset.base64.length > MAX_SCREENSHOT_BASE64) {
+      discardScreenshot({ uri: asset.uri, base64: "" });
+      return { kind: asset.base64 ? "tooBig" : "failed" };
+    }
     return { kind: "picked", screenshot: { uri: asset.uri, base64: asset.base64 } };
   } catch {
     return { kind: "failed" };
