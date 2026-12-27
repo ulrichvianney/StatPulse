@@ -513,11 +513,11 @@ async def ingest_fixture_details(
 
     Le match lui-même (statut, score) est d'abord mis à jour comme par `ingest_fixtures`. Chaque
     match lu reçoit une ligne `fixture_details`, même vide ; un match demandé (`requested`, ids
-    API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu : il n'est pas
-    redemandé à chaque reprise.
+    API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu, qui compte les
+    réponses d'affilée d'où il manquait : il est redemandé une fois, puis plus jamais.
 
-    Point-in-time : `lineups.fetched_at` garde l'heure de la première lecture (jamais réécrite) ;
-    le moteur ne voit une composition qu'à partir du moment où nous l'avons eue.
+    Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et
+    `lineups.fetched_at` ; le moteur ne la voit qu'à partir du moment où nous l'avons eue.
     """
     counts = await ingest_fixtures(session, body, resolver)
     items = [i for i in _list(body.get("response")) if isinstance(i, dict)]
