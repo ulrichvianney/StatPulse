@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./api";
 import { useViewer } from "@/stores/viewer";
 import { useSessionStore } from "./session";
+import { monthBounds } from "./days";
 import { deviceTimeZone } from "./format";
 
 export function useFixtures(date: string, enabled = true) {
@@ -16,6 +17,18 @@ export function useFixtures(date: string, enabled = true) {
     enabled,
     queryFn: async () =>
       unwrap(await api.GET("/v1/fixtures", { params: { query: { date, tz, limit: 200 } } })),
+  });
+}
+
+/** Jours du mois (AAAA-MM) qui comptent des matchs, dans le fuseau de l'appareil (calendrier). */
+export function useFixtureDays(month: string, enabled = true) {
+  const tz = deviceTimeZone();
+  const { from, to } = monthBounds(month);
+  return useQuery({
+    queryKey: ["fixture-days", month, tz],
+    enabled,
+    queryFn: async () => unwrap(await api.GET("/v1/fixtures/days", { params: { query: { from, to, tz } } })),
+    staleTime: 5 * 60_000,
   });
 }
 

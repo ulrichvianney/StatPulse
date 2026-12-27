@@ -1,0 +1,84 @@
+// Barre des jours de l'écran des matchs (#85) : deux semaines qui défilent autour d'aujourd'hui
+// (ou du jour choisi dans le calendrier), le jour choisi toujours visible, et le bouton du
+// calendrier. Chaque jour est un bouton lu en entier (« Demain, dimanche 28 décembre »).
+import { type ComponentRef, useEffect, useRef } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { colors } from "@statpulse/ui-tokens";
+import { dayChip, stripAnchor, stripDays } from "@/lib/days";
+import { useLocale, useMessages } from "@/stores/locale";
+import { CalendarIcon } from "./icons";
+
+const LEAD = 40; // marge à gauche du jour choisi quand la barre défile jusqu'à lui
+
+export function DayStrip({
+  day,
+  today,
+  onSelect,
+  onOpenCalendar,
+}: {
+  day: string;
+  today: string;
+  onSelect: (day: string) => void;
+  onOpenCalendar: () => void;
+}) {
+  const t = useMessages();
+  const locale = useLocale();
+  const days = stripDays(stripAnchor(day, today));
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const positions = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    const x = positions.current.get(day);
+    if (x !== undefined) scroll.current?.scrollTo({ x: Math.max(0, x - LEAD), animated: true });
+  }, [day]);
+
+  return (
+    <View className="flex-row items-center gap-2">
+      <ScrollView
+        ref={scroll}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        accessibilityLabel={t.days.label}
+        className="-ml-5 flex-1"
+        contentContainerClassName="gap-2 pl-5 pr-1"
+        testID="day-strip"
+      >
+        {days.map((d) => {
+          const chip = dayChip(d, today, locale, t.matches);
+          const active = d === day;
+          return (
+            <Pressable
+              key={d}
+              onPress={() => onSelect(d)}
+              onLayout={(e) => {
+                const x = e.nativeEvent.layout.x;
+                positions.current.set(d, x);
+                // première mise en page : le jour choisi est amené à l'écran sans animation
+                if (active) scroll.current?.scrollTo({ x: Math.max(0, x - LEAD), animated: false });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={chip.spoken}
+              accessibilityState={{ selected: active }}
+              testID={`day-${d}`}
+              className={`min-h-11 min-w-16 items-center justify-center rounded-md border px-3 py-1.5 ${
+                active ? "border-primary bg-primary" : "border-border bg-surface active:opacity-80"
+              }`}
+            >
+              <Text className={`font-body-semibold text-sm ${active ? "text-on-primary" : "text-soft"}`}>{chip.top}</Text>
+              <Text className={`font-body text-xs ${active ? "text-on-primary" : "text-muted"}`}>{chip.bottom}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <Pressable
+        onPress={onOpenCalendar}
+        accessibilityRole="button"
+        accessibilityLabel={t.days.calendar}
+        testID="open-calendar"
+        className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface active:opacity-80"
+      >
+        <CalendarIcon size={20} color={colors.soft} />
+      </Pressable>
+    </View>
+  );
+}

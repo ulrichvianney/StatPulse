@@ -56,6 +56,12 @@ export const ForwardIcon = (p: IconProps) => (
     <Path d="M9 5l7 7-7 7" />
   </Base>
 );
+export const CalendarIcon = (p: IconProps) => (
+  <Base {...p}>
+    <Rect x={3.5} y={5} width={17} height={15.5} rx={2.5} />
+    <Path d="M3.5 10h17M8 3v4M16 3v4" />
+  </Base>
+);
 export const CloseIcon = (p: IconProps) => (
   <Base {...p}>
     <Path d="M6 6l12 12M18 6L6 18" />
