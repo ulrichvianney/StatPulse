@@ -193,6 +193,40 @@ jobs:
             -t "statpulse-$IMAGE:ci" .
           docker image ls "statpulse-$IMAGE:ci"
 
+      - name: Démarrage de l'image (migrations, imports, pages servies)
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          case "$IMAGE" in
+            api)
+              # service `migrate` de production : alembic upgrade head depuis l'image, puis CLI
+              docker network create smoke
+              docker run -d --name pg --network smoke -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci \
+                -e POSTGRES_DB=ci postgres:16
+              for _ in $(seq 1 30); do docker exec pg pg_isready -U ci -d ci >/dev/null 2>&1 && break; sleep 1; done
+              db=postgresql+asyncpg://ci:ci@pg:5432/ci
+              docker run --rm --network smoke -e DATABASE_URL="$db" statpulse-api:ci alembic upgrade head
+              docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
+                statpulse-api:ci statpulse ledger verify
+              docker run --rm statpulse-api:ci test -f data/seeds/team_aliases_api_sports.csv
+              ;;
+            worker)
+              docker run --rm statpulse-worker:ci python -c "import statpulse_worker.tasks"
+              docker run --rm statpulse-worker:ci python -m statpulse_worker.watchdog --help
+              ;;
+            web)
+              docker run -d --name web -p 127.0.0.1:3000:3000 -e SITE_URL=https://statpulse.invalid \
+                -e API_URL=http://127.0.0.1:9 -e PUBLIC_API_URL=https://api.statpulse.invalid statpulse-web:ci
+              for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/robots.txt && break; sleep 1; done
+              robots=$(curl -fsS http://127.0.0.1:3000/robots.txt)
+              grep -q "https://statpulse.invalid/sitemap.xml" <<<"$robots"
+              curl -fsS -o /dev/null http://127.0.0.1:3000/fr
+              # adresse publique de l'API lue à l'exécution (jamais figée au build)
+              verify=$(curl -fsS http://127.0.0.1:3000/fr/verify)
+              grep -q "https://api.statpulse.invalid/v1" <<<"$verify"
+              ;;
+          esac
+
   backup-restore:
     # Sauvegarde chiffrée puis restauration (infra/server/backup.sh, restore.sh) avec le fichier
     # Compose de production, sur une base jetable remplie de données synthétiques ; le stockage

@@ -132,11 +132,15 @@ jobs:
             echo "  ServerAliveInterval 30"
           } > ~/.ssh/config
 
+      # Les arguments de ssh sont développés ici, côté runner (voulu : la commande imposée du
+      # serveur les relit dans SSH_ORIGINAL_COMMAND et les valide).
       - name: Fichiers du serveur (liste blanche de la commande imposée)
         run: |
+          # shellcheck disable=SC2029
           for f in compose.prod.yml Caddyfile; do
             ssh statpulse put "$f" < "infra/$f"
           done
+          # shellcheck disable=SC2029
           for f in deploy.sh backup.sh restore.sh compose.sh; do
             ssh statpulse put "server/$f" < "infra/server/$f"
           done
@@ -144,13 +148,17 @@ jobs:
       - name: Accès du serveur au registre (jeton de ce job, effacé à la fin)
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$REGISTRY_TOKEN" | ssh statpulse login "$GITHUB_ACTOR"
+        run: |
+          # shellcheck disable=SC2029
+          printf '%s' "$REGISTRY_TOKEN" | ssh statpulse login "$GITHUB_ACTOR"
 
       - name: Mise en service ${{ needs.check.outputs.tag }}
         env:
           TAG: ${{ needs.check.outputs.tag }}
           OWNER: ${{ needs.check.outputs.owner }}
-        run: ssh statpulse deploy "$TAG" "$OWNER"
+        run: |
+          # shellcheck disable=SC2029
+          ssh statpulse deploy "$TAG" "$OWNER"
 
       - name: Nettoyage
         if: always()
