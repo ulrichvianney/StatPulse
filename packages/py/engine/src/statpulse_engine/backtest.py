@@ -9,6 +9,8 @@ Rien n'est écrit : ni journal, ni instantané, ni pronostic.
 Périmètre : matchs terminés de la base, issue au score à 90 minutes. Les tours préliminaires
 des coupes d'Europe sont écartés, comme dans la référence : tour « qualifying » ou
 « preliminary », ou match de coupe joué avant le 1er septembre de sa saison.
+
+Chaque session ouvre une transaction en lecture seule : PostgreSQL refuserait toute écriture.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core.models import Competition, Fixture, FixtureResult, Season
@@ -115,6 +117,11 @@ def is_qualifying(kind: str, round_name: str | None, kickoff: datetime, year: in
     return as_utc(kickoff) < datetime(year, month, day, tzinfo=UTC)
 
 
+async def read_only_transaction(session: AsyncSession) -> None:
+    """Première instruction de la session : sa transaction refuse toute écriture."""
+    await session.execute(text("SET TRANSACTION READ ONLY"))
+
+
 def retrain_monday(kickoff: datetime) -> datetime:
     """Dernier lundi 00:00 UTC strictement avant le coup d'envoi : l'entraînement du match."""
     before = as_utc(kickoff) - timedelta(microseconds=1)
@@ -181,6 +188,7 @@ async def run_backtest(
     if end <= start:
         raise BacktestError("fin de période avant son début")
     async with sessions() as session:
+        await read_only_transaction(session)
         targets, excluded = await load_targets(session, start, end)
     weeks: dict[datetime, list[Target]] = defaultdict(list)
     for target in targets:
@@ -189,6 +197,7 @@ async def run_backtest(
     for i, as_of in enumerate(sorted(weeks), start=1):
         week = weeks[as_of]
         async with sessions() as session:
+            await read_only_transaction(session)
             features = await build_features(
                 session, [t.fixture_id for t in week], as_of, replay=True
             )
@@ -251,25 +260,32 @@ def calibration(
     return bins, 100 * error
 
 
-def _groups(items: Sequence[Scored], key: Callable[[Scored], str]) -> list[dict[str, Any]]:
-    groups: dict[str, list[Scored]] = defaultdict(list)
+def _groups(
+    items: Sequence[Scored],
+    key: Callable[[Scored], tuple[str, ...]],
+    fields: tuple[str, ...] = ("name",),
+) -> list[dict[str, Any]]:
+    """Log loss et favori juste par groupe ; `fields` nomme les éléments de la clé."""
+    groups: dict[tuple[str, ...], list[Scored]] = defaultdict(list)
     for s in items:
         groups[key(s)].append(s)
     return [
         {
-            "name": name,
+            **dict(zip(fields, labels, strict=True)),
             "matches": len(rows),
             "log_loss": log_loss(rows),
             "favourite_hit_rate": hit_rate(rows),
         }
-        for name, rows in sorted(groups.items())
+        for labels, rows in sorted(groups.items())
     ]
 
 
 def summarize(
     scored: Sequence[Scored], *, high_confidence: float, min_bin: int = CALIBRATION_MIN
 ) -> dict[str, Any]:
-    """Mêmes mesures que la référence (`all_matches`), plus le détail par saison."""
+    """Mêmes mesures que la référence (`all_matches`), plus la log loss et le favori juste par
+    compétition, par saison et par compétition et saison (la référence n'a pas ce dernier
+    détail : il isole une saison qu'elle ne couvre pas, comme la Ligue Europa 2025-26)."""
     if not scored:
         raise BacktestError("aucun match pronostiqué sur la période")
     bins, error = calibration(scored, min_bin)
@@ -285,8 +301,11 @@ def summarize(
             "matches": len(confident),
             "hit_rate": hit_rate(confident) if confident else None,
         },
-        "by_competition": _groups(scored, lambda s: s.target.competition),
-        "by_season": _groups(scored, lambda s: s.target.season),
+        "by_competition": _groups(scored, lambda s: (s.target.competition,)),
+        "by_season": _groups(scored, lambda s: (s.target.season,)),
+        "by_competition_season": _groups(
+            scored, lambda s: (s.target.competition, s.target.season), ("competition", "season")
+        ),
         "goal_models": dict(sorted(Counter(s.goal_model for s in scored).items())),
     }
 
@@ -413,6 +432,20 @@ def render(run: BacktestRun, summary: dict[str, Any], reference: dict[str, Any])
         lines.append(
             f"| {row['name']} | {_int(row['matches'])} | {_dec(row['log_loss'])} | "
             f"{_pct(row['favourite_hit_rate'])} |"
+        )
+    lines += [
+        "",
+        "## Par compétition et saison",
+        "",
+        "Détail absent de la référence : il isole une saison qu'elle ne couvre pas.",
+        "",
+        "| Compétition | Saison | Matchs | Log loss | Favori juste |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    for row in summary["by_competition_season"]:
+        lines.append(
+            f"| {row['competition']} | {row['season']} | {_int(row['matches'])} | "
+            f"{_dec(row['log_loss'])} | {_pct(row['favourite_hit_rate'])} |"
         )
     lines += [
         "",

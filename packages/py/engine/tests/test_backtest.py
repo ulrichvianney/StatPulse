@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import ast
 import math
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 from engine_db_support import COMPETITION_API_IDS, load_fixtures, load_reference
 from engine_support import Synthetic
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core.models import (
@@ -18,15 +21,13 @@ from statpulse_core.models import (
     Fixture,
     FixtureResult,
     LedgerEntry,
+    ModelVersion,
     Prediction,
     Season,
 )
-from statpulse_engine import backtest
+from statpulse_engine import backtest, service
 from statpulse_engine.backtest import Gap, Scored, Target
 from statpulse_engine.codehash import model_files
-from statpulse_engine.config import CONFIG_C
-from statpulse_engine.features import build_features
-from statpulse_engine.predictor import Predictor
 
 UTC_DAY = datetime(2024, 10, 7, tzinfo=UTC)  # un lundi
 
@@ -60,6 +61,16 @@ def test_measures_follow_the_reference_definitions() -> None:
         ("Premier League", 3),
     ]
     assert [r["name"] for r in summary["by_season"]] == ["2023-24", "2024-25"]
+    assert [
+        (r["competition"], r["season"], r["matches"]) for r in summary["by_competition_season"]
+    ] == [
+        ("Liga", "2024-25", 1),
+        ("Premier League", "2023-24", 1),
+        ("Premier League", "2024-25", 2),
+    ]
+    pl_2425 = summary["by_competition_season"][2]
+    assert pl_2425["log_loss"] == pytest.approx(-(math.log(0.7) + math.log(0.2)) / 2)
+    assert pl_2425["favourite_hit_rate"] == pytest.approx(0.5)
     # calibration : les 12 probabilités par tranche de 10 points
     bins = {b["bin"]: b for b in summary["calibration_bins"]}
     # 0.2 (nul, non), 0.2 (extérieur, oui), 0.2 (domicile, non), 0.25 (nul, oui)
@@ -120,8 +131,25 @@ def test_qualifying_rounds_and_retrain_days() -> None:
     assert backtest.retrain_monday(at("2024-10-14T00:01")) == at("2024-10-14T00:00")
 
 
+def _imported(path: Path) -> set[str]:
+    """Modules importés par un fichier, relatifs compris (`from . import x` donne `x`)."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            names |= {base} | {f"{base}.{a.name}".lstrip(".") for a in node.names}
+    return names
+
+
 def test_backtest_module_stays_out_of_the_engine_code_hash() -> None:
-    assert "backtest.py" not in {p.name for p in model_files()}
+    files = model_files()
+    assert "backtest.py" not in {p.name for p in files}
+    # l'exclusion ne vaut que si aucun module de l'empreinte ne dépend du backtest
+    for path in files:
+        parts = {part for name in _imported(path) for part in name.split(".")}
+        assert "backtest" not in parts, path.name
 
 
 START = datetime(2024, 10, 1, tzinfo=UTC)
@@ -158,8 +186,9 @@ async def _load(session: AsyncSession, synth: Synthetic) -> dict[str, int]:
         session.add(f)
         await session.flush()
         extra[label] = f.id
-        if status != "PST":  # prolongation : l'issue est celle du score à 90 minutes (nul)
-            session.add(FixtureResult(fixture_id=f.id, ft_home=1, ft_away=1))
+        if status != "PST":
+            # 1-1 à 90 minutes, 2-1 après prolongation : l'issue retenue est le nul
+            session.add(FixtureResult(fixture_id=f.id, ft_home=1, ft_away=1, et_home=1, et_away=0))
     await session.flush()
     return extra
 
@@ -197,20 +226,19 @@ async def test_walk_forward_replays_the_production_engine_week_by_week(
     assert all(s.as_of < s.target.kickoff <= s.as_of + timedelta(days=7) for s in run.scored)
     assert {s.target.competition for s in run.scored} >= {"SYN1", "SYN2"}
 
-    # même calcul que la production (service.compute), match par match, pour une semaine
-    as_of = min(mondays)
-    week = [s for s in run.scored if s.as_of == as_of]
-    async with AsyncSession(engine) as session:
-        fs = await build_features(session, [s.target.fixture_id for s in week], as_of, replay=True)
-    fitted = Predictor(CONFIG_C).fit(fs.history, fs.as_of)
-    for s in week:
-        fixture = next(f for f in fs.fixtures if f.match_id == s.target.fixture_id)
-        (alone,) = fitted.predict([fixture])
-        assert s.probs == (alone.p_home, alone.p_draw, alone.p_away)
-        assert s.goal_model == alone.data_quality.goal_model
+    # même calcul que la production : chaque semaine, deux matchs (et le match de coupe)
+    # comparés au pronostic de service.compute calculé seul, au même lundi
+    for as_of in sorted(mondays):
+        week = [s for s in run.scored if s.as_of == as_of]
+        for s in week[:2] + [s for s in week[2:] if s.target.fixture_id == extra["cup"]]:
+            async with AsyncSession(engine) as session:
+                alone = await service.compute(session, s.target.fixture_id, as_of, replay=True)
+            p = alone.prediction
+            assert s.probs == (p.p_home, p.p_draw, p.p_away), (as_of, s.target.fixture_id)
+            assert s.goal_model == p.data_quality.goal_model
 
-    # lecture seule : ni pronostic, ni journal, ni instantané
-    for model in (Prediction, LedgerEntry, FeatureSnapshot):
+    # lecture seule : ni pronostic, ni journal, ni instantané, ni version de modèle
+    for model in (Prediction, LedgerEntry, FeatureSnapshot, ModelVersion):
         assert await _rows(engine, model) == 0
 
     reference = {
@@ -227,13 +255,36 @@ async def test_walk_forward_replays_the_production_engine_week_by_week(
     summary = backtest.summarize(run.scored, high_confidence=0.6)
     report = backtest.render(run, summary, reference)
     assert report.startswith("# Backtest d'acceptation du plan Pro (moteur de production)")
-    for heading in ("## Ensemble", "## Par compétition", "## Par saison", "## Calibration"):
+    for heading in (
+        "## Ensemble",
+        "## Par compétition\n",
+        "## Par saison",
+        "## Par compétition et saison",
+        "## Calibration",
+    ):
         assert heading in report
+    cup_line = next(
+        row for row in summary["by_competition_season"] if row["competition"] == "Coupe synthétique"
+    )
+    assert cup_line["season"] == "2024-25" and cup_line["matches"] == 1
+    assert "| Coupe synthétique | 2024-25 | 1 |" in report
     assert "- Liga : absente de la base sur la période." in report
     data = backtest.as_json(run, summary, reference)
     assert data["period"] == {"from": "2024-10-01", "to": "2024-10-28"}
     assert data["summary"]["matches"] == len(run.scored)
     assert set(COMPETITION_API_IDS) <= {g["scope"] for g in data["gaps"]}
+
+
+async def test_backtest_sessions_refuse_any_write(migrated: tuple[AsyncEngine, str]) -> None:
+    engine, _ = migrated
+    before = await _rows(engine, Competition)
+    async with AsyncSession(engine) as session:
+        await backtest.read_only_transaction(session)
+        with pytest.raises(DBAPIError, match="read-only transaction"):
+            await session.execute(
+                insert(Competition).values(api_sports_id=9004, name="Écriture refusée", kind="cup")
+            )
+    assert await _rows(engine, Competition) == before
 
 
 async def test_an_empty_period_is_an_error(migrated: tuple[AsyncEngine, str]) -> None:
