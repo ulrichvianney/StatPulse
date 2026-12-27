@@ -123,28 +123,43 @@ fi
 
 # ------------------------------------------------------------- remplacement de la production
 ledger_head() { # $1 : base -> « <dernier seq> <dernier jour scellé> » de la chaîne de production
-  if [[ "$(query "$1" <<<"SELECT to_regclass('public.prediction_ledger') IS NOT NULL
-                          AND to_regclass('public.ledger_daily_hashes') IS NOT NULL")" != "t" ]]; then
+  local exists head
+  exists="$(query "$1" <<<"SELECT to_regclass('public.prediction_ledger') IS NOT NULL
+                          AND to_regclass('public.ledger_daily_hashes') IS NOT NULL")" || return 1
+  if [[ "$exists" != "t" ]]; then
     echo "0 -" # base sans schéma (serveur neuf) : rien à perdre
-    return
+    return 0
   fi
-  query "$1" <<'SQL'
+  head="$(
+    query "$1" <<'SQL'
 SELECT (SELECT coalesce(max(seq), 0) FROM public.prediction_ledger)
   || ' ' || (SELECT coalesce(max(day)::text, '-') FROM public.ledger_daily_hashes);
 SQL
+  )" || return 1
+  [[ "$head" =~ ^[0-9]+\ (-|[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] || return 1
+  echo "$head"
 }
-read -r prod_seq prod_day <<<"$(ledger_head "$production_db")"
-read -r saved_seq saved_day <<<"$(ledger_head "$staging")"
-[[ "$prod_seq" =~ ^[0-9]+$ && "$saved_seq" =~ ^[0-9]+$ ]] || die "journal illisible ($prod_seq, $saved_seq)"
-echo "== Journal : production jusqu'à la ligne $prod_seq (scellé : $prod_day), sauvegarde jusqu'à la ligne $saved_seq (scellé : $saved_day)"
-if lost="$(ledger_loss "$prod_seq" "$prod_day" "$saved_seq" "$saved_day")"; then
-  message="la production a $lost ligne(s) de journal plus récente(s) que la sauvegarde (jours scellés jusqu'au $prod_day) : le remplacement les effacerait, jours publiés compris"
-  if [[ -z "$accept_loss" ]]; then
-    in_pg "$staging" 'dropdb --force -U "$POSTGRES_USER" "$DB"'
-    die "!! Refusé : $message. Réservé au sinistre : --accept-ledger-loss pour passer outre."
+refuse_replace() { # $1 : motif ; la restauration est retirée, la production reste en place
+  in_pg "$staging" 'dropdb --if-exists --force -U "$POSTGRES_USER" "$DB"' || true
+  die "!! Refusé : $1"
+}
+saved_head="$(ledger_head "$staging")" || refuse_replace "journal de la sauvegarde restaurée illisible"
+read -r saved_seq saved_day <<<"$saved_head"
+guard_ledger() { # refuse d'effacer des lignes du journal absentes de la sauvegarde
+  local head prod_seq prod_day lost message
+  if ! head="$(ledger_head "$production_db")"; then
+    [[ -n "$accept_loss" ]] || refuse_replace "journal de la production illisible ; base inutilisable : --accept-ledger-loss pour la remplacer quand même"
+    echo "!! journal de la production illisible : remplacement forcé (--accept-ledger-loss)" >&2
+    return 0
   fi
+  read -r prod_seq prod_day <<<"$head"
+  echo "== Journal : production jusqu'à la ligne $prod_seq (scellé : $prod_day), sauvegarde jusqu'à la ligne $saved_seq (scellé : $saved_day)"
+  lost="$(ledger_loss "$prod_seq" "$prod_day" "$saved_seq" "$saved_day")" || return 0
+  message="la production a $lost ligne(s) de journal plus récente(s) que la sauvegarde (jours scellés jusqu'au $prod_day) : le remplacement les effacerait, jours publiés compris"
+  [[ -n "$accept_loss" ]] || refuse_replace "$message. Réservé au sinistre : --accept-ledger-loss pour passer outre."
   echo "!! $message (--accept-ledger-loss)" >&2
-fi
+}
+guard_ledger
 
 if [[ -z "$yes" ]]; then
   read -r -p "Remplacer la base de PRODUCTION « $production_db » par la sauvegarde ? Retapez son nom : " answer
@@ -159,6 +174,9 @@ if [[ -n "${stopped// /}" ]]; then
 else
   stopped=""
 fi
+# services arrêtés : plus aucune écriture ; une ligne écrite depuis la première lecture (attente
+# de la confirmation comprise) est vue ici (refus : services relancés par on_exit)
+guard_ledger
 echo "== Bascule : « $production_db » devient « $old », la restauration prend sa place"
 query postgres >/dev/null <<SQL
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity

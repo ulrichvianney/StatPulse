@@ -132,9 +132,17 @@ jobs:
             echo "  ServerAliveInterval 30"
           } > ~/.ssh/config
 
+      - name: Accès du serveur au registre (jeton de ce job, effacé à la fin)
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # shellcheck disable=SC2029
+          printf '%s' "$REGISTRY_TOKEN" | ssh statpulse login "$GITHUB_ACTOR"
+
       # Les arguments de ssh sont développés ici, côté runner (voulu : la commande imposée du
       # serveur les relit dans SSH_ORIGINAL_COMMAND et les valide). Chaque fichier part avec
-      # son empreinte SHA-256 : un transfert coupé n'installe jamais un fichier tronqué.
+      # son empreinte SHA-256 dans incoming/ : rien ne change sur le serveur avant `deploy`, qui
+      # les met en place sous verrou (un job interrompu ici ne laisse aucun fichier en service).
       - name: Fichiers du serveur (liste blanche de la commande imposée)
         run: |
           upload() { # $1 : fichier du dépôt, $2 : chemin sur le serveur
@@ -146,13 +154,6 @@ jobs:
           for f in lib.sh deploy.sh backup.sh restore.sh compose.sh; do
             upload "infra/server/$f" "server/$f"
           done
-
-      - name: Accès du serveur au registre (jeton de ce job, effacé à la fin)
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # shellcheck disable=SC2029
-          printf '%s' "$REGISTRY_TOKEN" | ssh statpulse login "$GITHUB_ACTOR"
 
       - name: Mise en service ${{ needs.check.outputs.tag }}
         env:

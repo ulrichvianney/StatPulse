@@ -42,10 +42,6 @@ if [[ -f release.env ]]; then
 fi
 export IMAGE_OWNER="${IMAGE_OWNER:-$OWNER_FROM_FILE}"
 export REGISTRY="${REGISTRY:-ghcr.io}"
-if [[ -z "$IMAGE_OWNER" ]]; then
-  echo "IMAGE_OWNER inconnu (propriétaire du dépôt GitHub, en minuscules)" >&2
-  exit 2
-fi
 
 compose() { docker compose --env-file .env -f compose.prod.yml "$@"; }
 write_release() { # version lancée : server/compose.sh (journaux, sauvegarde nocturne) la suit
@@ -93,7 +89,12 @@ rollback() {
   printf '%s ÉCHEC %s (en service : %s)\n' "$(now)" "$TAG" "$running" >>releases.log
   exit "$status"
 }
-trap rollback EXIT
+trap rollback EXIT # dès ici : les fichiers déposés pour $TAG ne restent jamais sans sa mise en service
+
+if [[ -z "$IMAGE_OWNER" ]]; then
+  echo "IMAGE_OWNER inconnu (propriétaire du dépôt GitHub, en minuscules)" >&2
+  exit 2
+fi
 
 echo "== Version demandée : $TAG (en service : ${PREVIOUS:-aucune})"
 export IMAGE_TAG="$TAG"
@@ -115,9 +116,11 @@ fi
 
 if [[ -n "$PREVIOUS" ]]; then
   # une version a déjà tourné : pas de migration sans sauvegarde fraîche hors serveur, même
-  # si la pile est arrêtée (PostgreSQL est relancé pour la sauvegarde)
+  # si la pile est arrêtée (PostgreSQL est relancé pour la sauvegarde). --no-recreate : le
+  # conteneur en place garde sa définition ; la nouvelle (image, options) ne s'applique qu'à
+  # la mise en service, que couvre le retour arrière
   echo "== Sauvegarde avant migration"
-  compose up -d --wait --wait-timeout 180 postgres
+  compose up -d --no-recreate --wait --wait-timeout 180 postgres
   server/backup.sh "pre-$TAG" || {
     echo "!! Sauvegarde impossible : déploiement annulé (vérifier backup.env)" >&2
     exit 1

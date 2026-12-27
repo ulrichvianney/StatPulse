@@ -6,7 +6,8 @@
 # (.env, backup.env, release.env). Mêmes règles que les fichiers d'environnement de Docker
 # Compose pour les cas utiles ici :
 #   - lignes vides et commentaires (#) ignorés ;
-#   - valeur entre guillemets doubles ou simples : prise telle quelle ;
+#   - valeur entre guillemets doubles ou simples : prise telle quelle, guillemets retirés (un
+#     commentaire « # » peut suivre) ;
 #   - valeur sans guillemets : espaces de début et de fin retirés, commentaire « # » précédé
 #     d'une espace retiré ; les espaces intérieures sont gardées (BACKUP_AGE_RECIPIENTS=a b).
 # Une ligne invalide arrête la lecture (code 1) ; les variables déjà lues restent exportées.
@@ -23,7 +24,7 @@ load_env() {
     fi
     key="${BASH_REMATCH[2]}" value="${BASH_REMATCH[3]}"
     value="${value#"${value%%[![:space:]]*}"}" # espaces de début
-    if [[ "$value" =~ ^\"(.*)\"[[:space:]]*$ || "$value" =~ ^\'(.*)\'[[:space:]]*$ ]]; then
+    if [[ "$value" =~ ^\"([^\"]*)\"[[:space:]]*(#.*)?$ || "$value" =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then
       value="${BASH_REMATCH[1]}"
     else
       value="${value%%[[:space:]]#*}"            # commentaire de fin de ligne

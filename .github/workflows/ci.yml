@@ -153,8 +153,9 @@ jobs:
 
   infra-lint:
     # Workflows (actionlint, avec shellcheck des blocs run) et scripts du serveur (shellcheck) :
-    # deploy.yml ne s'exécute qu'au premier tag, il est donc vérifié ici à chaque PR.
-    runs-on: ubuntu-latest
+    # deploy.yml ne s'exécute qu'au premier tag, il est donc vérifié ici à chaque PR. Même
+    # version d'Ubuntu que le serveur (bash, coreutils).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
@@ -179,10 +180,11 @@ jobs:
           . infra/server/lib.sh
           # fichier NOM=valeur lu sans être exécuté : espaces, guillemets, commentaires
           printf '%s\n' '# commentaire' '' 'KEYS=age1aaa age1bbb' 'QUOTED="a # b"' \
-            'NOTE=valeur # note' 'SPACES=  x  ' 'EMPTY=' > "$RUNNER_TEMP/ok.env"
+            'NOTE=valeur # note' 'SPACES=  x  ' 'EMPTY=' 'QC="c d" # note' "SQ='e f'  # x" \
+            > "$RUNNER_TEMP/ok.env"
           load_env "$RUNNER_TEMP/ok.env"
           [[ "$KEYS" == "age1aaa age1bbb" && "$QUOTED" == "a # b" && "$NOTE" == "valeur" ]]
-          [[ "$SPACES" == "x" && -z "$EMPTY" ]]
+          [[ "$SPACES" == "x" && -z "$EMPTY" && "$QC" == "c d" && "$SQ" == "e f" ]]
           printf 'PAS UNE LIGNE\n' > "$RUNNER_TEMP/bad.env"
           if load_env "$RUNNER_TEMP/bad.env"; then echo "::error::ligne invalide acceptée"; exit 1; fi
           # journal de production plus récent que la sauvegarde : détecté (restore.sh)
@@ -190,6 +192,45 @@ jobs:
           [[ "$(ledger_loss 9 2027-01-03 9 -)" == 0 ]]
           if ledger_loss 9 2027-01-02 9 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
           if ledger_loss 0 - 16 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
+
+      - name: Commande imposée de la clé de CI (ssh-gate.sh)
+        run: |
+          root="$RUNNER_TEMP/gate"
+          mkdir -p "$root/server"
+          sed "s|^ROOT=\"/opt/statpulse\"$|ROOT=\"$root\"|" infra/server/ssh-gate.sh > "$RUNNER_TEMP/gate.sh"
+          grep -qx "ROOT=\"$root\"" "$RUNNER_TEMP/gate.sh"
+          gate() { SSH_ORIGINAL_COMMAND="$1" bash "$RUNNER_TEMP/gate.sh"; }
+          refused() { if "$@"; then echo "::error::accepté à tort : $*"; exit 1; fi; }
+          compose="$RUNNER_TEMP/compose.yml"
+          printf 'services: {}\n' > "$compose"
+          compose_sum="$(sha256sum "$compose" | cut -d' ' -f1)"
+          # hors liste blanche, sans empreinte ou empreinte fausse : refusés
+          refused gate "put .env $compose_sum" < "$compose"
+          refused gate "put ../compose.prod.yml $compose_sum" < "$compose"
+          refused gate "put compose.prod.yml" < "$compose"
+          refused gate "put compose.prod.yml $(printf '%064d' 0)" < "$compose"
+          [[ ! -e "$root/incoming/compose.prod.yml" ]]
+          # dépôt dans incoming/ : rien ne change avant le déploiement
+          gate "put compose.prod.yml $compose_sum" < "$compose"
+          [[ -f "$root/incoming/compose.prod.yml" && ! -e "$root/compose.prod.yml" ]]
+          # deploy.sh factice : la mise en place précède son lancement
+          fake="$RUNNER_TEMP/deploy.sh"
+          # shellcheck disable=SC2016
+          printf '#!/usr/bin/env bash\necho "deploy $1 $IMAGE_OWNER $(cat "%s/compose.prod.yml")"\n' "$root" > "$fake"
+          fake_sum="$(sha256sum "$fake" | cut -d' ' -f1)"
+          gate "put server/deploy.sh $fake_sum" < "$fake"
+          # déploiement en cours (verrou tenu) : dépôt et lancement refusés
+          exec 8>"$root/.deploy.lock"
+          flock 8
+          refused gate "put compose.prod.yml $compose_sum" < "$compose"
+          refused gate "deploy v1.2.3 ci"
+          exec 8>&-
+          refused gate "deploy 1.2.3 ci"
+          refused gate "deploy v1.2.3 Owner"
+          [[ ! -e "$root/compose.prod.yml" ]]
+          [[ "$(gate "deploy v1.2.3 ci")" == "deploy v1.2.3 ci services: {}" ]]
+          [[ -x "$root/server/deploy.sh" && ! -e "$root/incoming/compose.prod.yml" ]]
+          refused gate "shell"
 
   images:
     # Les images de production se construisent (sans être poussées) : un Dockerfile cassé se
@@ -249,8 +290,8 @@ jobs:
   backup-restore:
     # Sauvegarde chiffrée puis restauration (infra/server/backup.sh, restore.sh) avec le fichier
     # Compose de production, sur une base jetable remplie de données synthétiques ; le stockage
-    # hors serveur est simulé par un remote rclone local.
-    runs-on: ubuntu-latest
+    # hors serveur est simulé par un remote rclone local. Même version d'Ubuntu que le serveur.
+    runs-on: ubuntu-24.04
     env:
       STATPULSE_ROOT: ${{ github.workspace }}/../prod
     steps:
@@ -308,6 +349,11 @@ jobs:
             echo "ADMIN_SECRET_KEY=$key"
             echo "DB=postgresql://statpulse:$pw@127.0.0.1:55432"
           } >> "$GITHUB_ENV"
+
+      - name: Caddyfile de production (validé comme par deploy.sh)
+        run: |
+          "$STATPULSE_ROOT/server/compose.sh" run --rm --no-deps -T caddy \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
       - name: Base de production simulée (migrations, données synthétiques)
         run: |
@@ -385,10 +431,33 @@ jobs:
             echo "::error::archive illisible acceptée"; exit 1
           fi
           [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
-          "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          # lignes du journal de production écrites après la sauvegarde (copie de la chaîne
+          # démo) : le remplacement les effacerait, il est refusé
+          psql -d statpulse <<'SQL'
+          BEGIN;
+          INSERT INTO public.model_versions SELECT * FROM demo.model_versions;
+          INSERT INTO public.feature_snapshots SELECT * FROM demo.feature_snapshots;
+          INSERT INTO public.predictions SELECT * FROM demo.predictions;
+          INSERT INTO public.prediction_ledger SELECT * FROM demo.prediction_ledger;
+          INSERT INTO public.ledger_daily_hashes SELECT * FROM demo.ledger_daily_hashes;
+          COMMIT;
+          SQL
+          rows="$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")"
+          [[ "$rows" -gt 0 ]]
+          if "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest \
+              --replace-production --yes; then
+            echo "::error::perte de lignes du journal acceptée"; exit 1
+          fi
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
+          [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]
+          # sinistre assumé : remplacement forcé, l'ancienne base garde tout
+          "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest \
+            --replace-production --accept-ledger-loss --yes
           [[ -z "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" ]]
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == 0 ]]
           old="$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")"
           [[ -n "$old" && "$(psql -d "$old" -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          [[ "$(psql -d "$old" -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
           [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]
           cd "$GITHUB_WORKSPACE"
           DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo
