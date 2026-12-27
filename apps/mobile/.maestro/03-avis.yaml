@@ -59,11 +59,12 @@ name: Donner un avis
       id: feedback-sent
     timeout: 20000
 - back
-# suppression du compte jetable (ses avis partent avec lui)
+# suppression du compte jetable (ses avis partent avec lui) : l'écran Compte est resté en bas,
+# sur « Donner un avis » ; la suppression est plus haut, dans le profil
 - scrollUntilVisible:
     element:
       id: delete-start
-    direction: DOWN
+    direction: UP
 - tapOn:
     id: delete-start
 - tapOn:

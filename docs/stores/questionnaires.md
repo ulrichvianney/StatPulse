@@ -204,10 +204,13 @@ Liens : Privacy Policy `https://[DOMAINE]/fr/legal/privacy` (obligatoire) ; Priv
 - **Fonctions financières, santé, app gouvernementale, app d'actualités (Google, App content)** :
   aucune ; l'app n'est pas une app d'actualités.
 - **Photos et vidéos (Google, politique des autorisations)** : la capture jointe à un avis
-  passe par le sélecteur de photos du système, sans autorisation d'accès à la galerie. Vérifier
-  dans le manifeste fusionné qu'`expo-image-picker` n'ajoute ni `READ_MEDIA_IMAGES` ni
-  `READ_EXTERNAL_STORAGE` ni `CAMERA` (options du plugin, ou `blockedPermissions` dans
-  `app.json`) ; sinon Google exige une déclaration.
+  passe par le sélecteur de photos du système, sans autorisation d'accès à la galerie.
+  `expo-image-picker` ne déclare pas `READ_MEDIA_IMAGES` ; `CAMERA` et `RECORD_AUDIO` sont
+  retirées par les options du plugin (`cameraPermission` et `microphonePermission` à `false`),
+  `READ_EXTERNAL_STORAGE` et `WRITE_EXTERNAL_STORAGE` (déclarées par `expo-image-picker` et
+  `expo-file-system`) par `android.blockedPermissions` dans `app.json`. Vérifier le manifeste
+  fusionné du premier build : aucune de ces quatre autorisations ne doit y figurer, sinon Google
+  exige une déclaration.
 - **Droits sur le contenu (Apple, Content Rights)** : l'app affiche du contenu de tiers (données
   de matchs fournies par API-Sports, noms de clubs et de compétitions) : répondre Oui, avec les
   droits nécessaires. Vérifier que les conditions du plan API-Sports souscrit autorisent
