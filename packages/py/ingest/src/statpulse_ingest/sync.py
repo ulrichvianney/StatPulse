@@ -79,8 +79,11 @@ async def _team_pages(
     team: int,
     season: int,
     sleep: Callable[[float], Awaitable[None]],
+    max_age: timedelta | None = None,
 ) -> list[dict[str, Any]]:
-    return await _with_rate_limit(lambda: provider.players_all(team=team, season=season), sleep)
+    return await _with_rate_limit(
+        lambda: provider.players_all(team=team, season=season, max_age=max_age), sleep
+    )
 
 
 async def _not_covered(sessions: Sessions, competition: int, season: int, what: str) -> bool:
@@ -100,15 +103,18 @@ async def sync_reference(
     competition: int,
     season: int,
     *,
+    max_age: timedelta | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> dict[str, Any]:
     """Compétition, saisons (`/leagues`) et équipes (`/teams`) d'une compétition-saison."""
     async with track_job(
         sessions, "sync_reference", {"competition": competition, "season": season}
     ) as info:
-        leagues = await _with_rate_limit(lambda: provider.leagues(league=competition), sleep)
+        leagues = await _with_rate_limit(
+            lambda: provider.leagues(league=competition, max_age=max_age), sleep
+        )
         teams = await _with_rate_limit(
-            lambda: provider.teams(league=competition, season=season), sleep
+            lambda: provider.teams(league=competition, season=season, max_age=max_age), sleep
         )
         async with sessions() as session, session.begin():
             comp_id = await upsert_competition(session, _config(competition))
@@ -196,6 +202,7 @@ async def sync_player_stats(
     competition: int,
     season: int,
     *,
+    max_age: timedelta | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> dict[str, Any]:
     """Statistiques joueurs, équipe par équipe (le plan gratuit n'accepte pas la ligue)."""
@@ -231,7 +238,7 @@ async def sync_player_stats(
         counts: Counter[str] = Counter()
         done = 0
         for ext in sorted(e for e in external_ids if e is not None):
-            pages = await _team_pages(provider, int(ext), season, sleep)
+            pages = await _team_pages(provider, int(ext), season, sleep, max_age)
             async with sessions() as session, session.begin():
                 resolver = await TeamResolver.load(session, PROVIDER)
                 for page in pages:
@@ -246,10 +253,15 @@ def _batches(items: Sequence[int], size: int = FIXTURES_IDS_BATCH) -> list[list[
     return [list(items[i : i + size]) for i in range(0, len(items), size)]
 
 
+MAX_MISSING_READS = 2  # absent de deux réponses d'affilée : plus redemandé
+
+
 async def pending_details(session: AsyncSession, competition: int, season: int) -> list[int]:
     """Ids API-Sports des matchs terminés de la saison sans détail lu après leur fin.
 
-    Du plus ancien au plus récent : après une coupure, la reprise refait les mêmes lots.
+    Un match absent d'une réponse (réponse tronquée ?) est redemandé une fois, au passage
+    suivant, puis plus jamais. Du plus ancien au plus récent : après une coupure, la reprise
+    refait les mêmes lots.
     """
     comp_id = await competition_id(session, competition)
     if comp_id is None:
@@ -265,6 +277,7 @@ async def pending_details(session: AsyncSession, competition: int, season: int) 
             or_(
                 FixtureDetail.fixture_id.is_(None),
                 FixtureDetail.fixture_status.not_in(sorted(FINISHED)),
+                FixtureDetail.missing_reads.between(1, MAX_MISSING_READS - 1),
             ),
         )
         .order_by(Fixture.kickoff_at, Fixture.api_sports_id)
@@ -359,11 +372,22 @@ async def backfill(
     competitions: Sequence[int],
     seasons: Sequence[int],
     *,
+    today: date | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> dict[str, Any]:
     """Toutes les compétitions-saisons du produit `competitions x seasons`."""
     plan = [(c, s) for c in competitions for s in seasons]
-    return await backfill_plan(sessions, provider, plan, sleep=sleep)
+    return await backfill_plan(sessions, provider, plan, today=today, sleep=sleep)
+
+
+# Saison en cours : ses réponses vieillissent (matchs joués, reportés, effectifs). Au-delà de ces
+# âges, le backfill les redemande ; une saison passée ne change plus et reste lue du cache.
+CURRENT_SEASON_MAX_AGE: dict[str, timedelta] = {
+    "reference": timedelta(hours=6),
+    "fixtures": TODAY_MAX_AGE,
+    "injuries": timedelta(hours=6),
+    "player_stats": timedelta(days=3),
+}
 
 
 async def backfill_plan(
@@ -371,16 +395,19 @@ async def backfill_plan(
     provider: ApiSportsProvider,
     plan: Sequence[tuple[int, int]],
     *,
+    today: date | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> dict[str, Any]:
     """Enchaîne référence, matchs, détail (plan Pro), absences et stats joueurs par saison.
 
     Si le quota est atteint, s'arrête proprement (statut `paused`) en indiquant l'étape où
     reprendre. Relancer la commande ignore ce qui est déjà en cache : aucune requête n'est
-    consommée pour les étapes terminées. Ce que le fournisseur ne couvre pas pour une saison
-    (`/leagues`) est sauté sans appel.
+    consommée pour les étapes terminées des saisons passées. La saison en cours est relue
+    au-delà de `CURRENT_SEASON_MAX_AGE`, pour ne jamais rejouer une réponse périmée. Ce que le
+    fournisseur ne couvre pas pour une saison (`/leagues`) est sauté sans appel.
     """
-    steps = (
+    current = api_sports_season(today or clock.real_now().astimezone(UTC).date())
+    steps: tuple[tuple[str, Callable[..., Awaitable[dict[str, Any]]]], ...] = (
         ("reference", sync_reference),
         ("fixtures", sync_fixtures),
         ("details", sync_fixture_details),
@@ -392,8 +419,11 @@ async def backfill_plan(
         for competition, season in plan:
             for name, step in steps:
                 label = f"{competition}/{season}/{name}"
+                fresh: dict[str, Any] = {}
+                if season >= current and name in CURRENT_SEASON_MAX_AGE:
+                    fresh["max_age"] = CURRENT_SEASON_MAX_AGE[name]
                 try:
-                    await step(sessions, provider, competition, season, sleep=sleep)
+                    await step(sessions, provider, competition, season, sleep=sleep, **fresh)
                 except QuotaExceeded as exc:
                     info.update(status="paused", next=label, reason=str(exc), completed=completed)
                     log.warning("backfill en pause (quota) avant %s", label)

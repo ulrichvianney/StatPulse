@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from statpulse_core.models import (
     Fixture,
     FixtureDetail,
+    FixtureResult,
     JobRun,
     Lineup,
     Player,
@@ -37,6 +38,9 @@ from statpulse_ingest.normalize import (
     covers,
     ingest_fixture_details,
     ingest_fixtures,
+    ingest_injuries,
+    ingest_league_seasons,
+    ingest_players,
     upsert_competition,
 )
 from statpulse_ingest.report import build_report, format_report
@@ -289,25 +293,61 @@ async def test_a_reread_without_statistics_erases_nothing(teams: AsyncEngine) ->
     assert shots == [2, 6]
 
 
-async def test_requested_fixture_absent_from_response_is_not_asked_again(
+async def test_first_lineup_read_is_kept_whole_and_player_stats_are_not_erased(
     teams: AsyncEngine,
 ) -> None:
     await _base_fixtures(teams)
-    counts = await _ingest(
-        teams, ingest_fixture_details, ids_body(THREE[:1]), requested=[900001, 900003]
-    )
-    assert counts["details_missing_from_response"] == 1
+    await _ingest(teams, ingest_fixture_details, ids_body(THREE[:1]))
+    later = detail_item(900001, "2024-08-17T15:00:00+02:00", sot=(6, 2))
+    later["lineups"][0]["startXI"][0]["player"]["number"] = 99  # correction tardive
+    later["lineups"][0]["formation"] = "3-5-2"
+    for entry in later["players"][0]["players"]:  # relecture sans les minutes
+        entry["statistics"][0]["games"]["minutes"] = None
+    await _ingest(teams, ingest_fixture_details, ids_body([later]))
     async with async_sessionmaker(teams)() as s:
-        marker = (
+        numbers = set((await s.execute(select(Lineup.shirt_number))).scalars())
+        formations = set((await s.execute(select(Lineup.formation))).scalars())
+        minutes = set((await s.execute(select(PlayerMatchStat.minutes))).scalars())
+    # première lecture gardée telle quelle : la correction ne paraît pas connue plus tôt
+    assert 99 not in numbers and formations == {"4-4-2"}
+    assert minutes == {90, 20}  # une valeur absente n'efface pas la valeur connue
+
+
+async def _marker(engine: AsyncEngine, api_id: int) -> FixtureDetail:
+    async with async_sessionmaker(engine)() as s:
+        return (
             await s.execute(
                 select(FixtureDetail)
                 .join(Fixture, Fixture.id == FixtureDetail.fixture_id)
-                .where(Fixture.api_sports_id == 900003)
+                .where(Fixture.api_sports_id == api_id)
             )
         ).scalar_one()
-        # 900002 reste à lire ; 900004 n'est pas terminé
-        assert await pending_details(s, 39, 2024) == [900002]
-    assert (marker.fixture_status, marker.has_statistics) == ("PEN", False)
+
+
+async def _pending(engine: AsyncEngine) -> list[int]:
+    async with async_sessionmaker(engine)() as s:
+        return await pending_details(s, 39, 2024)
+
+
+async def test_fixture_absent_from_response_is_asked_once_more_then_never(
+    teams: AsyncEngine,
+) -> None:
+    await _base_fixtures(teams)
+    only_first = ids_body(THREE[:1])
+    counts = await _ingest(teams, ingest_fixture_details, only_first, requested=[900001, 900003])
+    assert counts["details_missing_from_response"] == 1
+    marker = await _marker(teams, 900003)
+    assert (marker.fixture_status, marker.has_statistics, marker.missing_reads) == ("PEN", False, 1)
+    # réponse tronquée ? redemandé une fois au passage suivant (900004 n'est pas terminé)
+    assert await _pending(teams) == [900002, 900003]
+
+    await _ingest(teams, ingest_fixture_details, only_first, requested=[900003])
+    assert (await _marker(teams, 900003)).missing_reads == 2
+    assert await _pending(teams) == [900002]  # absent deux fois : plus redemandé
+
+    await _ingest(teams, ingest_fixture_details, ids_body(THREE[2:]), requested=[900003])
+    marker = await _marker(teams, 900003)  # lu plus tard (à la main) : compte remis à zéro
+    assert (marker.missing_reads, marker.has_statistics) == (0, True)
 
 
 async def test_detail_read_before_the_end_is_read_again_once_finished(teams: AsyncEngine) -> None:
@@ -455,9 +495,108 @@ async def test_backfill_reads_details_and_skips_what_is_not_covered(
     assert statuses["sync_injuries"] == "skipped"
     assert covers(coverage, "details") is True and covers(coverage, "injuries") is False
 
-    # relancé : tout est en cache ou déjà lu, aucune requête
-    await backfill(sessions, provider_factory(), [39], [2024])
+    # relancé : saison passée, tout est en cache ou déjà lu, aucune requête (toutes routes)
+    calls = api.calls.call_count
+    await backfill(sessions, provider_factory(), [39], [2024], today=date(2026, 12, 27))
+    assert api.calls.call_count == calls
     assert fixtures.season_calls == 1 and len(fixtures.batches) == 1
+
+
+async def _age_cache(engine: AsyncEngine, hours: int) -> None:
+    """Vieillit le cache brut (la table refuse UPDATE : supprimé puis réinséré)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                """
+                WITH old AS (DELETE FROM raw_payloads RETURNING *)
+                INSERT INTO raw_payloads (provider, endpoint, params, params_hash, body, status,
+                                          fetched_at)
+                SELECT provider, endpoint, params, params_hash, body, status,
+                       fetched_at - make_interval(hours => :hours)
+                FROM old
+                """
+            ),
+            {"hours": hours},
+        )
+
+
+async def test_backfill_rereads_the_current_season_once_its_cache_is_old(
+    teams: AsyncEngine, provider_factory: Callable[..., ApiSportsProvider], api: Any
+) -> None:
+    api.get("/leagues").mock(return_value=httpx.Response(200, json=_leagues_with_coverage()))
+    api.get("/teams").mock(return_value=httpx.Response(200, json=load("teams_39_2024.json")))
+    fixtures = FixturesApi(
+        api, {i["fixture"]["id"]: i for i in THREE}, load("fixtures_39_2024.json")
+    )
+    api.get("/players").mock(
+        side_effect=lambda req: httpx.Response(
+            200, json=load(f"players_{req.url.params['team']}_2024.json")
+        )
+    )
+    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    during = date(2024, 9, 2)  # 2024-25 est la saison en cours
+    await backfill(sessions, provider_factory(), [39], [2024], today=during)
+    await backfill(sessions, provider_factory(), [39], [2024], today=during)
+    assert fixtures.season_calls == 1  # moins d'une heure : le cache suffit
+
+    await _age_cache(teams, hours=2)
+    await backfill(sessions, provider_factory(), [39], [2024], today=during)
+    assert fixtures.season_calls == 2  # saison en cours : relue
+    await _age_cache(teams, hours=2)
+    await backfill(sessions, provider_factory(), [39], [2024], today=date(2026, 12, 27))
+    assert fixtures.season_calls == 2  # devenue une saison passée : plus jamais relue
+
+
+async def test_an_older_response_never_turns_a_finished_match_back(teams: AsyncEngine) -> None:
+    await _base_fixtures(teams)  # 900004 à venir
+    played = load("fixtures_39_2024.json")
+    later = next(i for i in played["response"] if i["fixture"]["id"] == 900004)
+    later["fixture"]["status"] = {"long": "Match Finished", "short": "FT"}
+    later["fixture"]["date"] = "2024-09-02T19:00:00+00:00"  # match reporté au lendemain
+    later["score"]["fulltime"] = {"home": 1, "away": 0}
+    await _ingest(teams, ingest_fixtures, played)  # le worker voit le match terminé
+
+    await _base_fixtures(teams)  # puis une réponse plus ancienne est rejouée
+    async with async_sessionmaker(teams)() as s:
+        fixture = (
+            await s.execute(select(Fixture).where(Fixture.api_sports_id == 900004))
+        ).scalar_one()
+        result = await s.get(FixtureResult, fixture.id)
+    assert fixture.status == "FT"
+    assert fixture.kickoff_at == datetime(2024, 9, 2, 19, tzinfo=UTC)
+    assert result is not None and (result.ft_home, result.ft_away) == (1, 0)
+
+
+async def test_a_season_answer_without_coverage_keeps_the_known_one(teams: AsyncEngine) -> None:
+    async with async_sessionmaker(teams)() as s, s.begin():
+        comp_id = await upsert_competition(s, API_SPORTS_COMPETITIONS[0])
+        await ingest_league_seasons(s, comp_id, _leagues_with_coverage())
+        bare = load("leagues_39.json")
+        for season in bare["response"][0]["seasons"]:
+            season.pop("coverage", None)
+        await ingest_league_seasons(s, comp_id, bare)
+    async with async_sessionmaker(teams)() as s:
+        coverage = await s.scalar(select(Season.coverage).where(Season.year == 2024))
+    assert covers(coverage, "injuries") is False  # toujours là
+
+
+async def test_players_without_id_are_skipped_in_injuries_and_season_stats(
+    teams: AsyncEngine,
+) -> None:
+    await _base_fixtures(teams)
+    injuries = load("injuries_39_2024.json")
+    ghost = json.loads(json.dumps(injuries["response"][0]))
+    ghost["player"]["id"] = None
+    injuries["response"].append(ghost)
+    counts = await _ingest(teams, ingest_injuries, injuries)
+    assert counts["skipped_player_without_id"] == 1 and counts["absences"] >= 1
+
+    players = load("players_9001_2024.json")
+    nobody = json.loads(json.dumps(players["response"][0]))
+    nobody["player"]["id"] = None
+    players["response"].append(nobody)
+    counts = await _ingest(teams, ingest_players, players)
+    assert counts["skipped_player_without_id"] == 1 and counts["season_stats"] >= 1
 
 
 def test_coverage_is_unknown_unless_said() -> None:
@@ -501,6 +640,13 @@ async def test_report_counts_details_of_finished_matches(teams: AsyncEngine) -> 
     async with async_sessionmaker(teams)() as s:
         (row,) = await build_report(s, competition=39, season=2024)
     assert row.details_ok and "n.c." in format_report([row])  # non couvert : pas compté
+
+    # vu le 25 août 2024 : 900004 (1er septembre) n'est pas encore dû
+    async with async_sessionmaker(teams)() as s:
+        (row,) = await build_report(
+            s, competition=39, season=2024, now=datetime(2024, 8, 25, tzinfo=UTC)
+        )
+    assert (row.fixtures, row.due, row.with_result, row.pct_results) == (4, 3, 3, 100.0)
 
 
 # --- moteur : du repli A au modèle C ------------------------------------------------
