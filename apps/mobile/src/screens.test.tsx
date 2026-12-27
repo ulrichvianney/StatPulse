@@ -1,6 +1,6 @@
 // Écrans de l'étape 2 : carte de match et fiche. Règle : un contenu VIP n'est jamais affiché
 // si l'API ne l'envoie pas (pas de fausse valeur, pas de chiffre deviné).
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import MatchScreen from "@/app/match/[id]";
 import { MatchCard } from "@/components/match-card";
 import type { FixtureDetail, FixtureSummary, Prediction } from "@/lib/matches";
@@ -75,8 +75,30 @@ describe("carte de match", () => {
       />,
     );
     expect(screen.getByText("Analyse gratuite")).toBeTruthy();
-    expect(screen.getByLabelText("Arsenal 52\u202f%, nul 25\u202f%, Chelsea 23\u202f%")).toBeTruthy();
     expect(screen.getByText("Confiance élevée")).toBeTruthy();
+    // lecteurs d'écran : la carte se lit d'un seul tenant, la barre n'est pas un arrêt de plus
+    const label: string = screen.getByTestId("match-7").props.accessibilityLabel;
+    expect(label).toMatch(/^Ligue des champions, \d\d:\d\d\. /);
+    expect(label.replace(/^[^.]*\. /, "")).toBe(
+      "Analyse gratuite. Arsenal contre Chelsea. Arsenal 52\u202f%, nul 25\u202f%, Chelsea 23\u202f%. Confiance élevée",
+    );
+    expect(screen.queryByRole("image")).toBeNull();
+  });
+
+  it("match terminé : score final lu sans tiret, probabilités réservées au VIP", async () => {
+    await render(
+      <MatchCard
+        fixture={{
+          ...summary({ access: "vip", locked: true }),
+          status: "FT",
+          score: { home: 2, away: 1 },
+        }}
+      />,
+    );
+    const label: string = screen.getByTestId("match-7").props.accessibilityLabel;
+    expect(label.replace(/^[^.]*\. /, "")).toBe(
+      "VIP. Score final : Arsenal 2, Chelsea 1. Probabilités réservées aux abonnés VIP",
+    );
   });
 
   it("sans pronostic : annonce la publication la veille", async () => {
@@ -124,5 +146,40 @@ describe("fiche match", () => {
     expect(screen.getByText("· Modèle sans tirs cadrés")).toBeTruthy();
     expect(screen.getByText("· Absences estimées")).toBeTruthy();
     expect(screen.getByText(/Analyse finale · confiance moyenne/)).toBeTruthy();
+  });
+
+  it("lecteurs d'écran : chaque information se lit en une phrase, les initiales sont muettes", async () => {
+    const full: Prediction = {
+      ...ledger,
+      access: "discovery",
+      locked: false,
+      probabilities: { home: 0.52, draw: 0.25, away: 0.23 },
+      confidence: "medium",
+      most_likely_score: { home: 2, away: 1, probability: 0.11 },
+      factors: [
+        { factor: "home", label_fr: "Force à domicile", label_en: "Home strength", points: 6, players: [] },
+        {
+          factor: "absences_away",
+          label_fr: "Absences de Chelsea",
+          label_en: "Chelsea absences",
+          points: -3.5,
+          players: [{ player_id: 21, label_fr: "R. James", label_en: "R. James", points: -2 }],
+        },
+      ],
+    };
+    jest.mocked(useFixture).mockReturnValue(ok(detail(summary({ access: "discovery", locked: false }).prediction)) as never);
+    jest.mocked(usePrediction).mockReturnValue(ok(full) as never);
+    await render(<MatchScreen />);
+    expect(screen.queryByText("ARS")).toBeNull(); // cachées aux lecteurs d'écran…
+    expect(screen.getByText("ARS", { includeHiddenElements: true })).toBeTruthy(); // …mais affichées
+    expect(screen.getByLabelText("Arsenal, forme récente : victoire")).toBeTruthy();
+    expect(screen.getByLabelText("Score le plus probable : Arsenal 2, Chelsea 1, 11\u202f% de chances")).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("tab", { name: "Pourquoi" }));
+    expect(screen.getByLabelText("Force à domicile, +6 points")).toBeTruthy();
+    expect(screen.getByLabelText("Absences de Chelsea, \u22123,5 points. R. James, \u22122 points")).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("tab", { name: "Absences" }));
+    expect(screen.getByLabelText("B. Saka, Absent, Injury")).toBeTruthy();
   });
 });

@@ -5,7 +5,9 @@ import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
+import { Segmented } from "@/components/chips";
 import { ForwardIcon } from "@/components/icons";
+import { LiveText, useAnnounce, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
 import { LoadingNote, SkeletonCard } from "@/components/states";
 import { SocialButtons, type SocialPending } from "@/components/social-sign-in";
@@ -17,6 +19,7 @@ import { fill } from "@/lib/messages";
 import { enablePush, type PushResult, unregisterDevice } from "@/lib/notifications";
 import { useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
 import { deleteAccount, signIn, signOut, useSessionStore } from "@/lib/session";
+import { useLargeText } from "@/lib/text-scale";
 import { useLocale, useLocaleStore, useMessages } from "@/stores/locale";
 
 const HELP_URL = "https://www.joueurs-info-service.fr/";
@@ -31,9 +34,7 @@ export default function AccountScreen() {
         {t.account.title}
       </Text>
       {notice ? (
-        <Text accessibilityLiveRegion="polite" className="rounded-md bg-primary-soft px-3 py-2 font-body text-md text-primary">
-          {notice}
-        </Text>
+        <LiveText className="rounded-md bg-primary-soft px-3 py-2 font-body text-md text-primary">{notice}</LiveText>
       ) : null}
       {status === "loading" ? <Loading /> : status === "anonymous" ? <AuthForm /> : <Profile onDeleted={() => setNotice(t.account.deletion.done)} />}
       {status === "signed" ? (
@@ -104,6 +105,8 @@ function Button({
       disabled={busy}
       testID={testID}
       accessibilityRole="button"
+      // libellé explicite : sans lui, TalkBack n'annonce que « occupé » pendant l'envoi
+      accessibilityLabel={label}
       accessibilityState={{ disabled: !!busy, busy: !!busy }}
       className={`min-h-12 flex-row items-center justify-center gap-2 rounded-pill px-5 ${style} ${busy ? "opacity-80" : "active:opacity-80"}`}
     >
@@ -171,7 +174,7 @@ function checkProfile(birth: string, country: string, t: ReturnType<typeof useMe
   return { birth_date: date, country };
 }
 
-function AuthForm() {
+export function AuthForm() {
   const t = useMessages();
   const locale = useLocale();
   const [mode, setMode] = useState<"register" | "login">("register");
@@ -179,8 +182,8 @@ function AuthForm() {
   const [password, setPassword] = useState("");
   const [birth, setBirth] = useState("");
   const [country, setCountry] = useState("FR");
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [error, setError, errorShown] = useLiveMessage();
+  const [info, setInfo, infoShown] = useLiveMessage();
   const [busy, setBusy] = useState(false);
   const [forgotBusy, setForgotBusy] = useState(false);
   const [pending, setPending] = useState<SocialPending | null>(null);
@@ -256,7 +259,7 @@ function AuthForm() {
         </Text>
         <Text className="font-body text-base text-soft">{t.account.profileBody}</Text>
         <ProfileFields birth={birth} setBirth={setBirth} country={country} setCountry={setCountry} />
-        {error ? <Text accessibilityRole="alert" className="font-body text-md text-danger">{error}</Text> : null}
+        {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger">{error}</LiveText> : null}
         <Button label={t.account.continue} onPress={finishSocial} busy={busy} />
         <Button label={t.account.cancel} onPress={() => setPending(null)} variant="secondary" />
       </View>
@@ -266,26 +269,16 @@ function AuthForm() {
   return (
     <View className="gap-4 rounded-card border border-border bg-surface p-4">
       <Text className="font-body text-base text-soft">{t.account.intro}</Text>
-      <View className="flex-row gap-1 rounded-pill border border-border p-1" accessibilityRole="tablist">
-        {(["register", "login"] as const).map((m) => (
-          <Pressable
-            key={m}
-            onPress={() => {
-              setMode(m);
-              setError(null);
-              setInfo(null);
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === m }}
-            testID={`auth-${m}`}
-            className={`min-h-11 flex-1 items-center justify-center rounded-pill ${mode === m ? "bg-primary" : ""}`}
-          >
-            <Text className={`font-body-semibold text-md ${mode === m ? "text-on-primary" : "text-soft"}`}>
-              {t.account.modes[m]}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Segmented
+        options={(["register", "login"] as const).map((m) => ({ value: m, label: t.account.modes[m] }))}
+        selected={mode}
+        onSelect={(m) => {
+          setMode(m);
+          setError(null);
+          setInfo(null);
+        }}
+        testIDPrefix="auth"
+      />
       <Field label={t.account.email} value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" testID="email" />
       <Field
         label={t.account.password}
@@ -302,6 +295,7 @@ function AuthForm() {
           onPress={forgot}
           disabled={forgotBusy}
           accessibilityRole="button"
+          accessibilityLabel={t.account.forgot}
           accessibilityState={{ busy: forgotBusy, disabled: forgotBusy }}
           testID="auth-forgot"
           className="min-h-11 flex-row items-center gap-2 self-start"
@@ -310,8 +304,8 @@ function AuthForm() {
           <Text className="font-body-semibold text-md text-primary underline">{t.account.forgot}</Text>
         </Pressable>
       ) : null}
-      {info ? <Text accessibilityRole="alert" className="font-body text-md text-soft" testID="auth-info">{info}</Text> : null}
-      {error ? <Text accessibilityRole="alert" className="font-body text-md text-danger" testID="auth-error">{error}</Text> : null}
+      {info ? <LiveText key={`info-${infoShown}`} className="font-body text-md text-soft" testID="auth-info">{info}</LiveText> : null}
+      {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger" testID="auth-error">{error}</LiveText> : null}
       <Button label={mode === "register" ? t.account.submitRegister : t.account.submitLogin} onPress={submit} busy={busy} testID="auth-submit" />
       <SocialButtons
         locale={locale}
@@ -335,7 +329,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
   const me = useSessionStore((s) => s.me);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, errorShown] = useLiveMessage();
   if (!me) return <Loading />;
   const vip = me.entitlements.find((e) => e.active);
   const who = me.email ?? me.providers.map((p) => t.account.providers[p]).join(", ");
@@ -354,7 +348,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
     <View className="gap-4">
       <View className="gap-3 rounded-card border border-border bg-surface p-4" testID="profile">
         <Text className="font-body-semibold text-base text-foreground">{fill(t.account.signedAs, { who })}</Text>
-        <View className="flex-row items-center justify-between">
+        <View className="flex-row flex-wrap items-center justify-between gap-x-3" accessible>
           <Text className="font-body text-md text-muted">{t.account.plan}</Text>
           <Text className={`font-body-bold text-md ${me.vip ? "text-primary" : "text-soft"}`} testID="plan">
             {me.vip
@@ -392,7 +386,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
               {t.account.deletion.title}
             </Text>
             <Text className="font-body text-md text-soft">{t.account.deletion.body}</Text>
-            {error ? <Text accessibilityRole="alert" className="font-body text-md text-danger">{error}</Text> : null}
+            {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-md text-danger">{error}</LiveText> : null}
             <Button label={t.account.deletion.confirm} variant="danger" busy={busy} onPress={remove} testID="delete-confirm" />
             <Button label={t.account.cancel} variant="secondary" onPress={() => setConfirming(false)} />
           </>
@@ -405,12 +399,14 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
 function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <View className="flex-row items-center gap-3 border-t border-border pt-3">
-      <View className="flex-1 gap-0.5">
+      {/* lu par l'interrupteur (libellé et indication) : un seul arrêt, sans répétition */}
+      <View className="flex-1 gap-0.5" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <Text className="font-body-semibold text-md text-foreground">{label}</Text>
         <Text className="font-body text-sm text-muted">{hint}</Text>
       </View>
       <Switch
         accessibilityLabel={label}
+        accessibilityHint={hint}
         value={value}
         onValueChange={onChange}
         trackColor={{ false: colors.raised, true: colors.primary }}
@@ -427,11 +423,11 @@ const PUSH_MESSAGE: Record<Exclude<PushResult, "registered">, "denied" | "unconf
   error: "error",
 };
 
-function NotificationSettings() {
+export function NotificationSettings() {
   const t = useMessages();
   const locale = useLocale();
   const prefs = useNotificationPreferences();
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage, messageShown] = useLiveMessage();
 
   const update = async (patch: Partial<{ followed_updates: boolean; new_predictions: boolean }>) => {
     if (!prefs.data) return;
@@ -476,7 +472,11 @@ function NotificationSettings() {
           <SkeletonCard lines={2} />
         </View>
       )}
-      {message ? <Text className="font-body text-sm text-warning">{message}</Text> : null}
+      {message ? (
+        <LiveText key={`message-${messageShown}`} alert className="font-body text-sm text-warning" testID="notifications-message">
+          {message}
+        </LiveText>
+      ) : null}
     </View>
   );
 }
@@ -487,12 +487,15 @@ const PAUSES = [
   { key: "pauseMonth", days: 30 },
 ] as const;
 
-function ResponsibleGaming() {
+export function ResponsibleGaming() {
   const t = useMessages();
   const locale = useLocale();
   const rg = useResponsibleGaming();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, errorShown] = useLiveMessage();
   const r = t.account.responsible;
+  // texte agrandi : le plafond passe sous son libellé et les pauses s'empilent, plutôt que
+  // de couper « Notifications » ou « 30 jours » au milieu
+  const stacked = useLargeText();
 
   const save = async (body: { daily_notification_cap: number; paused_until?: string | null }) => {
     setError(null);
@@ -507,6 +510,12 @@ function ResponsibleGaming() {
 
   const cap = rg.data?.daily_notification_cap ?? 0;
   const pausedUntil = rg.data?.paused ? rg.data.paused_until : null;
+  const capText = cap === 0 ? r.capNone : fill(r.capValue, { n: cap });
+  const pausedText = pausedUntil ? fill(r.pausedUntil, { date: shortDateTime(pausedUntil, locale) }) : null;
+  // valeurs réglées (− et +, pause) : lues par TalkBack (région live), annoncées à VoiceOver ;
+  // pas à l'ouverture de l'écran (`initial: false`), "" = chargé, sans pause en cours
+  useAnnounce(rg.data ? fill(r.capSpoken, { label: r.cap, value: capText }) : null, { initial: false });
+  useAnnounce(rg.data ? (pausedText ?? "") : null, { initial: false });
   return (
     <View className="gap-3 rounded-card border border-border bg-surface p-4" testID="responsible-gaming">
       <Text accessibilityRole="header" className="font-body-semibold text-base text-foreground">
@@ -515,17 +524,23 @@ function ResponsibleGaming() {
       <Text className="font-body text-md text-soft">{r.intro}</Text>
       {rg.data ? (
         <>
-          <View className="flex-row items-center gap-3 border-t border-border pt-3">
-            <Text className="flex-1 font-body-semibold text-md text-foreground">{r.cap}</Text>
-            <Stepper label={r.decrease} sign="−" disabled={cap <= 0} onPress={() => save({ daily_notification_cap: cap - 1, paused_until: pausedUntil })} />
-            <Text className="min-w-20 text-center font-display-semibold text-md text-foreground" accessibilityLiveRegion="polite">
-              {cap === 0 ? r.capNone : fill(r.capValue, { n: cap })}
-            </Text>
-            <Stepper label={r.increase} sign="+" disabled={cap >= 10} onPress={() => save({ daily_notification_cap: cap + 1, paused_until: pausedUntil })} />
+          <View
+            className={`gap-3 border-t border-border pt-3 ${stacked ? "" : "flex-row flex-wrap items-center"}`}
+            testID={stacked ? "cap-stacked" : undefined}
+          >
+            {/* petit écran : les boutons passent sous le libellé plutôt que de l'écraser */}
+            <Text className={`font-body-semibold text-md text-foreground ${stacked ? "" : "min-w-28 flex-1"}`}>{r.cap}</Text>
+            <View className="flex-row items-center gap-3">
+              <Stepper label={r.decrease} sign="−" disabled={cap <= 0} onPress={() => save({ daily_notification_cap: cap - 1, paused_until: pausedUntil })} />
+              <Text className="min-w-20 text-center font-display-semibold text-md text-foreground" accessibilityLiveRegion="polite">
+                {capText}
+              </Text>
+              <Stepper label={r.increase} sign="+" disabled={cap >= 10} onPress={() => save({ daily_notification_cap: cap + 1, paused_until: pausedUntil })} />
+            </View>
           </View>
           <View className="gap-2 border-t border-border pt-3">
             <Text className="font-body-semibold text-md text-foreground">{r.pause}</Text>
-            <View className="flex-row gap-2">
+            <View className={`gap-2 ${stacked ? "" : "flex-row"}`}>
               {PAUSES.map((p) => (
                 <Pressable
                   key={p.key}
@@ -536,15 +551,15 @@ function ResponsibleGaming() {
                       paused_until: new Date(Date.now() + p.days * 86_400_000).toISOString(),
                     })
                   }
-                  className="min-h-11 flex-1 items-center justify-center rounded-pill border border-border-strong active:bg-raised"
+                  className={`min-h-11 items-center justify-center rounded-pill border border-border-strong px-3 active:bg-raised ${stacked ? "" : "flex-1"}`}
                 >
                   <Text className="font-body-semibold text-md text-foreground">{r[p.key]}</Text>
                 </Pressable>
               ))}
             </View>
-            {pausedUntil ? (
-              <Text className="font-body text-sm text-primary" testID="paused-until">
-                {fill(r.pausedUntil, { date: shortDateTime(pausedUntil, locale) })}
+            {pausedText ? (
+              <Text className="font-body text-sm text-primary" accessibilityLiveRegion="polite" testID="paused-until">
+                {pausedText}
               </Text>
             ) : null}
             <Text className="font-body text-xs text-faint">{r.pauseNote}</Text>
@@ -556,7 +571,7 @@ function ResponsibleGaming() {
           <SkeletonCard lines={2} />
         </View>
       )}
-      {error ? <Text accessibilityRole="alert" className="font-body text-sm text-warning">{error}</Text> : null}
+      {error ? <LiveText key={`error-${errorShown}`} alert className="font-body text-sm text-warning">{error}</LiveText> : null}
       <Text className="font-body text-sm text-soft">{r.help}</Text>
       <Pressable accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(HELP_URL)} className="min-h-11 justify-center">
         <Text className="font-body-semibold text-md text-primary">{r.helpLink}</Text>

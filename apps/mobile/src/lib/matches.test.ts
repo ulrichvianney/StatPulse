@@ -5,6 +5,7 @@ import {
   qualityNotes,
   shiftDay,
   signedPoints,
+  spokenPoints,
   teamCode,
   type FixtureSummary,
 } from "./matches";
@@ -53,5 +54,19 @@ describe("matches", () => {
     expect(signedPoints(-3.5, "fr")).toBe("\u22123,5");
     expect(signedPoints(0, "en")).toBe("0");
     expect(teamCode("Atlético Madrid")).toBe("ATL");
+  });
+
+  it("points lus : singulier sous 2 en français, pour 1 seulement en anglais", () => {
+    const fr = messages.fr.match;
+    const en = messages.en.match;
+    expect(spokenPoints(-0.4, "fr", fr)).toBe("\u22120,4 point");
+    expect(spokenPoints(1, "fr", fr)).toBe("+1 point");
+    expect(spokenPoints(1.96, "fr", fr)).toBe("+2 points"); // arrondi au dixième d'abord
+    expect(spokenPoints(-3.5, "fr", fr)).toBe("\u22123,5 points");
+    expect(spokenPoints(1, "en", en)).toBe("+1 point");
+    expect(spokenPoints(0.4, "en", en)).toBe("+0.4 points");
+    expect(spokenPoints(-1, "en", en)).toBe("\u22121 point");
+    expect(spokenPoints(0, "fr", fr)).toBe("0 point");
+    expect(spokenPoints(-0.04, "en", en)).toBe("0 points");
   });
 });

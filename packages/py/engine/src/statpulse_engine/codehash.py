@@ -12,10 +12,12 @@ import hashlib
 from pathlib import Path
 
 # Modules sans effet sur le contenu d'un pronostic (exclus de l'empreinte)
-# (`service.py` est inclus : il assemble le contenu publié d'un pronostic)
+# (`service.py` est inclus : il assemble le contenu publié d'un pronostic ; `backtest.py` ne
+# fait que rejouer le moteur et mesurer, il ne publie rien)
 PLUMBING = frozenset(
     {
         "__init__.py",
+        "backtest.py",
         "cli_support.py",
         "codehash.py",
         "demo_ops.py",
