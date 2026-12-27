@@ -113,13 +113,13 @@ if ! compose pull --quiet; then
   echo "registre injoignable : images locales de $TAG utilisées"
 fi
 
+# PostgreSQL démarré s'il est arrêté, jamais recréé (--no-recreate) : sa nouvelle définition
+# (image, options) ne s'applique qu'à la mise en service, que couvre le retour arrière ; les
+# migrations le trouvent prêt (run --no-deps, qui ne touche pas à ses dépendances)
+compose up -d --no-recreate --wait --wait-timeout 180 postgres
 if [[ -n "$PREVIOUS" ]]; then
-  # une version a déjà tourné : pas de migration sans sauvegarde fraîche hors serveur, même
-  # si la pile est arrêtée (PostgreSQL est relancé pour la sauvegarde). --no-recreate : le
-  # conteneur en place garde sa définition ; la nouvelle (image, options) ne s'applique qu'à
-  # la mise en service, que couvre le retour arrière
+  # une version a déjà tourné : pas de migration sans sauvegarde fraîche hors serveur
   echo "== Sauvegarde avant migration"
-  compose up -d --no-recreate --wait --wait-timeout 180 postgres
   server/backup.sh "pre-$TAG" || {
     echo "!! Sauvegarde impossible : déploiement annulé (vérifier backup.env)" >&2
     exit 1
@@ -138,7 +138,7 @@ if [[ -n "$PREVIOUS" ]] && older "$TAG" "$PREVIOUS"; then
   echo "== Migrations : aucune (retour arrière de $PREVIOUS vers $TAG)"
 else
   echo "== Migrations"
-  compose run --rm migrate
+  compose run --rm --no-deps migrate
 fi
 
 echo "== Mise en service"

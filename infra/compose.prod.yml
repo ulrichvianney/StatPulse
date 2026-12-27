@@ -126,8 +126,8 @@ services:
     stop_grace_period: 60s
     logging: *logging
 
-  # Migrations Alembic, lancées par server/deploy.sh avant chaque mise en service :
-  #   server/compose.sh run --rm migrate
+  # Migrations Alembic, lancées par server/deploy.sh avant chaque mise en service, PostgreSQL
+  # déjà démarré : server/compose.sh run --rm --no-deps migrate (à la main : sans --no-deps)
   migrate:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/statpulse-api:${IMAGE_TAG}
     profiles: [tools]

@@ -10,7 +10,8 @@
 #   1. La sauvegarde est restaurée et vérifiée dans une base à part (<base>_restauration),
 #      pendant que la production tourne : une archive illisible ne touche à rien.
 #   2. Refus si la production a des lignes de journal plus récentes que la sauvegarde (elles
-#      seraient effacées), sauf --accept-ledger-loss.
+#      seraient effacées) ou si son journal est illisible, sauf --accept-ledger-loss. Refus
+#      aussi pendant un déploiement (verrou de deploy.sh).
 #   3. Confirmation (sauf --yes), puis bascule de quelques secondes, site, API et worker
 #      arrêtés : la production devient <base>_avant_<date> (gardée) et la restauration prend
 #      sa place.
@@ -56,6 +57,11 @@ production_db="$(compose exec -T postgres printenv POSTGRES_DB)" \
   || die "PostgreSQL ne répond pas (server/compose.sh up -d postgres)"
 [[ "$production_db" =~ ^[a-z_][a-z0-9_]{0,39}$ ]] || die "POSTGRES_DB inattendu : $production_db"
 if [[ -n "$replace" ]]; then
+  # verrou de deploy.sh, gardé jusqu'à la fin : aucun déploiement ne relance les services
+  # pendant la bascule
+  deploy_lock "$ROOT" || die "un déploiement est en cours : attendre sa fin (deploy-logs/)"
+  [[ "$(query postgres <<<"SELECT count(*) FROM pg_database WHERE datname = '$production_db'")" == 1 ]] \
+    || die "base de production « $production_db » absente : la recréer vide (server/compose.sh exec postgres createdb -U <POSTGRES_USER> $production_db), puis relancer"
   target="$production_db"
   staging="${production_db}_restauration"
 else
@@ -123,13 +129,14 @@ fi
 
 # ------------------------------------------------------------- remplacement de la production
 ledger_head() { # $1 : base -> « <dernier seq> <dernier jour scellé> » de la chaîne de production
-  local exists head
-  exists="$(query "$1" <<<"SELECT to_regclass('public.prediction_ledger') IS NOT NULL
-                          AND to_regclass('public.ledger_daily_hashes') IS NOT NULL")" || return 1
-  if [[ "$exists" != "t" ]]; then
-    echo "0 -" # base sans schéma (serveur neuf) : rien à perdre
-    return 0
-  fi
+  local tables head
+  tables="$(query "$1" <<<"SELECT (to_regclass('public.prediction_ledger') IS NOT NULL)::int
+                          + (to_regclass('public.ledger_daily_hashes') IS NOT NULL)::int")" || return 1
+  case "$tables" in
+    0) echo "0 -"; return 0 ;; # base sans schéma (serveur neuf) : rien à perdre
+    2) ;;
+    *) return 1 ;; # une seule des deux tables : schéma abîmé, journal illisible
+  esac
   head="$(
     query "$1" <<'SQL'
 SELECT (SELECT coalesce(max(seq), 0) FROM public.prediction_ledger)
@@ -145,6 +152,10 @@ refuse_replace() { # $1 : motif ; la restauration est retirée, la production re
 }
 saved_head="$(ledger_head "$staging")" || refuse_replace "journal de la sauvegarde restaurée illisible"
 read -r saved_seq saved_day <<<"$saved_head"
+if ((saved_seq == 0)); then
+  # sinistre : la sauvegarde de nuit d'un serveur neuf (base vide) peut être la plus récente
+  echo "!! la sauvegarde $(basename "$archive") ne contient aucune ligne du journal de production : est-ce la bonne ? (--file pour en choisir une autre)" >&2
+fi
 guard_ledger() { # refuse d'effacer des lignes du journal absentes de la sauvegarde
   local head prod_seq prod_day lost message
   if ! head="$(ledger_head "$production_db")"; then
@@ -167,7 +178,10 @@ if [[ -z "$yes" ]]; then
 fi
 
 old="${production_db}_avant_$(date -u +%Y%m%d%H%M%S)"
-stopped="$(compose ps --services --status running | grep -Ev '^(postgres|redis|caddy)$' | tr '\n' ' ' || true)"
+# services qui écrivent (tous sauf postgres, redis et caddy), en marche ou en redémarrage ; une
+# erreur de compose arrête ici, avant tout arrêt
+services="$(compose ps --services --status running --status restarting)"
+stopped="$(grep -Ev '^(postgres|redis|caddy)$' <<<"$services" | tr '\n' ' ' || true)"
 if [[ -n "${stopped// /}" ]]; then
   # shellcheck disable=SC2086
   compose stop $stopped

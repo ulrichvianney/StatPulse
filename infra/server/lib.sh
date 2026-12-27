@@ -7,7 +7,7 @@
 # Compose pour les cas utiles ici :
 #   - lignes vides et commentaires (#) ignorés ;
 #   - valeur entre guillemets doubles ou simples : prise telle quelle, guillemets retirés (un
-#     commentaire « # » peut suivre) ;
+#     commentaire « # » peut suivre) ; guillemets échappés ou non fermés : ligne refusée ;
 #   - valeur sans guillemets : espaces de début et de fin retirés, commentaire « # » précédé
 #     d'une espace retiré ; les espaces intérieures sont gardées (BACKUP_AGE_RECIPIENTS=a b).
 # Une ligne invalide arrête la lecture (code 1) ; les variables déjà lues restent exportées.
@@ -26,6 +26,9 @@ load_env() {
     value="${value#"${value%%[![:space:]]*}"}" # espaces de début
     if [[ "$value" =~ ^\"([^\"]*)\"[[:space:]]*(#.*)?$ || "$value" =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then
       value="${BASH_REMATCH[1]}"
+    elif [[ "$value" == [\"\']* ]]; then
+      echo "$file, ligne $n : guillemets échappés ou non fermés (non pris en charge)" >&2
+      return 1
     else
       value="${value%%[[:space:]]#*}"            # commentaire de fin de ligne
       value="${value%"${value##*[![:space:]]}"}" # espaces de fin

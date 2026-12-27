@@ -185,8 +185,10 @@ jobs:
           load_env "$RUNNER_TEMP/ok.env"
           [[ "$KEYS" == "age1aaa age1bbb" && "$QUOTED" == "a # b" && "$NOTE" == "valeur" ]]
           [[ "$SPACES" == "x" && -z "$EMPTY" && "$QC" == "c d" && "$SQ" == "e f" ]]
-          printf 'PAS UNE LIGNE\n' > "$RUNNER_TEMP/bad.env"
-          if load_env "$RUNNER_TEMP/bad.env"; then echo "::error::ligne invalide acceptée"; exit 1; fi
+          for bad in 'PAS UNE LIGNE' 'ESC="ab\"cd"' "OPEN='abc"; do
+            printf '%s\n' "$bad" > "$RUNNER_TEMP/bad.env"
+            if load_env "$RUNNER_TEMP/bad.env"; then echo "::error::ligne acceptée à tort : $bad"; exit 1; fi
+          done
           # journal de production plus récent que la sauvegarde : détecté (restore.sh)
           [[ "$(ledger_loss 12 2027-01-03 9 2027-01-02)" == 3 ]]
           [[ "$(ledger_loss 9 2027-01-03 9 -)" == 0 ]]
@@ -228,11 +230,12 @@ jobs:
           # dépôt dans incoming/ : rien ne change avant le déploiement
           gate "put compose.prod.yml $compose_sum" < "$compose"
           [[ -f "$root/incoming/compose.prod.yml" && ! -e "$root/compose.prod.yml" ]]
-          # deploy.sh factice : la mise en place précède son lancement, qui reprend le verrou
+          # deploy.sh factice : la mise en place précède son lancement ; le verrou est encore
+          # tenu à son départ (jamais relâché depuis la commande imposée), puis repris
           fake="$RUNNER_TEMP/deploy.sh"
           # shellcheck disable=SC2016
-          printf '#!/usr/bin/env bash\n. "%s/server/lib.sh"\ndeploy_lock "%s" || exit 9\necho "deploy $1 $IMAGE_OWNER $(cat "%s/compose.prod.yml")"\n' \
-            "$root" "$root" "$root" > "$fake"
+          printf '#!/usr/bin/env bash\nflock -n "%s/.deploy.lock" true && exit 7\n. "%s/server/lib.sh"\ndeploy_lock "%s" || exit 9\necho "deploy $1 $IMAGE_OWNER $(cat "%s/compose.prod.yml")"\n' \
+            "$root" "$root" "$root" "$root" > "$fake"
           fake_sum="$(sha256sum "$fake" | cut -d' ' -f1)"
           lib_sum="$(sha256sum infra/server/lib.sh | cut -d' ' -f1)"
           gate "put server/deploy.sh $fake_sum" < "$fake"
@@ -248,6 +251,7 @@ jobs:
           [[ ! -e "$root/compose.prod.yml" ]]
           [[ "$(gate "deploy v1.2.3 ci")" == "deploy v1.2.3 ci services: {}" ]]
           [[ -x "$root/server/deploy.sh" && -f "$root/server/lib.sh" && ! -e "$root/incoming/compose.prod.yml" ]]
+          flock -n "$root/.deploy.lock" true # déploiement fini : verrou libre
           refused gate "shell"
 
   images:
@@ -438,16 +442,32 @@ jobs:
       - name: Remplacement de la base de production (sinistre)
         run: |
           compose="$STATPULSE_ROOT/server/compose.sh"
+          restore="$STATPULSE_ROOT/server/restore.sh"
           psql() { "$compose" exec -T postgres psql -U statpulse -v ON_ERROR_STOP=1 -At "$@"; }
+          no_staging() { [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]; }
+          refused_for() { # $1 : motif attendu dans la sortie ; puis la commande, qui doit échouer
+            local reason=$1 out
+            shift
+            if out="$("$@" 2>&1)"; then
+              printf '%s\n' "$out"; echo "::error::accepté à tort : $*"; exit 1
+            fi
+            printf '%s\n' "$out"
+            grep -qF "$reason" <<<"$out" || { echo "::error::refus sans le motif « $reason »"; exit 1; }
+          }
+          # déploiement en cours (verrou de deploy.sh tenu) : refusé avant toute restauration
+          exec 8>"$STATPULSE_ROOT/.deploy.lock"
+          flock 8
+          refused_for "un déploiement est en cours" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          exec 8>&-
+          no_staging
           # écriture après la sauvegarde : absente de la production restaurée, gardée dans
           # l'ancienne base
           psql -d statpulse -c "CREATE TABLE ci_after_backup (x int)"
           # archive illisible (mauvaise clé) : la production n'est pas touchée
           age-keygen -o "$RUNNER_TEMP/autre.key" 2>/dev/null
-          if "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/autre.key" --latest \
-              --replace-production --yes; then
-            echo "::error::archive illisible acceptée"; exit 1
-          fi
+          refused_for "no identity matched" \
+            "$restore" --identity "$RUNNER_TEMP/autre.key" --latest --replace-production --yes
           [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
           # lignes du journal de production écrites après la sauvegarde (copie de la chaîne
           # démo) : le remplacement les effacerait, il est refusé
@@ -467,20 +487,21 @@ jobs:
           SQL
           rows="$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")"
           [[ "$rows" -gt 0 ]]
-          if "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest \
-              --replace-production --yes; then
-            echo "::error::perte de lignes du journal acceptée"; exit 1
-          fi
+          refused_for "ligne(s) de journal plus récente(s) que la sauvegarde" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
           [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
-          [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]
+          no_staging
           # sinistre assumé : remplacement forcé, l'ancienne base garde tout
-          "$STATPULSE_ROOT/server/restore.sh" --identity "$RUNNER_TEMP/age.key" --latest \
-            --replace-production --accept-ledger-loss --yes
+          "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --accept-ledger-loss --yes
           [[ -z "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" ]]
           [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == 0 ]]
           old="$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")"
           [[ -n "$old" && "$(psql -d "$old" -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
           [[ "$(psql -d "$old" -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
-          [[ -z "$(psql -d postgres -c "SELECT datname FROM pg_database WHERE datname = 'statpulse_restauration'")" ]]
+          no_staging
+          # production identique à la sauvegarde, rien à perdre : remplacement sans option
+          "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          [[ "$(psql -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")" == 2 ]]
+          no_staging
           cd "$GITHUB_WORKSPACE"
           DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo
