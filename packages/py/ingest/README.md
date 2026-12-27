@@ -5,11 +5,11 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 
 | Module | Rôle |
 | --- | --- |
-| `normalize.py` | compétitions, saisons (et leur couverture), équipes, matchs, résultats, absences, stats joueurs, détail des matchs |
+| `normalize.py` | compétitions, saisons (et leur couverture), équipes, matchs, résultats, absences, stats joueurs, détail des matchs, cotes 1N2 (`ingest_odds`) |
 | `resolver.py` | `TeamResolver` : id fournisseur, sinon nom ; **jamais de création silencieuse** |
 | `unmatched.py` | rapprochement explicite : `adopt`, `map`, et `adopt-all` (aperçu, puis `--yes`) |
 | `seed.py` | clubs et alias openfootball initiaux (repris de `teams.py` du prototype) |
-| `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixture_details`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `backfill` |
+| `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixture_details`, `fetch_details`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `snapshot_odds`, `backfill` |
 | `report.py` | `data-report` : couverture par compétition-saison |
 | `jobs.py` | trace de chaque tâche dans `job_runs` (début, fin, statut, compteurs, erreur) |
 
@@ -68,6 +68,20 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
   remplace pas la valeur connue ; le détail JSON d'un joueur est remplacé par la dernière
   lecture non vide ; les indicateurs `has_*` ne repassent jamais à faux.
 - Plan gratuit : l'étape est sautée (le paramètre `ids` y est refusé).
+
+## Cotes (plan Pro, CLV interne)
+
+- `snapshot_odds` lit `/odds?fixture=…&bet=1`, une requête par match, et `ingest_odds` écrit une
+  ligne par bookmaker et par issue (`odds_snapshots`). Les cotes ne sont **jamais affichées**
+  (ni API, ni app, ni site) et n'entrent pas dans le moteur.
+- Chaque relevé porte l'heure à laquelle la réponse a été reçue du fournisseur, pas celle de la
+  lecture : relire une réponse en cache n'écrit donc pas de second relevé. Une réponse vide
+  (cotes pas encore ouvertes) n'écrit rien. Une cote absente, non finie (NaN, infini) ou hors
+  de ]1 ; 100 000[ est ignorée.
+- Une erreur sur un match est comptée sans arrêter les suivants, sauf fournisseur injoignable ;
+  le quota arrête la lecture. Les compteurs séparent les réponses reçues du fournisseur
+  pendant le passage (`received`) de celles reprises du cache (`cached`) : le worker ne compte
+  que les premières pour décider qu'une panne doit alerter.
 
 ## Réponses rejouées depuis le cache
 

@@ -63,16 +63,23 @@ ADR 0006).
    atteint pendant cette resynchronisation n'empêche pas de régler ce qui est déjà en base.
 
    Plan Pro (ADR 0016) : le plan est lu sur le compte (`/status`, gratuit) avant chaque tâche
-   qui appelle le fournisseur ; s'il est illisible, `API_SPORTS_PLAN` reste la valeur. Les
-   compositions coûtent un appel par lot de 20 matchs et par passage, dans l'heure qui précède
+   qui appelle le fournisseur ; s'il est illisible, `API_SPORTS_PLAN` reste la valeur. Deux
+   exceptions :
+   - le recalcul H-45 le lit lui-même, dans le temps borné des compositions ; s'il est
+     illisible, ce passage se fait sans compositions ;
+   - le règlement et le rattrapage ne le lisent pas : leur resynchronisation par date n'en
+     dépend pas.
+
+   Les compositions coûtent un appel par lot de 20 matchs et par passage, dans l'heure qui précède
    le coup d'envoi, jusqu'à ce que les deux équipes aient la leur. Les cotes coûtent environ
    deux appels par match. Au total, quelques centaines d'appels par jour au plus, sur 7 500.
 
-   Le travail en base n'attend jamais le fournisseur. Le recalcul H-45 et le règlement prennent
-   un fournisseur « rapide » (requêtes de 10 s, sans nouvel essai), et leurs appels préalables
-   ont un temps borné : compositions et lecture du plan 60 s, resynchronisation 180 s. Quota
-   atteint, fournisseur en erreur ou muet : le recalcul et le règlement se font quand même,
-   sans clé API aussi.
+   Le travail en base n'attend jamais le fournisseur. Le recalcul H-45, le règlement et le
+   rattrapage prennent un fournisseur « rapide » (requêtes de 10 s, sans nouvel essai), et
+   leurs appels préalables ont un temps borné : compositions et lecture du plan 60 s,
+   resynchronisation 180 s. Quota atteint, fournisseur en erreur ou muet, réponse de forme
+   inattendue : le recalcul et le règlement se font quand même, sur ce qui est en base. Sans
+   clé API aussi : le fournisseur n'est alors pas construit.
 6. **Idempotence** :
    - J-1 et H-45 passent par les gardes du journal : une ligne vivante par match, et un
      `supersede` seulement si les probabilités bougent ;

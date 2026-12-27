@@ -26,9 +26,15 @@ jamais bloqué par la réserve. Le plan est gratuit si l'abonnement est inactif 
 contient « free », Pro si le nom est donné ; sans nom (absent ou vide), le plan configuré est
 gardé. La limite du jour et les requêtes déjà faites passent dans la table de quota.
 
-La CLI l'appelle avant chaque backfill et dans `provider status`, le worker avant chaque tâche
-qui appelle le fournisseur : `API_SPORTS_PLAN` n'est que la valeur de départ, gardée si
-`/status` ne répond pas, et un écart avec le compte est journalisé.
+La CLI l'appelle avant chaque backfill et dans `provider status`. Le worker l'appelle avant
+chaque tâche qui appelle le fournisseur, sauf deux cas :
+- le recalcul H-45 l'appelle lui-même, dans le temps borné des compositions ; s'il est
+  illisible, ce passage se fait sans compositions ;
+- le règlement et le rattrapage ne l'appellent pas, leur resynchronisation par date n'en
+  dépendant pas.
+
+`API_SPORTS_PLAN` n'est que la valeur de départ, gardée si `/status` ne répond pas, et un écart
+avec le compte est journalisé.
 
 ### Couverture par saison
 
