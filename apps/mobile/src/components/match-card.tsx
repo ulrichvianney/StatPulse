@@ -7,12 +7,12 @@ import { Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { percent, time } from "@/lib/format";
 import { competitionName, FINISHED, type FixtureSummary } from "@/lib/matches";
-import { fill, type Messages } from "@/lib/messages";
+import { fill, type Locale, type Messages } from "@/lib/messages";
 import { useLocale, useMessages } from "@/stores/locale";
 import { LockIcon } from "./icons";
 import { ProbabilityBar, probabilitiesLabel } from "./probability-bar";
 
-export function cardLabel(fixture: FixtureSummary, t: Messages, locale: "fr" | "en"): string {
+export function cardLabel(fixture: FixtureSummary, t: Messages, locale: Locale): string {
   const pred = fixture.prediction;
   const p = pred?.probabilities;
   const home = fixture.home.name;

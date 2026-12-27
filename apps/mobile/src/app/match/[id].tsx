@@ -23,6 +23,7 @@ import {
   type Prediction,
   qualityNotes,
   signedPoints,
+  spokenPoints,
   teamCode,
 } from "@/lib/matches";
 import { fill } from "@/lib/messages";
@@ -181,8 +182,9 @@ function TeamBlock({ name, form }: { name: string; form: FixtureDetail["home_det
       </View>
       <Text className="text-center font-display-semibold text-lg text-foreground">{name}</Text>
       {last.length ? (
+        // 5 pastilles de 18 px et 4 espaces de 2 px (98 px) : une seule rangée dès 360 dp
         <View
-          className="flex-row flex-wrap justify-center gap-1"
+          className="flex-row flex-wrap justify-center gap-0.5"
           accessible
           accessibilityLabel={fill(t.match.form, {
             team: name,
@@ -192,7 +194,7 @@ function TeamBlock({ name, form }: { name: string; form: FixtureDetail["home_det
           {last.map((f) => (
             <View
               key={f.fixture_id}
-              className={`min-h-5 min-w-5 items-center justify-center rounded-sm px-0.5 ${FORM_CLASS[f.result]}`}
+              className={`min-h-[18px] min-w-[18px] items-center justify-center rounded-sm px-0.5 ${FORM_CLASS[f.result]}`}
             >
               <Text
                 className={`font-body-bold text-xs ${f.result === "W" ? "text-on-primary" : "text-foreground"}`}
@@ -343,7 +345,7 @@ function Factors({ fixture, prediction }: { fixture: FixtureDetail; prediction: 
           accessibilityLabel={[f, ...(f.players ?? [])]
             .map(
               (item) =>
-                `${locale === "fr" ? item.label_fr : item.label_en}, ${fill(t.match.pointsSpoken, { v: signedPoints(item.points, locale) })}`,
+                `${locale === "fr" ? item.label_fr : item.label_en}, ${spokenPoints(item.points, locale, t.match)}`,
             )
             .join(". ")}
         >
@@ -398,7 +400,7 @@ function Absences({ fixture, prediction }: { fixture: FixtureDetail; prediction:
                 accessibilityLabel={[
                   a.player,
                   ...status,
-                  impact !== undefined ? fill(t.match.pointsSpoken, { v: signedPoints(impact, locale) }) : null,
+                  impact !== undefined ? spokenPoints(impact, locale, t.match) : null,
                 ]
                   .filter(Boolean)
                   .join(", ")}
