@@ -1,0 +1,1 @@
+Première version de la bêta : probabilités et facteurs des matchs de 7 compétitions, historique public et vérifiable, notifications des matchs suivis avec plafond quotidien et pause. Une remarque ou un bug ? Compte → Donner un avis.

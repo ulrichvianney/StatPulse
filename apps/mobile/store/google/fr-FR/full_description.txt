@@ -1,0 +1,35 @@
+StatPulse explique les matchs des grands championnats de football : des probabilités claires, les facteurs qui les font bouger et un historique public que chacun peut vérifier.
+
+C'est une app d'analyse et d'explication. Elle ne promet aucun résultat et n'affiche aucune publicité.
+
+Chaque match en chiffres
+• Probabilités de victoire à domicile, de match nul et de victoire à l'extérieur
+• Plus de 2,5 buts, les deux équipes marquent, buts attendus
+• Score le plus probable
+• Niveau de confiance et qualité des données indiqués pour chaque match
+
+Le pourquoi, pas seulement le chiffre
+• Forme récente des deux équipes
+• Absences pondérées par l'importance de chaque joueur la saison précédente : temps de jeu, buts et passes décisives, poste
+• Calendrier et contexte du match
+• Poids de chaque facteur, en points de probabilité
+
+Un historique honnête et vérifiable
+• Chaque analyse est enregistrée avant le coup d'envoi et ne peut plus être modifiée
+• Chaque jour, l'empreinte du journal est scellée puis publiée : chacun peut vérifier qu'aucune analyse passée n'a été retouchée
+• Calibration affichée : ce que le modèle annonce, face à ce qui s'est vraiment passé
+• Les chiffres sont publiés tels quels, y compris quand ils ne sont pas à notre avantage
+
+Compétitions
+Premier League, Liga, Serie A, Bundesliga, Ligue 1, Ligue des champions et Ligue Europa.
+
+Gratuit, avec une offre VIP
+Chaque jour, deux matchs sont analysés en entier gratuitement. L'abonnement VIP ouvre l'analyse complète de tous les matchs : probabilités, impact chiffré des absences et facteurs détaillés. Formules hebdomadaire, mensuelle ou annuelle, renouvelées automatiquement sauf résiliation au moins 24 heures avant la fin de la période en cours, dans Google Play (Paiements et abonnements).
+
+Notifications sous contrôle
+Suivez les matchs qui vous intéressent et recevez leurs mises à jour. Vous fixez un nombre maximal de notifications par jour et pouvez tout mettre en pause.
+
+En français et en anglais.
+
+À savoir
+Les probabilités sont des estimations : une probabilité de 60 % se trompe en moyenne 4 fois sur 10. Analyses statistiques à titre informatif, sans garantie de résultat. Réservé aux 18 ans et plus.
