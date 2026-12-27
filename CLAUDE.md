@@ -90,6 +90,13 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   `demo reset --yes` : mode démo (horloge simulée, chaîne de journal séparée dans le schéma
   `demo`, voir `docs/adr/0006-mode-demo.md`) ; le code lit l'heure via `statpulse_core.clock`,
   jamais `datetime.now()`, sauf ingestion et quota fournisseur (heure réelle)
+- Production : `infra/compose.prod.yml` et `infra/server/` (durcissement `bootstrap.sh`,
+  `deploy.sh`, sauvegardes chiffrées `backup.sh` / `restore.sh`), déploiement par tag `v*` sur
+  `main` (`.github/workflows/deploy.yml`), `STATPULSE_MODE=production` (démo refusée),
+  surveillance `statpulse.watchdog` (`docs/adr/0015-production-sur-un-vps.md`, procédure
+  `docs/exploitation/production.md`). Aucune commande sur le serveur depuis l'agent : scripts
+  et procédures seulement. Sans Docker en local, images et sauvegarde/restauration sont
+  vérifiées par la CI
 
 Avant de dire qu'une tâche est terminée : lint, types et tests passent sur ce qui a
 été modifié.
