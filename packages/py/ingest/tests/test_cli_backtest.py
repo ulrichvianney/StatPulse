@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from statpulse_core import reference
+from statpulse_engine import backtest
 from statpulse_engine.backtest import BacktestError, BacktestRun, Scored, Target
 from statpulse_ingest import cli
 
@@ -37,8 +39,9 @@ def _fake(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]) -> None:
         progress(1, 1, start, 1)
         return BacktestRun(start, end, [Scored(target, (0.6, 0.25, 0.15), "B", start)], 1)
 
-    monkeypatch.setattr(cli.reference, "backtest_reference", lambda: REFERENCE)
-    monkeypatch.setattr(cli.backtest, "run_backtest", run_backtest)
+    # la commande appelle ces fonctions par leur module : on les remplace là
+    monkeypatch.setattr(reference, "backtest_reference", lambda: REFERENCE)
+    monkeypatch.setattr(backtest, "run_backtest", run_backtest)
     monkeypatch.setattr(cli, "_run", lambda job, *_, **__: asyncio.run(job(None)))
 
 
