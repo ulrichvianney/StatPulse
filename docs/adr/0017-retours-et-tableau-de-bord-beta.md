@@ -1,0 +1,66 @@
+# ADR 0017 — Retours des testeurs et tableau de bord de la bêta
+
+Statut : acceptée (phase 6, étape 3)
+
+## Contexte
+
+La bêta fermée (20 à 50 testeurs) a besoin de deux choses :
+
+- un **formulaire de retours** dans l'app (Compte → Donner un avis) : un message, une capture
+  d'écran facultative avec accord explicite, et la version de l'app. Les retours sont stockés
+  côté API et lus dans le back-office ;
+- un **tableau de bord de la bêta** dans le back-office : testeurs actifs, pronostics publiés,
+  calibration réelle (avec le message de volume insuffisant) et retours.
+
+Une capture d'écran peut montrer des données personnelles. Une photo choisie par erreur dans la
+galerie peut aussi porter la position et le modèle de l'appareil dans ses métadonnées EXIF.
+
+## Décision
+
+1. **Table `feedback`** (migration 0018, schéma `public`, commune aux deux modes comme les
+   comptes, supprimée avec le compte par `ON DELETE CASCADE`). Elle contient :
+   - le message (1 à 4 000 caractères) ;
+   - la version de l'app avec son numéro de build (« 1.0.0 (12) ») ;
+   - la plateforme (`ios`, `android`) ;
+   - la capture facultative et la date de l'accord. Une contrainte interdit une capture sans
+     date d'accord, et l'inverse.
+
+   Rien d'autre n'est collecté : ni modèle d'appareil, ni version du système, ni position.
+2. **Envoi** : `POST /v1/me/feedback`, compte obligatoire.
+   - Au plus 10 retours par compte sur 24 heures glissantes (429 au-delà).
+   - La capture arrive en base64 (8 Mo au plus, environ 6 Mo d'image). Elle n'est acceptée
+     qu'avec `consent: true` ; l'app ne l'envoie qu'après la case d'accord.
+   - L'API la décode puis la **réencode** avec Pillow : PNG, JPEG ou WebP en entrée, 50 millions
+     de pixels au plus (bombe de décompression), orientation appliquée, réduite à 2 000 px. Elle
+     enregistre un JPEG neuf **sans aucune métadonnée**. Le back-office n'affiche que ce JPEG,
+     jamais le fichier reçu.
+   - Caddy plafonne le corps des requêtes de l'API à 10 Mo.
+3. **Back-office** (rôle `viewer`, comme la liste des comptes) :
+   - `GET /v1/admin/feedback` : retours du plus récent au plus ancien, avec l'e-mail du compte
+     (pagination par `before_id`) ;
+   - `GET /v1/admin/feedback/{id}/screenshot` : la capture (`image/jpeg`, `no-store`) ;
+   - `GET /v1/admin/beta` : le tableau de bord.
+4. **Définitions du tableau de bord** :
+   - **testeurs actifs** : comptes dont une session a été ouverte ou renouvelée (jeton de
+     rafraîchissement émis) dans les dernières 24 heures ou les 7 derniers jours, à l'heure
+     réelle. Une session dure 15 minutes : chaque ouverture de l'app la renouvelle ;
+   - **comptes avec appareil**, **VIP actifs** (RevenueCat) ;
+   - **pronostics publiés** : matchs distincts ayant une ligne publiée avant match (`publish`
+     ou `supersede`, rejeux exclus) jusqu'à l'heure de l'application ; annulations ; dernier
+     jour scellé ; dernier jour publié dans le dépôt public ;
+   - **track record** : le même calcul que `/v1/track-record`, avec le seuil de 200 matchs
+     réglés en dessous duquel les chiffres ne sont pas significatifs ;
+   - **retours** : total, 7 derniers jours, avec capture.
+
+## Conséquences
+
+- L'API dépend de Pillow (réencodage des captures).
+- Les captures sont stockées dans PostgreSQL et entrent dans la sauvegarde nocturne. Le volume
+  reste faible pour une bêta : au plus 10 retours par jour et par compte, quelques centaines de
+  Ko par capture.
+- Les retours sont conservés tant que le compte existe. La politique de confidentialité les
+  mentionne. Une durée de conservation plus courte reste à fixer avec la version définitive de
+  cette politique.
+- Les questionnaires des stores (étape 4) doivent les déclarer : messages et contenu fourni par
+  l'utilisateur, photos facultatives, pour l'assistance et le fonctionnement de l'app, liés au
+  compte, jamais partagés ni utilisés pour la publicité.
