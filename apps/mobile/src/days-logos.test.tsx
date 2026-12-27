@@ -51,10 +51,12 @@ describe("barre des jours", () => {
     const onSelect = jest.fn();
     const onOpenCalendar = jest.fn();
     await render(<DayStrip day="2026-12-27" today="2026-12-27" onSelect={onSelect} onOpenCalendar={onOpenCalendar} />);
-    expect(screen.getAllByRole("button", { name: /décembre|janvier/ })).toHaveLength(15);
-    const today = screen.getByRole("button", { name: "Aujourd'hui, dimanche 27 décembre" });
+    // chaque jour est un onglet de la barre (« …, onglet, sélectionné »)
+    expect(screen.getByTestId("day-strip").props).toMatchObject({ accessibilityRole: "tablist", accessibilityLabel: "Jours" });
+    expect(screen.getAllByRole("tab", { name: /décembre|janvier/ })).toHaveLength(15);
+    const today = screen.getByRole("tab", { name: "Aujourd'hui, dimanche 27 décembre" });
     expect(today.props.accessibilityState).toMatchObject({ selected: true });
-    await fireEvent.press(screen.getByRole("button", { name: "Demain, lundi 28 décembre" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Demain, lundi 28 décembre" }));
     expect(onSelect).toHaveBeenCalledWith("2026-12-28");
     await fireEvent.press(screen.getByRole("button", { name: "Choisir une date dans le calendrier" }));
     expect(onOpenCalendar).toHaveBeenCalled();
@@ -125,7 +127,7 @@ describe("écran des matchs", () => {
   it("un jour choisi dans la barre puis dans le calendrier est demandé à l'API", async () => {
     await render(<MatchesScreen />);
     expect(useFixtures).toHaveBeenLastCalledWith("2025-01-15", true);
-    await fireEvent.press(screen.getByRole("button", { name: "Demain, jeudi 16 janvier" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Demain, jeudi 16 janvier" }));
     expect(useFixtures).toHaveBeenLastCalledWith("2025-01-16", true);
     expect(screen.getByText(/Demain · /)).toBeTruthy();
 

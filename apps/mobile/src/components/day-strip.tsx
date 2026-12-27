@@ -1,6 +1,6 @@
 // Barre des jours de l'écran des matchs (#85) : deux semaines qui défilent autour d'aujourd'hui
 // (ou du jour choisi dans le calendrier), le jour choisi toujours visible, et le bouton du
-// calendrier. Chaque jour est un bouton lu en entier (« Demain, dimanche 28 décembre »).
+// calendrier. Chaque jour est un onglet lu en entier (« Demain, dimanche 28 décembre »).
 import { type ComponentRef, useEffect, useRef } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
@@ -38,6 +38,8 @@ export function DayStrip({
         ref={scroll}
         horizontal
         showsHorizontalScrollIndicator={false}
+        // onglets, comme le sélecteur segmenté : « Demain, lundi 28 décembre, onglet, sélectionné »
+        accessibilityRole="tablist"
         accessibilityLabel={t.days.label}
         className="-ml-5 flex-1"
         contentContainerClassName="gap-2 pl-5 pr-1"
@@ -56,7 +58,7 @@ export function DayStrip({
                 // première mise en page : le jour choisi est amené à l'écran sans animation
                 if (active) scroll.current?.scrollTo({ x: Math.max(0, x - LEAD), animated: false });
               }}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityLabel={chip.spoken}
               accessibilityState={{ selected: active }}
               testID={`day-${d}`}
