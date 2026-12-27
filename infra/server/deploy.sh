@@ -26,8 +26,7 @@ if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   exit 2
 fi
 
-exec 9>"$ROOT/.deploy.lock"
-flock -n 9 || { echo "un déploiement est déjà en cours" >&2; exit 1; }
+deploy_lock "$ROOT" || { echo "un déploiement est déjà en cours" >&2; exit 1; }
 
 # journal complet : tee -p continue d'écrire le fichier si la session SSH disparaît
 mkdir -p deploy-logs releases
@@ -89,7 +88,7 @@ rollback() {
   printf '%s ÉCHEC %s (en service : %s)\n' "$(now)" "$TAG" "$running" >>releases.log
   exit "$status"
 }
-trap rollback EXIT # dès ici : les fichiers déposés pour $TAG ne restent jamais sans sa mise en service
+trap rollback EXIT # dès ici, un échec remet compose.prod.yml et le Caddyfile de la version précédente
 
 if [[ -z "$IMAGE_OWNER" ]]; then
   echo "IMAGE_OWNER inconnu (propriétaire du dépôt GitHub, en minuscules)" >&2

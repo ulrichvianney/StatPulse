@@ -192,6 +192,21 @@ jobs:
           [[ "$(ledger_loss 9 2027-01-03 9 -)" == 0 ]]
           if ledger_loss 9 2027-01-02 9 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
           if ledger_loss 0 - 16 2027-01-02; then echo "::error::perte signalée à tort"; exit 1; fi
+          # verrou des déploiements : celui hérité de la commande imposée est gardé, sans être
+          # relâché ; tenu par un autre processus, il est refusé
+          lockdir="$RUNNER_TEMP/lock"
+          mkdir -p "$lockdir"
+          # shellcheck disable=SC2016
+          take_lock() { bash -c '. infra/server/lib.sh && deploy_lock "$1"' _ "$lockdir"; }
+          exec 9>"$lockdir/.deploy.lock"
+          flock -n 9
+          take_lock || { echo "::error::verrou hérité relâché ou refusé"; exit 1; }
+          exec 9>&-
+          exec 8>"$lockdir/.deploy.lock"
+          flock -n 8
+          if take_lock; then echo "::error::verrou pris deux fois"; exit 1; fi
+          exec 8>&-
+          take_lock || { echo "::error::verrou libre refusé"; exit 1; }
 
       - name: Commande imposée de la clé de CI (ssh-gate.sh)
         run: |
@@ -213,12 +228,15 @@ jobs:
           # dépôt dans incoming/ : rien ne change avant le déploiement
           gate "put compose.prod.yml $compose_sum" < "$compose"
           [[ -f "$root/incoming/compose.prod.yml" && ! -e "$root/compose.prod.yml" ]]
-          # deploy.sh factice : la mise en place précède son lancement
+          # deploy.sh factice : la mise en place précède son lancement, qui reprend le verrou
           fake="$RUNNER_TEMP/deploy.sh"
           # shellcheck disable=SC2016
-          printf '#!/usr/bin/env bash\necho "deploy $1 $IMAGE_OWNER $(cat "%s/compose.prod.yml")"\n' "$root" > "$fake"
+          printf '#!/usr/bin/env bash\n. "%s/server/lib.sh"\ndeploy_lock "%s" || exit 9\necho "deploy $1 $IMAGE_OWNER $(cat "%s/compose.prod.yml")"\n' \
+            "$root" "$root" "$root" > "$fake"
           fake_sum="$(sha256sum "$fake" | cut -d' ' -f1)"
+          lib_sum="$(sha256sum infra/server/lib.sh | cut -d' ' -f1)"
           gate "put server/deploy.sh $fake_sum" < "$fake"
+          gate "put server/lib.sh $lib_sum" < infra/server/lib.sh
           # déploiement en cours (verrou tenu) : dépôt et lancement refusés
           exec 8>"$root/.deploy.lock"
           flock 8
@@ -229,7 +247,7 @@ jobs:
           refused gate "deploy v1.2.3 Owner"
           [[ ! -e "$root/compose.prod.yml" ]]
           [[ "$(gate "deploy v1.2.3 ci")" == "deploy v1.2.3 ci services: {}" ]]
-          [[ -x "$root/server/deploy.sh" && ! -e "$root/incoming/compose.prod.yml" ]]
+          [[ -x "$root/server/deploy.sh" && -f "$root/server/lib.sh" && ! -e "$root/incoming/compose.prod.yml" ]]
           refused gate "shell"
 
   images:

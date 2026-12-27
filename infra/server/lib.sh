@@ -45,3 +45,12 @@ ledger_loss() {
   fi
   return 1
 }
+
+# deploy_lock RACINE : prend le verrou des déploiements (RACINE/.deploy.lock) sur le
+# descripteur 9 ; faux s'il est tenu ailleurs. Lancé par la commande imposée (ssh-gate.sh),
+# deploy.sh hérite du descripteur 9, qui tient déjà le verrou : il est gardé tel quel (le
+# rouvrir relâcherait le verrou un instant, fichiers de la nouvelle version déjà en place).
+deploy_lock() {
+  [[ "/proc/$$/fd/9" -ef "$1/.deploy.lock" ]] || exec 9>"$1/.deploy.lock"
+  flock -n 9
+}

@@ -9,8 +9,8 @@
 #                           incoming/ : rien ne change sur le serveur avant `deploy`
 #   login <compte>          connexion au registre ghcr.io, jeton sur l'entrée standard
 #   deploy <tag> <owner>    met en place les fichiers déposés, puis server/deploy.sh <tag>
-#                           (owner : propriétaire des images), qui les remet comme avant en
-#                           cas d'échec
+#                           (owner : propriétaire des images), qui remet compose.prod.yml et
+#                           le Caddyfile de la version précédente en cas d'échec
 #   logout                  oubli du jeton du registre
 # put et deploy prennent le verrou des déploiements : refusés pendant un déploiement.
 set -euo pipefail
@@ -63,7 +63,7 @@ case "${action:-}" in
         mv -f "$ROOT/incoming/$f" "$ROOT/$f"
       fi
     done
-    # deploy.sh reprend le verrou (il rouvre le même fichier sur le descripteur 9)
+    # deploy.sh hérite du descripteur 9 et garde le verrou sans le relâcher (deploy_lock)
     IMAGE_OWNER="$third" exec "$ROOT/server/deploy.sh" "$arg"
     ;;
   *)
