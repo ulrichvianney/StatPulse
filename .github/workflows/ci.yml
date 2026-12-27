@@ -455,8 +455,13 @@ jobs:
           BEGIN;
           INSERT INTO public.model_versions SELECT * FROM demo.model_versions;
           INSERT INTO public.feature_snapshots SELECT * FROM demo.feature_snapshots;
-          INSERT INTO public.predictions SELECT * FROM demo.predictions;
-          INSERT INTO public.prediction_ledger SELECT * FROM demo.prediction_ledger;
+          -- colonne mode : « demo » dans le schéma démo, « normal » exigé dans public
+          CREATE TEMP TABLE ci_predictions ON COMMIT DROP AS SELECT * FROM demo.predictions;
+          UPDATE ci_predictions SET mode = 'normal';
+          INSERT INTO public.predictions SELECT * FROM ci_predictions;
+          CREATE TEMP TABLE ci_ledger ON COMMIT DROP AS SELECT * FROM demo.prediction_ledger;
+          UPDATE ci_ledger SET mode = 'normal';
+          INSERT INTO public.prediction_ledger SELECT * FROM ci_ledger;
           INSERT INTO public.ledger_daily_hashes SELECT * FROM demo.ledger_daily_hashes;
           COMMIT;
           SQL
