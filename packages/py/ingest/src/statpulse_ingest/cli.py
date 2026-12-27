@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import admin_accounts, demo
@@ -307,33 +308,50 @@ def unmatched_adopt_all(
         bool, typer.Option("--yes", help="Créer les équipes proposées (sinon : aperçu seulement).")
     ] = False,
 ) -> None:
-    """Adopte d'un coup les clubs au pays connu qui ne ressemblent à aucune équipe du même pays.
+    """Adopte d'un coup les clubs au pays connu qui ne ressemblent à aucune équipe connue.
 
-    Sans --yes, n'écrit rien. Les clubs qui ressemblent à une équipe connue, ou au pays
-    inconnu, restent à traiter avec `map` ou `adopt --key`.
+    Sans --yes, n'écrit rien. Les autres (ressemblance, homonyme d'un autre pays, pays
+    inconnu…) restent à traiter avec `map` ou `adopt --key`, raison à l'appui.
     """
 
-    async def job(sessions: Sessions) -> tuple[list[Adoption], int]:
+    async def job(sessions: Sessions) -> tuple[list[Adoption], list[str]]:
         async with sessions() as session, session.begin():
             plans = await plan_adoptions(session)
-            created = len(await adopt_all(session)) if yes else 0
+            created = [t.internal_key for t in await adopt_all(session, plans)] if yes else []
             return plans, created
 
-    plans, created = _run(job, "normal", clock=False)
+    try:
+        plans, created = _run(job, "normal", clock=False)
+    except UnmatchedError as exc:
+        typer.echo(f"Rien n'est écrit : {exc}. Relancer l'aperçu.", err=True)
+        raise typer.Exit(1) from exc
+    except IntegrityError as exc:
+        typer.echo(
+            "Rien n'est écrit : une équipe ou un rattachement a été ajouté entre-temps "
+            "(backfill en cours ?). Relancer l'aperçu une fois le backfill arrêté.",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
     todo = [p for p in plans if p.key is not None]
     manual = [p for p in plans if p.key is None]
-    typer.echo(f"Équipes à créer : {len(todo)}")
-    for plan in todo:
-        typer.echo(f"  #{plan.entity.id:<5} {plan.entity.name!r} -> {plan.key}")
+    if yes:
+        typer.echo(f"Équipes créées : {len(created)}")
+        for key in created:
+            typer.echo(f"  {key}")
+    else:
+        typer.echo(f"Équipes à créer : {len(todo)}")
+        for plan in todo:
+            typer.echo(f"  #{plan.entity.id:<5} {plan.entity.name!r} -> {plan.key}")
     typer.echo(f"À traiter à la main (map ou adopt --key) : {len(manual)}")
     for plan in manual:
         similar = f" : {', '.join(plan.similar)}" if plan.similar else ""
         typer.echo(f"  #{plan.entity.id:<5} {plan.entity.name!r}, {plan.reason}{similar}")
     if yes:
-        typer.echo(f"{created} équipe(s) créée(s). {RERUN_HINT}")
+        typer.echo(RERUN_HINT)
     elif todo:
         typer.echo(
-            "Aperçu seulement : rien n'est écrit. Relancer avec --yes pour créer ces équipes."
+            "Aperçu seulement : rien n'est écrit. Relire la liste « Équipes à créer », puis "
+            "relancer avec --yes pour les créer."
         )
 
 
