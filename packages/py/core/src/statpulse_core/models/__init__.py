@@ -17,6 +17,7 @@ from statpulse_core.models.admin import (
 )
 from statpulse_core.models.base import ANY, Base, utcnow
 from statpulse_core.models.features import FeatureSnapshot, TeamMatchStat
+from statpulse_core.models.feedback import Feedback
 from statpulse_core.models.ledger import (
     GENESIS_HASH,
     DemoClockState,
@@ -86,6 +87,7 @@ __all__ = [
     "PredictionSettlement",
     "FeatureFlag",
     "FeatureSnapshot",
+    "Feedback",
     "Fixture",
     "FixtureDetail",
     "FixtureResult",
