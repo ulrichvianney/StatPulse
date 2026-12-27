@@ -31,6 +31,7 @@ from statpulse_core.models.market import OddsSnapshot
 from statpulse_core.models.matches import (
     Absence,
     Fixture,
+    FixtureDetail,
     FixtureResult,
     Lineup,
     PlayerMatchStat,
@@ -86,6 +87,7 @@ __all__ = [
     "FeatureFlag",
     "FeatureSnapshot",
     "Fixture",
+    "FixtureDetail",
     "FixtureResult",
     "JobRun",
     "LedgerDailyHash",
