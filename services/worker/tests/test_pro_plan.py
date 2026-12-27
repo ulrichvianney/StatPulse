@@ -208,6 +208,7 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
     ) -> None:
         assert kw["max_age"] == scheduled.LINEUPS_MAX_AGE  # relu à chaque passage
         asked.append(list(api_ids))
+        counts["fixtures"] += len(api_ids)  # comme le vrai détail, qui relit d'abord les matchs
         counts["details"] += len(api_ids)
         if len(asked) == 1:  # premier passage : les compositions du premier match sont parues
             await _lineups_of(engine, api_ids[0], at=near - timedelta(minutes=1))
@@ -216,7 +217,12 @@ async def test_lineups_are_read_before_the_recalculation_until_both_teams_have_o
     done = await scheduled.near_kickoff(sessions, PRO, now=near)
     # les matchs de 17 h, à plus d'une heure, ne sont pas demandés
     assert asked == [at_three]
-    assert done["lineups"] == {"requested": len(at_three), "details": len(at_three)}
+    # le nombre demandé n'est pas écrasé par les compteurs du détail
+    assert done["lineups"] == {
+        "requested": len(at_three),
+        "fixtures": len(at_three),
+        "details": len(at_three),
+    }
     # le recalcul qui suit les voit : publiés à H-45 (pas de pronostic J-1 ici), les pronostics
     # disent les compositions connues pour ce match seulement
     assert done["published_late"] == len(at_three)
@@ -428,7 +434,7 @@ async def test_odds_are_taken_at_the_day_before_slot_then_in_the_last_quarter_ho
     async def cached_then_broken(
         sessions: Any, provider: Any, api_ids: list[int], *, max_age: timedelta
     ) -> dict[str, Any]:
-        # une réponse vide de la veille reprise du cache, puis le fournisseur en erreur
+        # un relevé repris du cache (réponse de moins de 10 min), l'autre en erreur
         return {"read": 1, "cached": 1, "errors": 1, "error": f"{api_ids[0]}: HTTP 500"}
 
     monkeypatch.setattr(sync, "snapshot_odds", cached_then_broken)
@@ -493,8 +499,8 @@ async def test_plan_is_read_on_the_account_and_kept_when_status_is_unreadable() 
 async def test_quick_runtime_has_short_requests_and_leaves_the_plan_to_the_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Recalcul H-45 et règlement : fournisseur « rapide », plan lu par la tâche elle-même
-    (dans son temps borné), jamais avant elle."""
+    """Recalcul H-45, règlement et rattrapage : fournisseur « rapide », plan jamais lu avant la
+    tâche (le recalcul le lit dans son temps borné ; le règlement et le rattrapage s'en passent)."""
     built: list[dict[str, Any]] = []
     plans_read: list[Any] = []
 

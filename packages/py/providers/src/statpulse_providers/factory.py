@@ -22,7 +22,8 @@ def build_api_sports(
 
     `timeout` et `retry_waits` : délai d'une requête et attentes avant chaque nouvel essai d'une
     connexion coupée. Une tâche dont le travail en base ne doit jamais attendre le fournisseur
-    (recalcul H-45, règlement) prend un délai court et aucun nouvel essai.
+    (recalcul H-45, règlement, rattrapage au démarrage) prend un délai court et aucun nouvel
+    essai.
     """
     # Une variable vide dans .env donne une chaîne vide, pas None : même refus.
     if settings.api_sports_key is None or not settings.api_sports_key.get_secret_value().strip():

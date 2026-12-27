@@ -161,8 +161,9 @@ Avec le plan gratuit (lu sur le compte, voir plus haut), rien de ce qui suit n'e
   18:00 UTC pour les matchs du lendemain ; un match du jour sans relevé est rattrapé), puis la
   clôture, dans le dernier quart d'heure avant le coup d'envoi. Une réponse vide (cotes pas
   encore ouvertes) reste en cache : redemandée au plus toutes les 6 h pour le premier relevé.
-  Environ deux requêtes par match. Une erreur sur un match ne bloque pas les suivants ; si tous
-  les relevés d'un passage échouent, la tâche échoue et la surveillance alerte.
+  Environ deux requêtes par match. Une erreur sur un match ne bloque pas les suivants ; si des
+  relevés sont en erreur sans aucune réponse reçue du fournisseur pendant le passage (une réponse
+  reprise du cache ne compte pas), la tâche échoue et la surveillance alerte.
 - **Surveillance** : alerte quand plus de 5 % des matchs terminés de la semaine (passé 30 h)
   n'ont pas les tirs cadrés des deux équipes, hors saisons que le fournisseur ne couvre pas en
   statistiques.
