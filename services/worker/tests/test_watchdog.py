@@ -187,6 +187,17 @@ async def test_failed_and_missing_jobs(migrated: tuple[AsyncEngine, str]) -> Non
                     started_at=NOW - timedelta(minutes=42),
                 ),
                 JobRun(job_name="settle", status="paused", started_at=NOW - timedelta(minutes=5)),
+                # échec noté par la tâche elle-même (conflit de publication) : motif dans details
+                JobRun(
+                    job_name="publish_hashes",
+                    status="failed",
+                    started_at=NOW - timedelta(hours=8),
+                    details={"error": "le dépôt public contredit la base"},
+                ),
+                # tuée par sa limite de temps : restée « running »
+                JobRun(
+                    job_name="night_sync", status="running", started_at=NOW - timedelta(hours=6)
+                ),
             ]
         )
     async with AsyncSession(engine) as session:
@@ -194,18 +205,67 @@ async def test_failed_and_missing_jobs(migrated: tuple[AsyncEngine, str]) -> Non
         installed = await watchdog.check_jobs(
             session, NOW, watching_since=NOW - timedelta(hours=30)
         )
+        month = NOW - timedelta(days=30)
+        everything = await watchdog.check_jobs(session, NOW, watching_since=month)
+        configured = await watchdog.check_jobs(
+            session,
+            NOW,
+            watching_since=month,
+            disabled=frozenset({"publish_hashes", "weekly_retrain"}),
+        )
     by_key = {p.key: p.message for p in recent}
-    assert set(by_key) == {"job-failed:seal", "job-missing:near_kickoff"}
+    assert set(by_key) == {
+        "job-failed:seal",
+        "job-missing:near_kickoff",
+        "job-failed:publish_hashes",
+        "job-stuck:night_sync",
+    }
     assert by_key["job-failed:seal"] == (
         "Tâche « seal » en échec (2026-12-27 00:00 UTC) : TypeError: boom"
     )
+    assert by_key["job-failed:publish_hashes"].endswith(") : le dépôt public contredit la base")
+    assert by_key["job-stuck:night_sync"] == (
+        "Tâche « night_sync » démarrée le 2026-12-27 03:00 UTC et jamais terminée"
+        " (interrompue : limite de temps ou arrêt du worker)."
+    )
     assert "depuis 42 min (attendue toutes les 5 min)" in by_key["job-missing:near_kickoff"]
     # surveillance active depuis 30 h : les tâches quotidiennes jamais vues sont signalées
-    assert {p.key for p in installed} - set(by_key) == {
-        "job-missing:night_sync",
-        "job-missing:day_before",
-        "job-missing:publish_hashes",
+    assert {p.key for p in installed} - set(by_key) == {"job-missing:day_before"}
+    # tâches désactivées (publication non configurée, réentraînement coupé) : rien à signaler
+    assert {"job-failed:publish_hashes", "job-missing:weekly_retrain"} <= {
+        p.key for p in everything
     }
+    assert {p.key for p in everything} - {p.key for p in configured} == {
+        "job-failed:publish_hashes",
+        "job-missing:weekly_retrain",
+    }
+
+
+async def test_jobs_are_watched_only_with_beat(migrated: tuple[AsyncEngine, str]) -> None:
+    engine, _ = migrated
+    async with AsyncSession(engine) as session, session.begin():
+        session.add(
+            JobRun(
+                job_name="seal",
+                status="failed",
+                started_at=NOW - timedelta(hours=9),
+                error="TypeError: boom",
+            )
+        )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    state = watchdog.MemoryAlertState()
+    roomy = lambda _: (100, 10, 90)  # noqa: E731
+    # serveur de production avant la reprise de l'historique : aucune tâche attendue, et le
+    # délai de grâce des tâches jamais exécutées n'est pas entamé
+    idle = _settings(statpulse_mode="production")
+    quiet = await watchdog.run(sessions, idle, state, now=NOW, disk_usage=roomy)
+    assert quiet["problems"] == [] and state.started is None
+    # tâches planifiées activées un mois plus tard : seules les tâches déjà vues sont signalées
+    later = NOW + timedelta(days=30)
+    beat = _settings(statpulse_mode="production", statpulse_beat_enabled=True)
+    watched = await watchdog.run(sessions, beat, state, now=later, disk_usage=roomy)
+    assert watched["problems"] == ["job-failed:seal", "job-missing:seal"]
+    assert state.started == later
 
 
 async def test_unsealed_then_unpublished_days(

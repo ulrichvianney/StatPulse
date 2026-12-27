@@ -1,7 +1,10 @@
 """Surveillance d'exploitation (docs/adr/0015) : tâche `statpulse.watchdog`, toutes les 5 min.
 
 Contrôles, sur la chaîne de production et en heure réelle :
-- tâches planifiées : dernière exécution en échec, ou aucune exécution depuis trop longtemps ;
+- tâches planifiées actives (`STATPULSE_BEAT_ENABLED`) : dernière exécution en échec ou
+  interrompue, ou aucune exécution depuis trop longtemps (publication et réentraînement ignorés
+  quand ils sont désactivés). Sans tâches planifiées (serveur de production avant la reprise
+  de l'historique), seuls les contrôles suivants tournent ;
 - quota API-Sports utilisé au-delà de `ALERT_QUOTA_THRESHOLD` (80 % par défaut) ;
 - jour UTC écoulé qui a des lignes au journal mais n'est pas scellé (après 00:45 UTC) ;
 - jour scellé non publié dans le dépôt public, si la publication est configurée (après
@@ -62,6 +65,9 @@ EXPECTED: dict[str, tuple[timedelta, str]] = {
 SEAL_DEADLINE = time(0, 45)  # scellement à 00:05 UTC (rattrapé au démarrage du worker)
 PUBLISH_DEADLINE = time(1, 15)  # publication à 00:20 UTC
 LOOKBACK_DAYS = 7
+# Au-delà, une exécution encore « running » a été interrompue (limite de temps, arrêt du
+# worker) : la plus longue limite des tâches planifiées est de 31 min (weekly_retrain).
+RUNNING_LIMIT = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -109,16 +115,22 @@ def _percent(ratio: float) -> str:
 
 
 async def check_jobs(
-    session: AsyncSession, now: datetime, watching_since: datetime
+    session: AsyncSession,
+    now: datetime,
+    watching_since: datetime,
+    *,
+    disabled: frozenset[str] = frozenset(),
 ) -> list[Problem]:
-    """Dernière exécution de chaque tâche planifiée : en échec, ou trop ancienne.
+    """Dernière exécution de chaque tâche planifiée : en échec, interrompue, ou trop ancienne.
 
     `watching_since` (première exécution de la surveillance) évite de signaler « jamais
     exécutée » une tâche qui n'a pas encore eu l'occasion de tourner après une installation.
+    `disabled` : tâches désactivées par la configuration, qui ne laissent aucune exécution.
     """
+    watched = [name for name in EXPECTED if name not in disabled]
     newest = (
         select(JobRun.job_name, func.max(JobRun.started_at).label("started_at"))
-        .where(JobRun.job_name.in_(list(EXPECTED)))
+        .where(JobRun.job_name.in_(watched))
         .group_by(JobRun.job_name)
         .subquery()
     )
@@ -139,14 +151,25 @@ async def check_jobs(
         ).scalars()
     }
     problems: list[Problem] = []
-    for name, (max_age, cadence) in EXPECTED.items():
+    for name in watched:
+        max_age, cadence = EXPECTED[name]
         run = latest.get(name)
         if run is not None and run.status == "failed":
-            first_line = (run.error or "erreur inconnue").splitlines()[0][:200]
+            # motif : exception levée (`error`), sinon celui que la tâche a noté (`details`)
+            reason = run.error or str((run.details or {}).get("error") or "") or "erreur inconnue"
+            first_line = reason.splitlines()[0][:200]
             problems.append(
                 Problem(
                     f"job-failed:{name}",
                     f"Tâche « {name} » en échec ({_when(run.started_at)}) : {first_line}",
+                )
+            )
+        if run is not None and run.status == "running" and now - run.started_at > RUNNING_LIMIT:
+            problems.append(
+                Problem(
+                    f"job-stuck:{name}",
+                    f"Tâche « {name} » démarrée le {_when(run.started_at)} et jamais terminée"
+                    " (interrompue : limite de temps ou arrêt du worker).",
                 )
             )
         last = run.started_at if run is not None else None
@@ -427,10 +450,23 @@ async def run(
 ) -> dict[str, Any]:
     """Un passage : contrôles, alertes (nouvelles, rappels, résolues), battement de cœur."""
     now = now or clock.real_now()
-    since = await state.since(now)
     publication = bool(settings.ledger_publish_repo.strip() and settings.ledger_publish_token)
+    problems: list[Problem] = []
     async with sessions() as session:
-        problems = await check_jobs(session, now, since)
+        if settings.statpulse_beat_enabled:
+            # le délai de grâce des tâches jamais exécutées part du premier passage AVEC les
+            # tâches planifiées, pas de la mise en service du serveur
+            since = await state.since(now)
+            # tâches désactivées par la configuration : elles s'arrêtent sans laisser d'exécution
+            disabled = {
+                name
+                for name, active in (
+                    ("publish_hashes", publication),
+                    ("weekly_retrain", settings.statpulse_retrain_enabled),
+                )
+                if not active
+            }
+            problems += await check_jobs(session, now, since, disabled=frozenset(disabled))
         problems += await check_ledger(session, now, publication=publication)
     problems += await check_quota(sessions, settings, now)
     problems += check_disk(settings, disk_usage)
