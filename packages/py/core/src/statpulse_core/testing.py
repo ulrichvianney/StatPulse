@@ -1,5 +1,7 @@
-"""Aides de test partagées : migrations Alembic dans un schéma isolé."""
+"""Aides de test partagées : migrations Alembic dans un schéma isolé, images synthétiques."""
 
+import struct
+import zlib
 from pathlib import Path
 
 from alembic import command
@@ -25,3 +27,22 @@ async def run_alembic(engine: AsyncEngine, schema: str, action: str, revision: s
 
         await conn.run_sync(apply)
         await conn.commit()
+
+
+def synthetic_png(
+    width: int = 4, height: int = 4, rgb: tuple[int, int, int] = (16, 32, 48)
+) -> bytes:
+    """PNG uni fabriqué en mémoire (jamais un vrai logo : règle 11)."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8 bits, RVB
+    rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )

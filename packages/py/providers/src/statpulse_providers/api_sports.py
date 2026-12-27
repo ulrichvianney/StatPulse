@@ -5,7 +5,8 @@ Pièges connus codés explicitement :
 - plan gratuit : saisons 2022 à 2024, `page` limité à 3, `ids` de /fixtures refusé ;
 - quota : réserve configurable, HTTP 429 et message « request ... limit » = quota atteint ;
 - coupures réseau : nouvelles tentatives après 10 s, 30 s puis 60 s.
-La clé n'est lue que dans l'en-tête de requête : jamais journalisée ni affichée.
+La clé n'est lue que dans l'en-tête de requête : jamais journalisée ni affichée. Les images
+(logos) viennent d'un autre hôte, sans la clé.
 """
 
 import asyncio
@@ -23,9 +24,12 @@ from statpulse_providers.base import Provider
 from statpulse_providers.cache import RawPayloadStore, has_errors, normalize_params
 from statpulse_providers.config import (
     API_SPORTS_BASE_URL,
+    API_SPORTS_MEDIA_URL,
     FIXTURES_IDS_BATCH,
     FREE_PLAN_MAX_PAGES,
     FREE_PLAN_SEASONS,
+    LOGO_MAX_BYTES,
+    TEAM_LOGO_PATH,
 )
 from statpulse_providers.errors import (
     ApiSportsError,
@@ -35,6 +39,7 @@ from statpulse_providers.errors import (
     QuotaExceeded,
     RateLimited,
 )
+from statpulse_providers.media import MediaFile, check_png
 from statpulse_providers.quota import QuotaGuard
 
 log = logging.getLogger("statpulse.providers.api_sports")
@@ -99,7 +104,9 @@ class ApiSportsProvider(Provider):
         quota: QuotaGuard,
         plan: Plan = Plan.FREE,
         http: httpx.AsyncClient | None = None,
+        media_http: httpx.AsyncClient | None = None,
         base_url: str = API_SPORTS_BASE_URL,
+        media_url: str = API_SPORTS_MEDIA_URL,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         retry_waits: Sequence[float] = RETRY_WAITS,
         timeout: float = 30.0,
@@ -109,6 +116,10 @@ class ApiSportsProvider(Provider):
         self._quota = quota
         self.plan = plan
         self._http = http or httpx.AsyncClient(base_url=base_url, timeout=timeout)
+        # hôte des images : jamais la clé, jamais de redirection suivie vers un autre hôte
+        self._media = media_http or httpx.AsyncClient(
+            base_url=media_url, timeout=timeout, follow_redirects=False
+        )
         self._sleep = sleep
         self._retry_waits = tuple(retry_waits)
 
@@ -117,6 +128,7 @@ class ApiSportsProvider(Provider):
 
     async def aclose(self) -> None:
         await self._http.aclose()
+        await self._media.aclose()
 
     # --- transport ------------------------------------------------------------------
 
@@ -361,6 +373,38 @@ class ApiSportsProvider(Provider):
     @staticmethod
     def odds_params(fixture: int, bet: int | None = None, page: int = 1) -> dict[str, Any]:
         return {"fixture": fixture, "bet": bet, "page": page}
+
+    async def team_logo(self, external_id: int) -> MediaFile:
+        """Logo PNG d'une équipe (identifiant API-Sports), contrôlé avant d'être rendu.
+
+        Hôte des images, sans la clé. API-Sports ne compte pas ces appels dans le quota du jour :
+        aucun n'est enregistré (le compteur de /status corrigerait sinon le nôtre), mais la
+        réserve est respectée comme pour tout appel (règle 5). Pas de nouvel essai : le logo
+        sera repris à la prochaine passe. Une erreur n'est jamais stockée.
+        """
+        await self._quota.ensure_available()
+        path = TEAM_LOGO_PATH.format(id=int(external_id))
+        chunks: list[bytes] = []
+        try:
+            async with self._media.stream("GET", path) as response:
+                log.info("api_sports média %s : HTTP %s", path, response.status_code)
+                if response.status_code == 429:
+                    raise RateLimited("api_sports média : HTTP 429 (limite atteinte)")
+                if response.status_code != 200:
+                    raise ProviderError(f"api_sports média {path} : HTTP {response.status_code}")
+                size = 0
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > LOGO_MAX_BYTES:  # lecture arrêtée : rien n'est gardé
+                        raise ProviderError(
+                            f"api_sports média {path} : plus de {LOGO_MAX_BYTES} octets"
+                        )
+                    chunks.append(chunk)
+        except httpx.TransportError as exc:
+            raise NetworkFailure(
+                f"api_sports média {path} : connexion coupée ({type(exc).__name__})"
+            ) from exc
+        return check_png(b"".join(chunks))
 
     async def fetched_at(
         self, endpoint: str, params: Mapping[str, Any] | None = None
