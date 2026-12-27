@@ -33,7 +33,13 @@ export function TeamLogo({ team, size = "sm" }: { team: Team; size?: keyof typeo
       testID={showImage ? `logo-${team.id}` : `initials-${team.id}`}
     >
       {showImage ? (
-        <Image source={{ uri }} className={s.image} resizeMode="contain" onError={() => setFailed(uri)} />
+        <Image
+          source={{ uri }}
+          className={s.image}
+          resizeMode="contain"
+          onError={() => setFailed(uri)}
+          testID={`logo-image-${team.id}`}
+        />
       ) : (
         // taille plafonnée pour rester dans le cercle quand le texte est agrandi
         <Text className={`${s.text} text-foreground`} maxFontSizeMultiplier={s.max}>
