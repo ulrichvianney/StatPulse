@@ -7,7 +7,7 @@ import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from "rea
 import { colors } from "@statpulse/ui-tokens";
 import { Segmented } from "@/components/chips";
 import { ForwardIcon } from "@/components/icons";
-import { LiveText, useAnnounce } from "@/components/live-text";
+import { LiveText, useAnnounce, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
 import { LoadingNote, SkeletonCard } from "@/components/states";
 import { SocialButtons, type SocialPending } from "@/components/social-sign-in";
@@ -182,8 +182,8 @@ function AuthForm() {
   const [password, setPassword] = useState("");
   const [birth, setBirth] = useState("");
   const [country, setCountry] = useState("FR");
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [error, setError, errorShown] = useLiveMessage();
+  const [info, setInfo, infoShown] = useLiveMessage();
   const [busy, setBusy] = useState(false);
   const [forgotBusy, setForgotBusy] = useState(false);
   const [pending, setPending] = useState<SocialPending | null>(null);
@@ -259,7 +259,7 @@ function AuthForm() {
         </Text>
         <Text className="font-body text-base text-soft">{t.account.profileBody}</Text>
         <ProfileFields birth={birth} setBirth={setBirth} country={country} setCountry={setCountry} />
-        {error ? <LiveText alert className="font-body text-md text-danger">{error}</LiveText> : null}
+        {error ? <LiveText key={errorShown} alert className="font-body text-md text-danger">{error}</LiveText> : null}
         <Button label={t.account.continue} onPress={finishSocial} busy={busy} />
         <Button label={t.account.cancel} onPress={() => setPending(null)} variant="secondary" />
       </View>
@@ -304,8 +304,8 @@ function AuthForm() {
           <Text className="font-body-semibold text-md text-primary underline">{t.account.forgot}</Text>
         </Pressable>
       ) : null}
-      {info ? <LiveText className="font-body text-md text-soft" testID="auth-info">{info}</LiveText> : null}
-      {error ? <LiveText alert className="font-body text-md text-danger" testID="auth-error">{error}</LiveText> : null}
+      {info ? <LiveText key={infoShown} className="font-body text-md text-soft" testID="auth-info">{info}</LiveText> : null}
+      {error ? <LiveText key={errorShown} alert className="font-body text-md text-danger" testID="auth-error">{error}</LiveText> : null}
       <Button label={mode === "register" ? t.account.submitRegister : t.account.submitLogin} onPress={submit} busy={busy} testID="auth-submit" />
       <SocialButtons
         locale={locale}
@@ -329,7 +329,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
   const me = useSessionStore((s) => s.me);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, errorShown] = useLiveMessage();
   if (!me) return <Loading />;
   const vip = me.entitlements.find((e) => e.active);
   const who = me.email ?? me.providers.map((p) => t.account.providers[p]).join(", ");
@@ -386,7 +386,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
               {t.account.deletion.title}
             </Text>
             <Text className="font-body text-md text-soft">{t.account.deletion.body}</Text>
-            {error ? <LiveText alert className="font-body text-md text-danger">{error}</LiveText> : null}
+            {error ? <LiveText key={errorShown} alert className="font-body text-md text-danger">{error}</LiveText> : null}
             <Button label={t.account.deletion.confirm} variant="danger" busy={busy} onPress={remove} testID="delete-confirm" />
             <Button label={t.account.cancel} variant="secondary" onPress={() => setConfirming(false)} />
           </>
@@ -399,7 +399,8 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
 function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <View className="flex-row items-center gap-3 border-t border-border pt-3">
-      <View className="flex-1 gap-0.5">
+      {/* lu par l'interrupteur (libellé et indication) : un seul arrêt, sans répétition */}
+      <View className="flex-1 gap-0.5" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <Text className="font-body-semibold text-md text-foreground">{label}</Text>
         <Text className="font-body text-sm text-muted">{hint}</Text>
       </View>
@@ -422,11 +423,11 @@ const PUSH_MESSAGE: Record<Exclude<PushResult, "registered">, "denied" | "unconf
   error: "error",
 };
 
-function NotificationSettings() {
+export function NotificationSettings() {
   const t = useMessages();
   const locale = useLocale();
   const prefs = useNotificationPreferences();
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage, messageShown] = useLiveMessage();
 
   const update = async (patch: Partial<{ followed_updates: boolean; new_predictions: boolean }>) => {
     if (!prefs.data) return;
@@ -471,7 +472,11 @@ function NotificationSettings() {
           <SkeletonCard lines={2} />
         </View>
       )}
-      {message ? <Text className="font-body text-sm text-warning">{message}</Text> : null}
+      {message ? (
+        <LiveText key={messageShown} alert className="font-body text-sm text-warning" testID="notifications-message">
+          {message}
+        </LiveText>
+      ) : null}
     </View>
   );
 }
@@ -482,11 +487,11 @@ const PAUSES = [
   { key: "pauseMonth", days: 30 },
 ] as const;
 
-function ResponsibleGaming() {
+export function ResponsibleGaming() {
   const t = useMessages();
   const locale = useLocale();
   const rg = useResponsibleGaming();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, errorShown] = useLiveMessage();
   const r = t.account.responsible;
   // texte agrandi : le plafond passe sous son libellé et les pauses s'empilent, plutôt que
   // de couper « Notifications » ou « 30 jours » au milieu
@@ -506,8 +511,11 @@ function ResponsibleGaming() {
   const cap = rg.data?.daily_notification_cap ?? 0;
   const pausedUntil = rg.data?.paused ? rg.data.paused_until : null;
   const capText = cap === 0 ? r.capNone : fill(r.capValue, { n: cap });
-  // valeur réglée avec − et + : lue par TalkBack (région live), annoncée à VoiceOver
-  useAnnounce(rg.data ? `${r.cap} : ${capText}` : null, { initial: false });
+  const pausedText = pausedUntil ? fill(r.pausedUntil, { date: shortDateTime(pausedUntil, locale) }) : null;
+  // valeurs réglées (− et +, pause) : lues par TalkBack (région live), annoncées à VoiceOver ;
+  // pas à l'ouverture de l'écran (`initial: false`), "" = chargé, sans pause en cours
+  useAnnounce(rg.data ? fill(r.capSpoken, { label: r.cap, value: capText }) : null, { initial: false });
+  useAnnounce(rg.data ? (pausedText ?? "") : null, { initial: false });
   return (
     <View className="gap-3 rounded-card border border-border bg-surface p-4" testID="responsible-gaming">
       <Text accessibilityRole="header" className="font-body-semibold text-base text-foreground">
@@ -549,9 +557,9 @@ function ResponsibleGaming() {
                 </Pressable>
               ))}
             </View>
-            {pausedUntil ? (
-              <Text className="font-body text-sm text-primary" testID="paused-until">
-                {fill(r.pausedUntil, { date: shortDateTime(pausedUntil, locale) })}
+            {pausedText ? (
+              <Text className="font-body text-sm text-primary" accessibilityLiveRegion="polite" testID="paused-until">
+                {pausedText}
               </Text>
             ) : null}
             <Text className="font-body text-xs text-faint">{r.pauseNote}</Text>
@@ -563,7 +571,7 @@ function ResponsibleGaming() {
           <SkeletonCard lines={2} />
         </View>
       )}
-      {error ? <LiveText alert className="font-body text-sm text-warning">{error}</LiveText> : null}
+      {error ? <LiveText key={errorShown} alert className="font-body text-sm text-warning">{error}</LiveText> : null}
       <Text className="font-body text-sm text-soft">{r.help}</Text>
       <Pressable accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(HELP_URL)} className="min-h-11 justify-center">
         <Text className="font-body-semibold text-md text-primary">{r.helpLink}</Text>

@@ -10,14 +10,15 @@ import { useFollows } from "@/lib/queries";
 import { useSessionStore } from "@/lib/session";
 import { useLocale, useMessages } from "@/stores/locale";
 import { BellIcon } from "./icons";
-import { LiveText } from "./live-text";
+import { LiveText, useLiveMessage } from "./live-text";
 
 export function FollowButton({ fixtureId }: { fixtureId: number }) {
   const t = useMessages();
   const locale = useLocale();
   const signed = useSessionStore((s) => s.status === "signed");
   const follows = useFollows();
-  const [message, setMessage] = useState<string | null>(null);
+  // relu à chaque essai, même identique (« Connectez-vous » deux fois de suite)
+  const [message, setMessage, messageShown] = useLiveMessage();
   const [busy, setBusy] = useState(false);
   const following = follows.data?.fixture_ids.includes(fixtureId) ?? false;
 
@@ -66,7 +67,11 @@ export function FollowButton({ fixtureId }: { fixtureId: number }) {
           {following ? t.follow.following : t.follow.follow}
         </Text>
       </Pressable>
-      {message ? <LiveText className="text-center font-body text-sm text-muted">{message}</LiveText> : null}
+      {message ? (
+        <LiveText key={messageShown} className="text-center font-body text-sm text-muted">
+          {message}
+        </LiveText>
+      ) : null}
     </View>
   );
 }

@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import type * as ReactNative from "react-native";
-import { AccessibilityInfo, Platform } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, Text } from "react-native";
 import { ApiError } from "@/lib/api";
 import { isLargeText, STACK_FONT_SCALE } from "@/lib/text-scale";
 import { useMetaStore } from "@/stores/meta";
 import { Segmented } from "./chips";
 import { DemoBanner } from "./demo-banner";
-import { LiveText, useAnnounce } from "./live-text";
+import { LiveText, useAnnounce, useLiveMessage } from "./live-text";
 import { probabilitiesLabel, widthClass } from "./probability-bar";
-import { EmptyState, ErrorState, LoadingNote, SkeletonList, SLOW_AFTER_MS } from "./states";
+import { EmptyState, ErrorState, LoadingNote, OfflineNotice, SkeletonList, SLOW_AFTER_MS } from "./states";
 import { TAB_LABEL_MAX_SCALE, TabLabel } from "./tab-label";
 
 describe("bandeau démo", () => {
@@ -119,21 +119,41 @@ describe("états", () => {
 });
 
 describe("annonces aux lecteurs d'écran", () => {
-  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-  afterEach(() => announce.mockClear());
+  let announce: jest.SpyInstance;
+  beforeEach(() => {
+    // déjà une fonction simulée du préréglage React Native : spyOn la reprend avec les appels
+    // des tests précédents, d'où la remise à zéro
+    announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    announce.mockClear();
+  });
+  afterEach(() => announce.mockRestore());
 
   function Value({ text }: { text: string | null }) {
     useAnnounce(text, { initial: false });
     return null;
   }
 
-  it("iOS : une erreur ou un message d'état est annoncé à VoiceOver (pas de région live)", async () => {
+  it("iOS : une erreur ou un message d'état est annoncé une fois à VoiceOver (pas de région live)", async () => {
     expect(Platform.OS).toBe("ios"); // préréglage jest-expo
     await render(<ErrorState error={new TypeError("Network request failed")} onRetry={() => undefined} />);
+    expect(announce).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenCalledWith("Impossible de joindre le serveur.");
     await render(<LiveText alert>Adresse e-mail invalide.</LiveText>);
+    expect(announce).toHaveBeenCalledTimes(2);
     expect(announce).toHaveBeenLastCalledWith("Adresse e-mail invalide.");
     expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("Android : aucune annonce en plus, la région live du texte s'en charge (pas de double lecture)", async () => {
+    const os = jest.replaceProperty(Platform, "OS", "android");
+    try {
+      await render(<ErrorState error={new TypeError("Network request failed")} onRetry={() => undefined} />);
+      await render(<LiveText alert>Adresse e-mail invalide.</LiveText>);
+      expect(announce).not.toHaveBeenCalled();
+      expect(screen.getByText("Adresse e-mail invalide.").props.accessibilityLiveRegion).toBe("assertive");
+    } finally {
+      os.restore();
+    }
   });
 
   it("une valeur réglée est annoncée quand elle change, pas quand elle se charge", async () => {
@@ -141,7 +161,69 @@ describe("annonces aux lecteurs d'écran", () => {
     await rerender(<Value text="Plafond : aucun" />);
     expect(announce).not.toHaveBeenCalled();
     await rerender(<Value text="Plafond : 1 par jour" />);
+    expect(announce).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenCalledWith("Plafond : 1 par jour");
+  });
+
+  it("chargée sans rien à dire (\"\"), puis réglée : la nouvelle valeur est annoncée", async () => {
+    const { rerender } = await render(<Value text={null} />);
+    await rerender(<Value text="" />);
+    expect(announce).not.toHaveBeenCalled();
+    await rerender(<Value text="Pause jusqu'au 28 déc. : aucune notification." />);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("la même erreur deux fois de suite est relue", async () => {
+    function Form() {
+      const [error, setError, shown] = useLiveMessage();
+      const send = () => {
+        setError(null);
+        setError("Adresse e-mail invalide.");
+      };
+      return (
+        <>
+          <Pressable accessibilityRole="button" onPress={send}>
+            <Text>Envoyer</Text>
+          </Pressable>
+          {error ? (
+            <LiveText key={shown} alert>
+              {error}
+            </LiveText>
+          ) : null}
+        </>
+      );
+    }
+    await render(<Form />);
+    await fireEvent.press(screen.getByRole("button", { name: "Envoyer" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Envoyer" }));
+    expect(announce).toHaveBeenCalledTimes(2);
+  });
+
+  it("hors ligne : une seule annonce, quel que soit le nombre d'écrans montés ; le retour en ligne réarme", async () => {
+    const netinfo = jest.requireMock<{ useNetInfo: jest.Mock }>("@react-native-community/netinfo");
+    const online = netinfo.useNetInfo();
+    // un élément neuf à chaque rendu : le même objet JSX ne referait pas le rendu des bandeaux
+    const screens = () => (
+      <>
+        <OfflineNotice />
+        <OfflineNotice />
+      </>
+    );
+    try {
+      netinfo.useNetInfo.mockReturnValue({ ...online, isConnected: false });
+      const { rerender } = await render(screens());
+      expect(screen.getAllByText(/Hors ligne/)).toHaveLength(2);
+      expect(announce).toHaveBeenCalledTimes(1);
+      netinfo.useNetInfo.mockReturnValue(online);
+      await rerender(screens());
+      netinfo.useNetInfo.mockReturnValue({ ...online, isConnected: false });
+      await rerender(screens());
+      expect(announce).toHaveBeenCalledTimes(2);
+      netinfo.useNetInfo.mockReturnValue(online);
+      await rerender(screens()); // réarme pour les tests suivants
+    } finally {
+      netinfo.useNetInfo.mockReturnValue(online);
+    }
   });
 });
 

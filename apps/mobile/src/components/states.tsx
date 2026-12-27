@@ -96,12 +96,25 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => 
   );
 }
 
+// Chaque écran monté (onglets visités, pile) a son bandeau, mais VoiceOver n'entend la perte de
+// connexion qu'une fois : le premier bandeau qui la voit l'annonce, le retour en ligne réarme.
+let offlineAnnounced = false;
+
 /** Bandeau discret quand l'appareil est hors ligne (les données du cache restent affichées). */
 export function OfflineNotice() {
   const t = useMessages();
   const { isConnected } = useNetInfo();
-  useAnnounce(isConnected === false ? t.common.offline : null);
-  if (isConnected !== false) return null;
+  const offline = isConnected === false;
+  useEffect(() => {
+    if (!offline) {
+      offlineAnnounced = false;
+      return;
+    }
+    if (offlineAnnounced || Platform.OS !== "ios") return;
+    offlineAnnounced = true;
+    AccessibilityInfo.announceForAccessibility(t.common.offline);
+  }, [offline, t.common.offline]);
+  if (!offline) return null;
   return (
     <View
       className="flex-row items-center gap-2 rounded-md border border-border bg-surface px-3 py-2"
