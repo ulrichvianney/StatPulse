@@ -5,7 +5,7 @@ s'ajoute ici (ou en base) sans toucher au client.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 
 
 @dataclass(frozen=True)
@@ -45,3 +45,8 @@ ODDS_BET_MATCH_WINNER = 1
 def api_sports_season(day: date) -> int:
     """Saison API-Sports (année de début) d'une date : août à juin, bascule au 1er juillet."""
     return day.year if day.month >= 7 else day.year - 1
+
+
+def season_start(season: int) -> datetime:
+    """Début d'une saison API-Sports (bascule au 1er juillet, UTC), fin de la précédente."""
+    return datetime(season, 7, 1, tzinfo=UTC)

@@ -12,7 +12,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -102,12 +102,13 @@ class ApiSportsProvider(Provider):
         base_url: str = API_SPORTS_BASE_URL,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         retry_waits: Sequence[float] = RETRY_WAITS,
+        timeout: float = 30.0,
     ) -> None:
         self._key = api_key
         self._store = store
         self._quota = quota
         self.plan = plan
-        self._http = http or httpx.AsyncClient(base_url=base_url, timeout=30.0)
+        self._http = http or httpx.AsyncClient(base_url=base_url, timeout=timeout)
         self._sleep = sleep
         self._retry_waits = tuple(retry_waits)
 
@@ -355,6 +356,15 @@ class ApiSportsProvider(Provider):
 
         Usage interne seulement (CLV) : jamais affichées dans l'app ni sur le site.
         """
-        return await self.fetch(
-            "/odds", {"fixture": fixture, "bet": bet, "page": page}, max_age=max_age
-        )
+        return await self.fetch("/odds", self.odds_params(fixture, bet, page), max_age=max_age)
+
+    @staticmethod
+    def odds_params(fixture: int, bet: int | None = None, page: int = 1) -> dict[str, Any]:
+        return {"fixture": fixture, "bet": bet, "page": page}
+
+    async def fetched_at(
+        self, endpoint: str, params: Mapping[str, Any] | None = None
+    ) -> datetime | None:
+        """Heure à laquelle la réponse en cache de cette requête a été reçue du fournisseur
+        (celle qu'une lecture vient de rendre, qu'elle sorte du cache ou du réseau)."""
+        return await self._store.fetched_at(self.name, endpoint, normalize_params(params))
