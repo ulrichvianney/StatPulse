@@ -549,6 +549,8 @@ function FeedbackEntry() {
     <Link href="/feedback" asChild>
       <Pressable
         accessibilityRole="button"
+        // libellé seul : sinon le texte enfant et l'indication liraient deux fois la même phrase
+        accessibilityLabel={f.entry}
         accessibilityHint={f.entryHint}
         testID="feedback-entry"
         className="min-h-12 flex-row items-center gap-3 rounded-card border border-border bg-surface p-4 active:bg-raised"

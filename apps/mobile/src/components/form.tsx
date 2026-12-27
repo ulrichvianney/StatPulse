@@ -28,12 +28,15 @@ export function Button({
   label,
   onPress,
   busy,
+  disabled,
   variant = "primary",
   testID,
 }: {
   label: string;
   onPress: () => void;
   busy?: boolean;
+  /** inactif sans indicateur (pendant une autre action) */
+  disabled?: boolean;
   variant?: "primary" | "secondary" | "danger";
   testID?: string;
 }) {
@@ -43,16 +46,17 @@ export function Button({
     danger: "border border-danger bg-surface",
   }[variant];
   const text = { primary: "text-on-primary", secondary: "text-foreground", danger: "text-danger" }[variant];
+  const off = !!busy || !!disabled;
   return (
     <Pressable
       onPress={onPress}
-      disabled={busy}
+      disabled={off}
       testID={testID}
       accessibilityRole="button"
       // libellé explicite : sans lui, TalkBack n'annonce que « occupé » pendant l'envoi
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !!busy, busy: !!busy }}
-      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-pill px-5 ${style} ${busy ? "opacity-80" : "active:opacity-80"}`}
+      accessibilityState={{ disabled: off, busy: !!busy }}
+      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-pill px-5 ${style} ${off ? "opacity-80" : "active:opacity-80"}`}
     >
       {busy ? <ActivityIndicator size="small" color={variant === "primary" ? colors.onPrimary : colors.foreground} testID={testID ? `${testID}-busy` : undefined} /> : null}
       <Text className={`font-body-bold text-base ${text}`}>{label}</Text>
@@ -64,24 +68,27 @@ export function Checkbox({
   label,
   hint,
   checked,
+  disabled = false,
   onChange,
   testID,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
   testID?: string;
 }) {
   return (
     <Pressable
       onPress={() => onChange(!checked)}
+      disabled={disabled}
       testID={testID}
       accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
+      accessibilityState={{ checked, disabled }}
       accessibilityLabel={label}
       accessibilityHint={hint}
-      className="min-h-12 flex-row items-start gap-3 py-1"
+      className={`min-h-12 flex-row items-start gap-3 py-1 ${disabled ? "opacity-80" : ""}`}
     >
       <View className={`mt-0.5 h-6 w-6 items-center justify-center rounded-bar border-2 ${checked ? "border-primary bg-primary" : "border-border-strong bg-surface"}`}>
         {checked ? <CheckIcon size={16} color={colors.onPrimary} strokeWidth={3} /> : null}

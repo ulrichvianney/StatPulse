@@ -1,21 +1,25 @@
 // Donner un avis (depuis Compte) : message, capture facultative avec accord explicite, version
 // de l'app. Rien ne part sans « Envoyer », et la capture seulement si la case est cochée.
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { Button, Checkbox } from "@/components/form";
 import { BackIcon } from "@/components/icons";
 import { LiveText, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
-import { appVersion, MAX_MESSAGE, pickScreenshot, platform, type Screenshot, sendFeedback } from "@/lib/feedback";
+import { appVersion, discardScreenshot, MAX_MESSAGE, pickScreenshot, platform, type Screenshot, sendFeedback } from "@/lib/feedback";
+import { decimal } from "@/lib/format";
 import { fill } from "@/lib/messages";
 import { useSessionStore } from "@/lib/session";
-import { useMessages } from "@/stores/locale";
+import { useLargeText } from "@/lib/text-scale";
+import { useLocale, useMessages } from "@/stores/locale";
 
 export default function FeedbackScreen() {
   const t = useMessages();
   const f = t.account.feedback;
+  const locale = useLocale();
+  const stacked = useLargeText();
   const status = useSessionStore((s) => s.status);
   const [message, setMessage] = useState("");
   const [screenshot, setScreenshot] = useState<Screenshot | null>(null);
@@ -25,6 +29,10 @@ export default function FeedbackScreen() {
   // relu à chaque nouvel affichage, même si le même refus revient (live-text.tsx)
   const [error, setError, errorShown] = useLiveMessage();
   const [sent, setSent] = useState(false);
+
+  // la copie laissée par le sélecteur dans le cache de l'app part dès que l'image n'est plus
+  // jointe : remplacée, retirée, envoyée, ou écran quitté
+  useEffect(() => () => discardScreenshot(screenshot), [screenshot]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/account"));
 
@@ -51,7 +59,7 @@ export default function FeedbackScreen() {
     if (!message.trim()) return setError(f.errors.empty);
     if (screenshot && !consent) return setError(f.errors.consent);
     setBusy(true);
-    const result = await sendFeedback(message, screenshot);
+    const result = await sendFeedback(message, screenshot && consent ? { screenshot, consent: true } : null);
     setBusy(false);
     if (result === "sent") {
       setSent(true);
@@ -59,9 +67,19 @@ export default function FeedbackScreen() {
       remove();
       return;
     }
-    const errors = { tooMany: f.errors.tooMany, unreadable: f.errors.unreadable, signedOut: f.signIn, network: t.common.networkError, error: f.errors.generic };
+    const errors = {
+      tooMany: f.errors.tooMany,
+      tooManyScreenshots: f.errors.tooManyScreenshots,
+      slowDown: f.errors.slowDown,
+      unreadable: f.errors.unreadable,
+      tooBig: f.errors.tooBig,
+      signedOut: f.signIn,
+      network: t.common.networkError,
+      error: f.errors.generic,
+    };
     setError(errors[result]);
   };
+  const count = { n: decimal(message.length, locale, 0), max: decimal(MAX_MESSAGE, locale, 0) };
 
   return (
     <Screen>
@@ -71,7 +89,7 @@ export default function FeedbackScreen() {
       <Text accessibilityRole="header" className="font-display text-3xl text-foreground">
         {f.title}
       </Text>
-      {status !== "signed" ? (
+      {status === "loading" ? null : status !== "signed" ? (
         <Text className="font-body text-base text-soft">{f.signIn}</Text>
       ) : sent ? (
         <View className="gap-3">
@@ -90,6 +108,7 @@ export default function FeedbackScreen() {
               accessibilityLabel={f.message}
               value={message}
               onChangeText={setMessage}
+              editable={!busy}
               maxLength={MAX_MESSAGE}
               multiline
               textAlignVertical="top"
@@ -98,23 +117,26 @@ export default function FeedbackScreen() {
               testID="feedback-message"
               className="min-h-36 rounded-md border border-border bg-raised p-3 font-body text-base text-foreground"
             />
-            <Text className="self-end font-body text-xs text-faint">{fill(f.counter, { n: message.length, max: MAX_MESSAGE })}</Text>
+            <Text className="self-end font-body text-xs text-faint" accessibilityLabel={fill(f.counterSpoken, count)} testID="feedback-counter">
+              {fill(f.counter, count)}
+            </Text>
           </View>
 
           <View className="gap-3 rounded-card border border-border bg-surface p-4">
             {screenshot ? (
               <>
-                <View className="flex-row gap-3">
-                  <Image source={{ uri: screenshot.uri }} resizeMode="contain" accessibilityLabel={f.preview} accessibilityIgnoresInvertColors className="h-44 w-24 rounded-md bg-raised" testID="feedback-preview" />
-                  <View className="flex-1 justify-center gap-2">
-                    <Button label={f.replace} variant="secondary" busy={picking} onPress={attach} />
-                    <Button label={f.remove} variant="secondary" onPress={remove} testID="feedback-remove" />
+                {/* texte agrandi : aperçu puis boutons, l'un sous l'autre */}
+                <View className={stacked ? "gap-3" : "flex-row gap-3"}>
+                  <Image source={{ uri: screenshot.uri }} resizeMode="contain" alt={f.preview} accessibilityIgnoresInvertColors className="h-44 w-24 rounded-md bg-raised" testID="feedback-preview" />
+                  <View className={stacked ? "gap-2" : "flex-1 justify-center gap-2"}>
+                    <Button label={f.replace} variant="secondary" busy={picking} disabled={busy} onPress={attach} testID="feedback-replace" />
+                    <Button label={f.remove} variant="secondary" disabled={busy || picking} onPress={remove} testID="feedback-remove" />
                   </View>
                 </View>
-                <Checkbox label={f.consent} hint={f.consentHint} checked={consent} onChange={setConsent} testID="feedback-consent" />
+                <Checkbox label={f.consent} hint={f.consentHint} checked={consent} disabled={busy} onChange={setConsent} testID="feedback-consent" />
               </>
             ) : (
-              <Button label={f.attach} variant="secondary" busy={picking} onPress={attach} testID="feedback-attach" />
+              <Button label={f.attach} variant="secondary" busy={picking} disabled={busy} onPress={attach} testID="feedback-attach" />
             )}
           </View>
 
@@ -125,7 +147,7 @@ export default function FeedbackScreen() {
             </LiveText>
           ) : null}
           {/* l'appui lance l'envoi sans l'attendre : l'indicateur s'affiche aussitôt */}
-          <Button label={f.send} onPress={() => void submit()} busy={busy} testID="feedback-send" />
+          <Button label={f.send} onPress={() => void submit()} busy={busy} disabled={picking} testID="feedback-send" />
         </View>
       )}
     </Screen>
