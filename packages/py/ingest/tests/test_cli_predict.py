@@ -151,3 +151,14 @@ def test_demo_chain_is_refused_in_production(monkeypatch: pytest.MonkeyPatch) ->
         result = runner.invoke(cli.app, args)
         assert result.exit_code == 2, result.output
         assert "Mode démo désactivé sur ce serveur" in result.output
+    # `ledger verify` sans option : seulement la chaîne de production
+    modes: list[str] = []
+
+    def record(job: Any, mode: str | None = None, **_: Any) -> Any:
+        modes.append(str(mode))
+        return ledger.VerifyReport(ok=True, checked=3, sealed_days_checked=1)
+
+    monkeypatch.setattr(cli, "_run", record)
+    result = runner.invoke(cli.app, ["ledger", "verify"])
+    assert result.exit_code == 0 and modes == ["normal"], result.output
+    assert "Journal production intact" in result.output

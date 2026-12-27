@@ -10,7 +10,9 @@ Contrôles, sur la chaîne de production et en heure réelle :
 
 Chaque problème a une clé stable : alerte à la première détection, rappel au plus toutes les
 `ALERT_REPEAT_HOURS` tant qu'il dure, message « résolu » quand il disparaît (état dans Redis).
-Les alertes partent par e-mail (`ALERT_EMAIL_TO`, SMTP de docs/adr/0014) et par Telegram.
+Les alertes partent par e-mail (`ALERT_EMAIL_TO`, SMTP de docs/adr/0014) et par Telegram, chaque
+voie indépendamment ; tant qu'aucune n'a abouti, l'alerte repart au passage suivant. Essai des
+voies : `python -m statpulse_worker.watchdog --test`.
 
 Enfin, battement de cœur vers `MONITOR_HEARTBEAT_URL` : s'il cesse (worker, Beat, Redis, base
 ou serveur arrêtés), c'est le service externe qui alerte. Le battement signifie « la
@@ -19,6 +21,8 @@ surveillance tourne », pas « tout va bien » : les problèmes passent par les 
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import json
 import logging
 import shutil
@@ -33,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
 from statpulse_core.models import JobRun
-from statpulse_core.settings import Settings
+from statpulse_core.settings import Settings, get_settings
 from statpulse_providers import ProviderError
 from statpulse_providers.config import API_SPORTS_DEFAULT_DAILY_LIMIT
 from statpulse_providers.heartbeat import ping
@@ -71,6 +75,9 @@ class Outcome:
     new: list[Problem] = field(default_factory=list)
     repeated: list[Problem] = field(default_factory=list)
     resolved: list[str] = field(default_factory=list)
+    # écritures de l'état, appliquées par `commit` une fois l'alerte partie
+    saves: dict[str, dict[str, str]] = field(default_factory=dict)
+    drops: list[str] = field(default_factory=list)
 
     @property
     def any(self) -> bool:
@@ -318,7 +325,7 @@ class RedisAlertState:
 async def evaluate(
     problems: list[Problem], state: AlertState, now: datetime, repeat: timedelta
 ) -> Outcome:
-    """Nouveaux problèmes, rappels dus, problèmes résolus ; met l'état à jour."""
+    """Nouveaux problèmes, rappels dus, problèmes résolus. L'état ne change qu'avec `commit`."""
     active = await state.active()
     current = {p.key: p for p in problems}
     outcome = Outcome()
@@ -327,15 +334,23 @@ async def evaluate(
         seen = active.get(key)
         if seen is None:
             outcome.new.append(problem)
-            await state.save(key, {"first": stamp, "sent": stamp, "message": problem.message})
+            outcome.saves[key] = {"first": stamp, "sent": stamp, "message": problem.message}
         elif now - datetime.fromisoformat(seen["sent"]) >= repeat:
             outcome.repeated.append(problem)
-            await state.save(key, {**seen, "sent": stamp, "message": problem.message})
+            outcome.saves[key] = {**seen, "sent": stamp, "message": problem.message}
     for key, seen in active.items():
         if key not in current:
             outcome.resolved.append(seen.get("message", key))
-            await state.drop(key)
+            outcome.drops.append(key)
     return outcome
+
+
+async def commit(state: AlertState, outcome: Outcome) -> None:
+    """Enregistre l'alerte comme envoyée (à n'appeler que si une voie a abouti)."""
+    for key, value in outcome.saves.items():
+        await state.save(key, value)
+    for key in outcome.drops:
+        await state.drop(key)
 
 
 def compose(outcome: Outcome, now: datetime) -> tuple[str, str]:
@@ -365,13 +380,21 @@ async def notify(
     mailer: Mailer | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[str]:
-    """Envoie l'alerte par chaque voie configurée ; renvoie les voies utilisées."""
+    """Envoie l'alerte par chaque voie configurée ; renvoie celles qui ont abouti (une voie en
+    panne n'empêche pas l'autre)."""
     log.warning("%s\n%s", subject, body)  # aussi dans les logs du conteneur (aucune donnée perso)
     channels: list[str] = []
     smtp = SmtpMailer(settings)
     if settings.alert_email_to and (mailer is not None or smtp.configured):
-        await (mailer or smtp).send(Email(to=settings.alert_email_to, subject=subject, text=body))
-        channels.append("email")
+        email = Email(to=settings.alert_email_to, subject=subject, text=body)
+        try:
+            if mailer is not None:
+                await mailer.send(email)
+            else:
+                await smtp.send(email, strict=True)
+            channels.append("email")
+        except ProviderError as exc:
+            log.error("alerte e-mail non envoyée : %s", exc)
     token = settings.telegram_bot_token
     if token is not None and settings.telegram_chat_id:
         client = TelegramClient(
@@ -385,7 +408,7 @@ async def notify(
         finally:
             await client.aclose()
     if not channels:
-        log.error("alerte non envoyée : aucune voie configurée (ALERT_EMAIL_TO, TELEGRAM_*)")
+        log.error("alerte non envoyée : aucune voie n'a abouti (ALERT_EMAIL_TO, TELEGRAM_*)")
     return channels
 
 
@@ -416,6 +439,8 @@ async def run(
     if outcome.any:
         subject, body = compose(outcome, now)
         channels = await notify(settings, subject, body, mailer=mailer, transport=transport)
+        if channels:  # sinon, l'alerte repart au passage suivant
+            await commit(state, outcome)
     heartbeat = None
     if settings.monitor_heartbeat_url is not None:
         heartbeat = await ping(
@@ -431,3 +456,40 @@ async def run(
         "channels": channels,
         "heartbeat": heartbeat,
     }
+
+
+# --------------------------------------------------------------------------- essai des voies
+
+
+def main(
+    argv: list[str] | None = None, *, transport: httpx.AsyncBaseTransport | None = None
+) -> int:
+    """Alerte d'essai sur chaque voie configurée, à lancer sur le serveur une fois .env rempli :
+    `server/compose.sh exec worker python -m statpulse_worker.watchdog --test`."""
+    parser = argparse.ArgumentParser(
+        prog="python -m statpulse_worker.watchdog",
+        description="Surveillance d'exploitation StatPulse (docs/adr/0015).",
+    )
+    parser.add_argument(
+        "--test", action="store_true", help="envoie une alerte d'essai (e-mail, Telegram)"
+    )
+    args = parser.parse_args(argv)
+    if not args.test:
+        parser.print_help()
+        return 2
+    now = clock.real_now()
+    channels = asyncio.run(
+        notify(
+            get_settings(),
+            "StatPulse : alerte d'essai",
+            f"Surveillance StatPulse, {_when(now)}\n\n"
+            "Message d'essai : les alertes d'exploitation arrivent bien par cette voie.",
+            transport=transport,
+        )
+    )
+    print(f"Voies qui ont abouti : {', '.join(channels) or 'aucune'}")
+    return 0 if channels else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

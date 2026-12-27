@@ -19,7 +19,7 @@ from statpulse_core.models import JobRun, LedgerPublication, ProviderQuota
 from statpulse_core.settings import Settings
 from statpulse_providers import ProviderError
 from statpulse_providers.heartbeat import ping
-from statpulse_providers.mailer import OutboxMailer
+from statpulse_providers.mailer import Email, OutboxMailer, SmtpMailer
 from statpulse_providers.telegram import TelegramClient
 from statpulse_worker import scheduled, watchdog
 
@@ -54,16 +54,67 @@ async def test_alerts_are_sent_once_repeated_then_resolved() -> None:
     state = watchdog.MemoryAlertState()
     repeat = timedelta(hours=6)
     disk = watchdog.Problem("disk", "Disque : 85 % occupé (3,0 Go libres).")
-    first = await watchdog.evaluate([disk], state, NOW, repeat)
+
+    async def sent(problems: list[watchdog.Problem], at: datetime) -> watchdog.Outcome:
+        outcome = await watchdog.evaluate(problems, state, at, repeat)
+        await watchdog.commit(state, outcome)  # comme après un envoi réussi
+        return outcome
+
+    unsent = await watchdog.evaluate([disk], state, NOW, repeat)
+    assert [p.key for p in unsent.new] == ["disk"] and await state.active() == {}
+    first = await sent([disk], NOW)
     assert [p.key for p in first.new] == ["disk"] and first.any
-    quiet = await watchdog.evaluate([disk], state, NOW + timedelta(minutes=5), repeat)
+    quiet = await sent([disk], NOW + timedelta(minutes=5))
     assert not quiet.any  # pas de nouvel envoi avant le rappel
-    reminder = await watchdog.evaluate([disk], state, NOW + timedelta(hours=6), repeat)
+    reminder = await sent([disk], NOW + timedelta(hours=6))
     assert [p.key for p in reminder.repeated] == ["disk"]
-    resolved = await watchdog.evaluate([], state, NOW + timedelta(hours=7), repeat)
+    resolved = await sent([], NOW + timedelta(hours=7))
     assert resolved.resolved == [disk.message] and await state.active() == {}
     subject, body = watchdog.compose(resolved, NOW)
     assert subject == "StatPulse : problème(s) résolu(s)" and "Résolu :\n- Disque" in body
+
+
+class BrokenMailer:
+    """Faux expéditeur en panne (SMTP injoignable)."""
+
+    async def send(self, email: Email) -> None:
+        raise ProviderError("échec d'envoi d'e-mail : SMTPServerDisconnected")
+
+
+async def test_one_broken_channel_does_not_block_the_other() -> None:
+    settings = _settings(
+        alert_email_to="ops@example.org", telegram_bot_token=TOKEN, telegram_chat_id="42"
+    )
+    telegram = Recorder()
+    channels = await watchdog.notify(
+        settings, "s", "b", mailer=BrokenMailer(), transport=telegram.transport
+    )
+    assert channels == ["telegram"] and len(telegram.requests) == 1
+    down = Recorder(500).transport
+    assert await watchdog.notify(settings, "s", "b", mailer=BrokenMailer(), transport=down) == []
+
+
+async def test_strict_smtp_errors_are_raised_without_the_address() -> None:
+    email = Email(to="ops@example.org", subject="s", text="b")
+    with pytest.raises(ProviderError, match="SMTP non configuré"):
+        await SmtpMailer(_settings()).send(email, strict=True)
+    await SmtpMailer(_settings()).send(email)  # e-mails de l'app : journalisé, jamais levé
+    closed = _settings(smtp_host="127.0.0.1", smtp_port=1, email_from="no-reply@example.org")
+    with pytest.raises(ProviderError) as exc:
+        await SmtpMailer(closed).send(email, strict=True)
+    assert "ops@example.org" not in str(exc.value) and exc.value.__cause__ is None
+
+
+def test_test_command(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    telegram = Recorder()
+    configured = _settings(telegram_bot_token=TOKEN, telegram_chat_id="42")
+    monkeypatch.setattr(watchdog, "get_settings", lambda: configured)
+    assert watchdog.main(["--test"], transport=telegram.transport) == 0
+    assert "alerte d'essai" in json.loads(telegram.requests[0].content)["text"]
+    assert "Voies qui ont abouti : telegram" in capsys.readouterr().out
+    monkeypatch.setattr(watchdog, "get_settings", lambda: _settings())
+    assert watchdog.main(["--test"]) == 1  # aucune voie configurée
+    assert watchdog.main([]) == 2
 
 
 async def test_notify_uses_email_and_telegram_without_leaking_the_token() -> None:
@@ -234,3 +285,21 @@ async def test_full_pass_alerts_and_beats(migrated: tuple[AsyncEngine, str]) -> 
         transport=http.transport,
     )
     assert again["new"] == 0 and len(outbox.sent) == 1 and len(http.requests) == 2
+
+
+async def test_unsent_alert_is_retried_next_pass(migrated: tuple[AsyncEngine, str]) -> None:
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    settings = _settings(alert_email_to="ops@example.org", alert_disk_threshold=0.8)
+    state = watchdog.MemoryAlertState()
+    full = lambda _: (100, 90, 10)  # noqa: E731
+    failed = await watchdog.run(
+        sessions, settings, state, now=NOW, disk_usage=full, mailer=BrokenMailer()
+    )
+    assert failed["new"] == 1 and failed["channels"] == [] and await state.active() == {}
+    outbox = OutboxMailer()
+    retried = await watchdog.run(
+        sessions, settings, state, now=NOW + timedelta(minutes=5), disk_usage=full, mailer=outbox
+    )
+    assert retried["new"] == 1 and retried["channels"] == ["email"] and len(outbox.sent) == 1
+    assert set(await state.active()) == {"disk"}
