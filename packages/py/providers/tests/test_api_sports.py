@@ -305,6 +305,54 @@ async def test_detect_plan_uses_status_without_cache_or_count(
     assert await env.provider.detect_plan() is Plan.FREE
 
 
+async def test_refresh_status_adopts_plan_and_daily_limit(
+    make_env: Any, api: respx.MockRouter
+) -> None:
+    env: Env = await make_env(Plan.FREE, limit=100)  # configuration restée sur le plan gratuit
+    api.get("/status").mock(return_value=httpx.Response(200, json=load("status_pro.json")))
+    status = await env.provider.refresh_status()
+    assert (status.plan, status.plan_name, status.active) == (Plan.PRO, "Pro", True)
+    assert (status.used_today, status.limit_day) == (12, 7500)
+    assert env.provider.plan is Plan.PRO
+    quota = await env.quota()
+    assert quota is not None
+    assert (quota.calls_counted, quota.daily_limit, quota.last_remaining) == (0, 7500, 7488)
+    assert await env.provider._quota.remaining() == (7488, 7500)  # noqa: SLF001
+    assert "Synthetic" not in repr(status)  # ni nom ni e-mail du titulaire
+
+
+async def test_inactive_subscription_counts_as_free(make_env: Any, api: respx.MockRouter) -> None:
+    env: Env = await make_env(Plan.PRO, limit=7500)
+    body = load("status_pro.json")
+    body["response"]["subscription"]["active"] = False
+    api.get("/status").mock(return_value=httpx.Response(200, json=body))
+    assert (await env.provider.refresh_status()).plan is Plan.FREE
+    with pytest.raises(PlanLimitError):
+        await env.provider.fixtures(ids=[1])
+
+
+@pytest.mark.parametrize("name", [None, "", "  "])
+async def test_unknown_plan_name_keeps_the_configured_plan(
+    make_env: Any, api: respx.MockRouter, name: str | None
+) -> None:
+    env: Env = await make_env(Plan.FREE)
+    body = load("status_pro.json")
+    body["response"]["subscription"]["plan"] = name  # rien ne prouve un plan payant
+    api.get("/status").mock(return_value=httpx.Response(200, json=body))
+    assert await env.provider.detect_plan() is Plan.FREE
+    env.provider.plan = Plan.PRO
+    assert await env.provider.detect_plan() is Plan.PRO
+
+
+async def test_odds_ask_a_single_market(make_env: Any, api: respx.MockRouter) -> None:
+    env: Env = await make_env(Plan.PRO, limit=7500)
+    route = api.get("/odds").mock(
+        return_value=httpx.Response(200, json={"errors": [], "response": []})
+    )
+    await env.provider.odds(fixture=123, bet=1)
+    assert dict(route.calls.last.request.url.params) == {"bet": "1", "fixture": "123", "page": "1"}
+
+
 async def test_status_is_never_blocked_by_the_reserve(make_env: Any, api: respx.MockRouter) -> None:
     env: Env = await make_env()
     await _set_quota(env, counted=0, remaining=3)  # reste réel : 3 sur 100, sous la réserve

@@ -11,6 +11,7 @@ La clé n'est lue que dans l'en-tête de requête : jamais journalisée ni affic
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
 from typing import Any
@@ -44,6 +45,32 @@ RETRY_WAITS = (10.0, 30.0, 60.0)
 class Plan(StrEnum):
     FREE = "free"
     PRO = "pro"
+
+
+@dataclass(frozen=True)
+class AccountStatus:
+    """État du compte lu dans /status. Ni le nom ni l'e-mail du titulaire n'y sont repris."""
+
+    plan: Plan
+    plan_name: str
+    active: bool | None
+    ends_at: str | None
+    used_today: int | None
+    limit_day: int | None
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value: object) -> int | None:
+    """Compteur de /status (nombre JSON ou texte) ; None s'il est absent ou illisible."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(str(value))
+    except ValueError:
+        return None
 
 
 def _error_messages(errors: object) -> list[str]:
@@ -183,12 +210,52 @@ class ApiSportsProvider(Provider):
         return await self.fetch("/status", use_cache=False, counted=False, check_quota=False)
 
     async def detect_plan(self, body: dict[str, Any] | None = None) -> Plan:
-        """Lit le plan réel via /status (ou la réponse déjà obtenue) et l'adopte."""
+        """Lit le plan réel via /status (ou la réponse déjà obtenue) et l'adopte.
+
+        Tout plan payant donne accès à `ids` et à toutes les saisons ; un abonnement inactif
+        compte comme le plan gratuit (le fournisseur refuserait sinon les appels du plan Pro).
+        Un nom de plan absent ou vide ne prouve rien : le plan configuré est gardé.
+        """
         body = body if body is not None else await self.status()
-        response = body.get("response") or {}
-        plan_name = str((response.get("subscription") or {}).get("plan", "free")).lower()
-        self.plan = Plan.FREE if "free" in plan_name else Plan.PRO
+        subscription = _dict(_dict(body.get("response")).get("subscription"))
+        raw = subscription.get("plan")
+        plan_name = raw.strip().lower() if isinstance(raw, str) else ""
+        if subscription.get("active") is False or "free" in plan_name:
+            self.plan = Plan.FREE
+        elif plan_name:
+            self.plan = Plan.PRO
         return self.plan
+
+    async def refresh_status(self) -> AccountStatus:
+        """Lit /status, adopte le plan réel et relève le quota du jour (limite et consommé).
+
+        Ne consomme aucune requête et n'est jamais bloqué par la réserve. La limite relevée
+        remplace pour la journée UTC celle de la configuration (`API_SPORTS_DAILY_LIMIT`).
+        """
+        body = await self.status()
+        configured = self.plan
+        plan = await self.detect_plan(body)
+        response = _dict(body.get("response"))
+        subscription = _dict(response.get("subscription"))
+        requests = _dict(response.get("requests"))
+        used, limit = _count(requests.get("current")), _count(requests.get("limit_day"))
+        if limit is not None:
+            await self._quota.record_status(limit=limit, used=used)
+        if plan is not configured:
+            log.warning(
+                "api_sports : plan configuré %s, plan réel %s (adopté)",
+                configured.value,
+                plan.value,
+            )
+        active = subscription.get("active")
+        return AccountStatus(
+            plan=plan,
+            plan_name=str(subscription.get("plan") or "?"),
+            active=active if isinstance(active, bool) else None,
+            ends_at=str(subscription["end"]) if subscription.get("end") else None,
+            used_today=used,
+            limit_day=limit,
+        )
 
     def _check_season(self, season: int | None) -> None:
         if self.plan is Plan.FREE and season is not None and season not in FREE_PLAN_SEASONS:
@@ -200,14 +267,20 @@ class ApiSportsProvider(Provider):
     # --- endpoints ------------------------------------------------------------------
 
     async def leagues(
-        self, *, league: int | None = None, season: int | None = None
+        self,
+        *,
+        league: int | None = None,
+        season: int | None = None,
+        max_age: timedelta | None = None,
     ) -> dict[str, Any]:
         self._check_season(season)
-        return await self.fetch("/leagues", {"id": league, "season": season})
+        return await self.fetch("/leagues", {"id": league, "season": season}, max_age=max_age)
 
-    async def teams(self, *, league: int, season: int) -> dict[str, Any]:
+    async def teams(
+        self, *, league: int, season: int, max_age: timedelta | None = None
+    ) -> dict[str, Any]:
         self._check_season(season)
-        return await self.fetch("/teams", {"league": league, "season": season})
+        return await self.fetch("/teams", {"league": league, "season": season}, max_age=max_age)
 
     async def fixtures(
         self,
@@ -243,26 +316,45 @@ class ApiSportsProvider(Provider):
         self._check_season(season)
         return await self.fetch("/injuries", {"league": league, "season": season}, max_age=max_age)
 
-    async def players(self, *, team: int, season: int, page: int = 1) -> dict[str, Any]:
+    async def players(
+        self, *, team: int, season: int, page: int = 1, max_age: timedelta | None = None
+    ) -> dict[str, Any]:
         """Une page (20 joueurs) des statistiques d'une équipe. Par équipe, pas par ligue."""
         self._check_season(season)
         if self.plan is Plan.FREE and page > FREE_PLAN_MAX_PAGES:
             raise PlanLimitError(f"Plan gratuit : page ≤ {FREE_PLAN_MAX_PAGES} (demandé : {page})")
-        return await self.fetch("/players", {"team": team, "season": season, "page": page})
+        return await self.fetch(
+            "/players", {"team": team, "season": season, "page": page}, max_age=max_age
+        )
 
-    async def players_all(self, *, team: int, season: int) -> list[dict[str, Any]]:
+    async def players_all(
+        self, *, team: int, season: int, max_age: timedelta | None = None
+    ) -> list[dict[str, Any]]:
         """Toutes les pages accessibles (3 au plus sur le plan gratuit)."""
-        first = await self.players(team=team, season=season, page=1)
+        first = await self.players(team=team, season=season, page=1, max_age=max_age)
         pages = [first]
         total = int((first.get("paging") or {}).get("total", 1) or 1)
         if self.plan is Plan.FREE:
             total = min(total, FREE_PLAN_MAX_PAGES)
         for page in range(2, total + 1):
-            pages.append(await self.players(team=team, season=season, page=page))
+            pages.append(await self.players(team=team, season=season, page=page, max_age=max_age))
         return pages
 
     async def lineups(self, *, fixture: int) -> dict[str, Any]:
         return await self.fetch("/fixtures/lineups", {"fixture": fixture})
 
-    async def odds(self, *, fixture: int, page: int = 1) -> dict[str, Any]:
-        return await self.fetch("/odds", {"fixture": fixture, "page": page})
+    async def odds(
+        self,
+        *,
+        fixture: int,
+        bet: int | None = None,
+        page: int = 1,
+        max_age: timedelta | None = None,
+    ) -> dict[str, Any]:
+        """Cotes d'avant-match d'un match (`bet` : un seul marché, ex. 1 = 1N2).
+
+        Usage interne seulement (CLV) : jamais affichées dans l'app ni sur le site.
+        """
+        return await self.fetch(
+            "/odds", {"fixture": fixture, "bet": bet, "page": page}, max_age=max_age
+        )

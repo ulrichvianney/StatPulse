@@ -9,7 +9,7 @@ quota, une réponse en erreur n'est jamais mise en cache.
 | Module | Rôle |
 | --- | --- |
 | `base.py` | Interface `Provider` (`name`, `fetch`) : un futur fournisseur l'implémente |
-| `api_sports.py` | `ApiSportsProvider` : `status`, `leagues`, `teams`, `fixtures`, `injuries`, `players`, `lineups`, `odds` |
+| `api_sports.py` | `ApiSportsProvider` : `status`, `refresh_status`, `leagues`, `teams`, `fixtures` (dont `ids`), `injuries`, `players`, `lineups`, `odds` |
 | `cache.py` | `RawPayloadStore` : cache dans `raw_payloads`, hash des paramètres, détection de `errors` |
 | `quota.py` | `QuotaGuard` : compteur par jour UTC (`provider_quota`) et réserve |
 | `config.py` | Identifiants de compétitions (39, 140, 135, 78, 61, 2, 3), limites par plan |
@@ -24,7 +24,12 @@ quota, une réponse en erreur n'est jamais mise en cache.
   HTTP 429, ou message d'erreur contenant « request » et « limit », lève `QuotaExceeded`.
   Une limite par minute (`rateLimit`) lève `RateLimited` : réessayer plus tard.
 - **Plans** : gratuit = saisons 2022 à 2024, page ≤ 3, pas de `ids` (`PlanLimitError`
-  avant tout appel réseau). Pro = lots de 20 matchs avec `ids`. `detect_plan()` lit `/status`.
+  avant tout appel réseau). Pro = toutes les saisons, lots de 20 matchs avec `ids`.
+  `refresh_status()` lit `/status` (sans consommer de requête), adopte le plan réel (un
+  abonnement inactif compte comme gratuit) et relève le quota du jour : la limite lue remplace
+  `API_SPORTS_DAILY_LIMIT`, le consommé côté fournisseur corrige notre compteur. Le backfill
+  l'appelle avant de commencer ; `API_SPORTS_PLAN` n'est qu'une valeur de départ.
+- **Cotes** (`odds`, un marché à la fois avec `bet`) : usage interne (CLV), jamais affichées.
 - **Réseau** : en cas de coupure, nouvelles tentatives après 10 s, 30 s puis 60 s, puis
   `NetworkFailure`.
 - **Secret** : la clé n'est lue que pour l'en-tête `x-apisports-key`. Elle n'apparaît ni dans

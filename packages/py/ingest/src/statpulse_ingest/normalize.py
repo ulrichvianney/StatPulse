@@ -6,11 +6,12 @@ en UTC (règle 8). Les équipes passent par `TeamResolver` (jamais créées en s
 """
 
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import case, select
+from sqlalchemy import and_, case, func, null, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,11 +19,15 @@ from statpulse_core.models import (
     Absence,
     Competition,
     Fixture,
+    FixtureDetail,
     FixtureResult,
+    Lineup,
     Player,
     PlayerAlias,
+    PlayerMatchStat,
     PlayerSeasonStat,
     Season,
+    TeamMatchStat,
     utcnow,
 )
 from statpulse_ingest.resolver import TeamResolver
@@ -30,6 +35,10 @@ from statpulse_providers.config import CompetitionConfig
 
 PROVIDER = "api_sports"
 FINISHED = {"FT", "AET", "PEN"}
+# Statistiques d'équipe d'un match (`statistics[].statistics[].type`) : « Shots on Goal » est
+# le nombre de tirs cadrés chez API-Sports.
+STAT_SHOTS_ON_TARGET = "Shots on Goal"
+STAT_SHOTS_TOTAL = "Total Shots"
 # Finales de Ligue des champions (2) et de Ligue Europa (3) : jouées sur terrain neutre.
 NEUTRAL_FINAL_COMPETITIONS = {2, 3}
 
@@ -59,6 +68,24 @@ def _decimal(value: Any) -> Decimal | None:
         return Decimal(str(value)) if value not in (None, "") else None
     except InvalidOperation:
         return None
+
+
+def _int(value: Any) -> int | None:
+    """Entier d'une réponse (nombre ou texte) ; None s'il est absent ou illisible."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        return None
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 # --- compétitions et saisons ------------------------------------------------------------
@@ -116,16 +143,19 @@ async def season_id(session: AsyncSession, comp_id: int, year: int) -> int:
 async def ingest_league_seasons(
     session: AsyncSession, comp_id: int, body: dict[str, Any]
 ) -> Counter[str]:
-    """Saisons d'une compétition depuis `/leagues` (dates de début/fin, saison courante)."""
+    """Saisons d'une compétition depuis `/leagues` (dates, saison courante, couverture)."""
     counts: Counter[str] = Counter()
     for item in body.get("response") or []:
         for s in item.get("seasons") or []:
+            coverage = s.get("coverage")
             stmt = insert(Season).values(
                 competition_id=comp_id,
                 year=int(s["year"]),
                 start_date=_date(s.get("start")),
                 end_date=_date(s.get("end")),
                 is_current=bool(s.get("current")),
+                # NULL SQL et non `null` JSON, que COALESCE garderait
+                coverage=coverage if isinstance(coverage, dict) else null(),
             )
             stmt = stmt.on_conflict_do_update(
                 constraint="uq_seasons_competition_year",
@@ -133,11 +163,61 @@ async def ingest_league_seasons(
                     "start_date": stmt.excluded.start_date,
                     "end_date": stmt.excluded.end_date,
                     "is_current": stmt.excluded.is_current,
+                    # une réponse sans couverture ne l'efface pas
+                    "coverage": func.coalesce(stmt.excluded.coverage, Season.coverage),
                 },
             )
             await session.execute(stmt)
             counts["seasons"] += 1
     return counts
+
+
+# Couverture d'une saison (`/leagues` : `seasons[].coverage`) : chemins lus par le backfill.
+COVERAGE_PATHS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "details": (
+        ("fixtures", "statistics_fixtures"),
+        ("fixtures", "lineups"),
+        ("fixtures", "statistics_players"),
+    ),
+    "statistics": (("fixtures", "statistics_fixtures"),),
+    "lineups": (("fixtures", "lineups"),),
+    "match_players": (("fixtures", "statistics_players"),),
+    "injuries": (("injuries",),),
+    "players": (("players",),),
+    "odds": (("odds",),),
+}
+
+
+def covers(coverage: dict[str, Any] | None, what: str) -> bool | None:
+    """Le fournisseur couvre-t-il `what` pour cette saison ? None si on ne le sait pas.
+
+    Faux seulement si tous les indicateurs concernés sont explicitement faux : dans le doute,
+    on interroge le fournisseur.
+    """
+    if not coverage:
+        return None
+    flags: list[bool] = []
+    for path in COVERAGE_PATHS[what]:
+        node: Any = coverage
+        for key in path:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, bool):
+            flags.append(node)
+    if not flags:
+        return None
+    return any(flags)
+
+
+async def season_coverage(
+    session: AsyncSession, competition_api_id: int, year: int
+) -> dict[str, Any] | None:
+    return (
+        await session.execute(
+            select(Season.coverage)
+            .join(Competition, Competition.id == Season.competition_id)
+            .where(Competition.api_sports_id == competition_api_id, Season.year == year)
+        )
+    ).scalar_one_or_none()
 
 
 async def ingest_teams(
@@ -190,10 +270,22 @@ async def ingest_fixtures(
             "is_neutral": is_neutral_venue(int(league["id"]), league.get("round")),
         }
         stmt = insert(Fixture).values(**values)
+        # Une réponse plus ancienne (cache d'une autre route, backfill relancé) ne fait jamais
+        # repasser un match terminé en « à venir » ou « en cours » : son statut et son coup
+        # d'envoi restent ceux de la fin du match.
+        regress = and_(
+            Fixture.status.in_(sorted(FINISHED)), stmt.excluded.status.not_in(sorted(FINISHED))
+        )
         upsert = stmt.on_conflict_do_update(
             index_elements=["api_sports_id"],
             set_={
-                **{k: stmt.excluded[k] for k in values if k != "api_sports_id"},
+                **{
+                    k: stmt.excluded[k]
+                    for k in values
+                    if k not in ("api_sports_id", "status", "kickoff_at")
+                },
+                "status": case((regress, Fixture.status), else_=stmt.excluded.status),
+                "kickoff_at": case((regress, Fixture.kickoff_at), else_=stmt.excluded.kickoff_at),
                 "updated_at": utcnow(),
             },
         ).returning(Fixture.id)
@@ -230,7 +322,12 @@ async def ingest_fixtures(
 
 
 async def _player_ids(session: AsyncSession, players: list[dict[str, Any]]) -> dict[str, int]:
-    """Id interne par id API-Sports ; crée les joueurs inconnus (un joueur n'est pas une équipe)."""
+    """Id interne par id API-Sports ; crée les joueurs inconnus (un joueur n'est pas une équipe).
+
+    Un joueur sans identifiant (cas des compositions) est ignoré : rien ne permettrait de le
+    retrouver ensuite.
+    """
+    players = [p for p in players if p.get("id") is not None]
     wanted = {str(p["id"]) for p in players}
     found: dict[str, int] = {}
     rows = await session.execute(
@@ -299,10 +396,14 @@ async def ingest_injuries(
             counts["skipped_unmatched_team"] += 1
             continue
         p = item["player"]
+        player_id = players.get(str(p.get("id")))
+        if player_id is None:  # joueur sans identifiant : impossible à suivre
+            counts["skipped_player_without_id"] += 1
+            continue
         values = {
             "fixture_id": fixture_pk,
             "team_id": team_id,
-            "player_id": players[str(p["id"])],
+            "player_id": player_id,
             "type": p.get("type") or "Unknown",
             "reason": p.get("reason"),
             # figés à la première observation : jamais réécrits par on_conflict_do_update
@@ -339,6 +440,10 @@ async def ingest_players(
     items = body.get("response") or []
     players = await _player_ids(session, [i["player"] for i in items])
     for item in items:
+        player_id = players.get(str(_dict(item.get("player")).get("id")))
+        if player_id is None:  # joueur sans identifiant : impossible à suivre
+            counts["skipped_player_without_id"] += 1
+            continue
         counts["players"] += 1
         for stat in item.get("statistics") or []:
             league = stat.get("league") or {}
@@ -353,7 +458,7 @@ async def ingest_players(
                 continue
             games, goals = stat.get("games") or {}, stat.get("goals") or {}
             values = {
-                "player_id": players[str(item["player"]["id"])],
+                "player_id": player_id,
                 "team_id": team_id,
                 "season_id": await season_id(session, comp_id, int(league["season"])),
                 # « appearences » : orthographe de l'API
@@ -379,3 +484,284 @@ async def ingest_players(
             await session.execute(stmt)
             counts["season_stats"] += 1
     return counts
+
+
+# --- détail des matchs (plan Pro) -------------------------------------------------------
+
+
+def _team(team_of: dict[int, int], block: Any) -> int | None:
+    """Équipe interne d'un bloc du détail, par l'id fournisseur des deux équipes du match."""
+    ext = _int(_dict(_dict(block).get("team")).get("id"))
+    return None if ext is None else team_of.get(ext)
+
+
+def _player_entries(block: Any, *keys: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for key in keys:
+        out.extend(_dict(e) for e in _list(_dict(block).get(key)))
+    return out
+
+
+async def ingest_fixture_details(
+    session: AsyncSession,
+    body: dict[str, Any],
+    resolver: TeamResolver,
+    *,
+    requested: Sequence[int] = (),
+) -> Counter[str]:
+    """Détail de matchs (`/fixtures?ids=`, plan Pro) : tirs cadrés, compositions, stats joueurs.
+
+    Le match lui-même (statut, score) est d'abord mis à jour comme par `ingest_fixtures`. Chaque
+    match lu reçoit une ligne `fixture_details`, même vide ; un match demandé (`requested`, ids
+    API-Sports) mais absent de la réponse en reçoit une aussi, sans contenu, qui compte les
+    réponses d'affilée d'où il manquait : il est redemandé une fois, puis plus jamais.
+
+    Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et
+    `lineups.fetched_at` ; le moteur ne la voit qu'à partir du moment où nous l'avons eue.
+    """
+    counts = await ingest_fixtures(session, body, resolver)
+    items = [i for i in _list(body.get("response")) if isinstance(i, dict)]
+    wanted = {int(i["fixture"]["id"]) for i in items} | {int(r) for r in requested}
+    known = {
+        api_id: (pk, home, away, status)
+        for api_id, pk, home, away, status in (
+            await session.execute(
+                select(
+                    Fixture.api_sports_id,
+                    Fixture.id,
+                    Fixture.home_team_id,
+                    Fixture.away_team_id,
+                    Fixture.status,
+                ).where(Fixture.api_sports_id.in_(wanted))
+            )
+        ).all()
+    }
+    people = [
+        _dict(entry.get("player"))
+        for item in items
+        for block in [
+            *_list(item.get("lineups")),
+            *_list(item.get("players")),
+        ]
+        for entry in _player_entries(block, "startXI", "substitutes", "players")
+    ]
+    players = await _player_ids(session, people)
+    now = utcnow()
+    seen: set[int] = set()
+    for item in items:
+        fx, teams = _dict(item.get("fixture")), _dict(item.get("teams"))
+        found = known.get(int(fx["id"]))
+        if found is None:  # équipe non rapprochée : le match n'est pas en base
+            counts["details_skipped_unknown_fixture"] += 1
+            continue
+        pk, home, away, _ = found
+        seen.add(int(fx["id"]))
+        team_of: dict[int, int] = {}
+        for side, internal in (("home", home), ("away", away)):
+            ext = _int(_dict(teams.get(side)).get("id"))
+            if ext is not None:
+                team_of[ext] = internal
+        has_stats = await _team_match_stats(
+            session, pk, _list(item.get("statistics")), team_of, counts
+        )
+        has_lineups = await _lineups(
+            session, pk, _list(item.get("lineups")), team_of, players, now, counts
+        )
+        has_players = await _player_match_stats(
+            session, pk, _list(item.get("players")), team_of, players, counts
+        )
+        status = str(_dict(fx.get("status")).get("short") or "?")
+        await _mark_details(session, pk, status, has_stats, has_lineups, has_players, now)
+        counts["details"] += 1
+    for api_id in sorted({int(r) for r in requested} - seen):
+        found = known.get(api_id)
+        if found is not None:
+            await _mark_details(session, found[0], found[3], False, False, False, now, missing=True)
+            counts["details_missing_from_response"] += 1
+    return counts
+
+
+async def _mark_details(
+    session: AsyncSession,
+    fixture_pk: int,
+    status: str,
+    has_stats: bool,
+    has_lineups: bool,
+    has_players: bool,
+    now: datetime,
+    *,
+    missing: bool = False,
+) -> None:
+    """Marqueur du détail ; `missing` : demandé mais absent de la réponse (compté d'affilée)."""
+    stmt = insert(FixtureDetail).values(
+        fixture_id=fixture_pk,
+        fixture_status=status[:8],
+        has_statistics=has_stats,
+        has_lineups=has_lineups,
+        has_players=has_players,
+        missing_reads=1 if missing else 0,
+        first_fetched_at=now,
+        fetched_at=now,
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["fixture_id"],
+        set_={
+            "fixture_status": stmt.excluded.fixture_status,
+            # une relecture vide n'efface rien de ce qui est en base
+            "has_statistics": or_(FixtureDetail.has_statistics, stmt.excluded.has_statistics),
+            "has_lineups": or_(FixtureDetail.has_lineups, stmt.excluded.has_lineups),
+            "has_players": or_(FixtureDetail.has_players, stmt.excluded.has_players),
+            # absent encore : +1 ; présent dans la réponse : le compte repart de zéro
+            "missing_reads": case(
+                (stmt.excluded.missing_reads == 0, 0),
+                else_=FixtureDetail.missing_reads + 1,
+            ),
+            "fetched_at": stmt.excluded.fetched_at,
+        },
+    )
+    await session.execute(stmt)
+
+
+async def _team_match_stats(
+    session: AsyncSession,
+    fixture_pk: int,
+    blocks: list[Any],
+    team_of: dict[int, int],
+    counts: Counter[str],
+) -> bool:
+    """Tirs cadrés et tirs de chaque équipe ; vrai si un nombre de tirs cadrés au moins est lu."""
+    stored = False
+    for block in blocks:
+        team_id = _team(team_of, block)
+        if team_id is None:
+            counts["team_stats_skipped_team"] += 1
+            continue
+        values = {
+            str(s.get("type")): s.get("value")
+            for s in _list(_dict(block).get("statistics"))
+            if isinstance(s, dict)
+        }
+        sot, total = _int(values.get(STAT_SHOTS_ON_TARGET)), _int(values.get(STAT_SHOTS_TOTAL))
+        if sot is None and total is None:
+            counts["team_stats_empty"] += 1
+            continue
+        stmt = insert(TeamMatchStat).values(
+            fixture_id=fixture_pk, team_id=team_id, shots_on_target=sot, shots_total=total
+        )
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_tms_fixture_team",
+            set_={
+                # une valeur corrigée remplace l'ancienne ; une valeur absente ne l'efface pas
+                "shots_on_target": func.coalesce(
+                    stmt.excluded.shots_on_target, TeamMatchStat.shots_on_target
+                ),
+                "shots_total": func.coalesce(stmt.excluded.shots_total, TeamMatchStat.shots_total),
+                "fetched_at": utcnow(),
+            },
+        )
+        await session.execute(stmt)
+        counts["team_stats"] += 1
+        stored = stored or sot is not None
+    return stored
+
+
+async def _lineups(
+    session: AsyncSession,
+    fixture_pk: int,
+    blocks: list[Any],
+    team_of: dict[int, int],
+    players: dict[str, int],
+    now: datetime,
+    counts: Counter[str],
+) -> bool:
+    """Compositions : titulaires et remplaçants ; vrai si une équipe au moins en a une."""
+    stored = False
+    for block in blocks:
+        team_id = _team(team_of, block)
+        if team_id is None:
+            counts["lineups_skipped_team"] += 1
+            continue
+        formation = _dict(block).get("formation")
+        entries = [(e, True) for e in _player_entries(block, "startXI")] + [
+            (e, False) for e in _player_entries(block, "substitutes")
+        ]
+        written = 0
+        for entry, starter in entries:
+            p = _dict(entry.get("player"))
+            pid = players.get(str(p["id"])) if p.get("id") is not None else None
+            if pid is None:
+                counts["lineup_players_without_id"] += 1
+                continue
+            values = {
+                "fixture_id": fixture_pk,
+                "team_id": team_id,
+                "player_id": pid,
+                "is_starter": starter,
+                "position": str(p["pos"])[:8] if p.get("pos") else None,
+                "shirt_number": _int(p.get("number")),
+                "formation": str(formation)[:16] if formation else None,
+                "fetched_at": now,
+            }
+            # La première lecture est gardée telle quelle, contenu et heure (point-in-time) : une
+            # relecture plus tardive ne peut pas faire paraître une correction connue plus tôt.
+            stmt = (
+                insert(Lineup)
+                .values(**values)
+                .on_conflict_do_nothing(constraint="uq_lineups_fixture_team_player")
+            )
+            await session.execute(stmt)
+            written += 1
+        counts["lineup_players"] += written
+        stored = stored or written > 0
+    return stored
+
+
+async def _player_match_stats(
+    session: AsyncSession,
+    fixture_pk: int,
+    blocks: list[Any],
+    team_of: dict[int, int],
+    players: dict[str, int],
+    counts: Counter[str],
+) -> bool:
+    """Statistiques de chaque joueur sur le match ; vrai si un joueur au moins en a."""
+    stored = False
+    for block in blocks:
+        team_id = _team(team_of, block)
+        if team_id is None:
+            counts["match_players_skipped_team"] += 1
+            continue
+        for entry in _player_entries(block, "players"):
+            p = _dict(entry.get("player"))
+            pid = players.get(str(p["id"])) if p.get("id") is not None else None
+            if pid is None:
+                counts["match_players_without_id"] += 1
+                continue
+            stats = _dict((_list(entry.get("statistics")) or [{}])[0])
+            games, goals = _dict(stats.get("games")), _dict(stats.get("goals"))
+            values = {
+                "fixture_id": fixture_pk,
+                "team_id": team_id,
+                "player_id": pid,
+                "minutes": _int(games.get("minutes")),
+                "rating": _decimal(games.get("rating")),
+                "goals": _int(goals.get("total")),
+                "assists": _int(goals.get("assists")),
+                "stats": stats or null(),  # NULL SQL : COALESCE garde alors la valeur connue
+            }
+            stmt = insert(PlayerMatchStat).values(**values)
+            stmt = stmt.on_conflict_do_update(
+                constraint="uq_pms_fixture_team_player",
+                set_={
+                    # une valeur corrigée remplace l'ancienne ; une valeur absente ne l'efface pas
+                    **{
+                        k: func.coalesce(stmt.excluded[k], getattr(PlayerMatchStat, k))
+                        for k in ("minutes", "rating", "goals", "assists", "stats")
+                    },
+                    "fetched_at": utcnow(),
+                },
+            )
+            await session.execute(stmt)
+            counts["player_match_stats"] += 1
+            stored = True
+    return stored

@@ -17,7 +17,7 @@ from statpulse_ingest.normalize import ingest_fixtures, upsert_competition
 from statpulse_ingest.report import ReportRow, build_report, format_report
 from statpulse_ingest.resolver import TeamResolver
 from statpulse_ingest.unmatched import UnmatchedError, adopt_team, list_unmatched, map_team
-from statpulse_providers import QuotaExceeded
+from statpulse_providers import Plan, QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -49,6 +49,23 @@ def test_gate_requires_coverage_no_duplicate_and_nothing_unmatched() -> None:
     assert not row(duplicates=1).ok
     assert not row(unmatched=1).ok
     assert row(fixtures=0, with_result=0).pct(0) == 0.0
+
+
+def test_results_are_measured_on_matches_already_due() -> None:
+    # saison en cours : 190 matchs joués sur 380, tous avec leur résultat
+    assert row(due=190, with_result=190).ok
+    assert not row(due=190, with_result=170).ok  # 89,5 % des matchs joués
+    assert row(due=0, with_result=0, with_player_stats=380).ok  # saison pas commencée
+    assert ReportRow(**{**row().__dict__, "due": 0, "finished": 0}).details_ok
+
+
+def test_gate_ignores_player_stats_the_provider_does_not_cover() -> None:
+    old = ReportRow(**{**row().__dict__, "with_player_stats": 0, "with_absences": 0,
+                       "coverage": {"players": False, "injuries": False}})  # fmt: skip
+    assert old.ok and not old.players_covered  # saison ancienne : jugée sur les résultats
+    assert not ReportRow(**{**old.__dict__, "with_result": 300}).ok
+    assert format_report([old]).split("\n")[2].count("n.c.") == 2  # absences et stats joueurs
+    assert not row(with_player_stats=0).ok  # couverture inconnue : la porte s'applique
 
 
 async def test_report_counts_results_and_unmatched(teams: AsyncEngine) -> None:
@@ -174,6 +191,11 @@ def test_cli_backfill_without_key_never_prints_secrets(monkeypatch: pytest.Monke
 
 def test_cli_turns_quota_errors_into_a_readable_message(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeProvider:
+        plan = Plan.FREE
+
+        async def refresh_status(self) -> None:  # /status : jamais bloqué par le quota
+            return None
+
         async def aclose(self) -> None:
             return None
 

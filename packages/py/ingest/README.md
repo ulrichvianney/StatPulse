@@ -5,10 +5,11 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 
 | Module | Rôle |
 | --- | --- |
-| `normalize.py` | compétitions, saisons, équipes, matchs, résultats, absences, stats joueurs |
+| `normalize.py` | compétitions, saisons (et leur couverture), équipes, matchs, résultats, absences, stats joueurs, détail des matchs |
 | `resolver.py` | `TeamResolver` : id fournisseur, sinon nom ; **jamais de création silencieuse** |
 | `seed.py` | clubs et alias openfootball initiaux (repris de `teams.py` du prototype) |
-| `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `backfill` |
+| `sync.py` | `sync_reference`, `sync_fixtures`, `sync_fixture_details`, `sync_fixtures_by_date`, `sync_injuries`, `sync_player_stats`, `backfill` |
+| `report.py` | `data-report` : couverture par compétition-saison |
 | `jobs.py` | trace de chaque tâche dans `job_runs` (début, fin, statut, compteurs, erreur) |
 
 ## Règles
@@ -19,3 +20,47 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 - `score.fulltime` est le score à 90 minutes ; prolongation et tirs au but sont stockés à part.
 - `backfill` s'arrête proprement (`paused`) quand le quota est atteint et indique l'étape
   où reprendre ; le relancer ne coûte aucune requête pour ce qui est en cache.
+- **Saisons du backfill** (`--all`) : 2024, 2023 puis 2022 avec le plan gratuit ; de la saison
+  en cours jusqu'à 2015-16 avec le plan Pro, la plus récente d'abord. Le plan est lu sur le
+  compte (`/status`) avant de commencer.
+- **Couverture** : `/leagues` dit, saison par saison, ce que le fournisseur couvre
+  (`seasons.coverage`). Une étape explicitement non couverte (absences, stats joueurs, détail)
+  est sautée sans appel (`job_runs.status = skipped`) ; inconnue, elle est tentée.
+
+## Détail des matchs (plan Pro)
+
+- `/fixtures?ids=` par lots de 20, du plus ancien au plus récent, une transaction par lot :
+  tirs cadrés et tirs (`team_match_stats`), compositions (`lineups`), statistiques de chaque
+  joueur (`player_match_stats`). Le statut et le score du match sont mis à jour au passage.
+- `fixture_details` garde, match par match, ce que le détail contenait et le statut du match à
+  la lecture. Un match terminé déjà lu n'est plus demandé ; un détail lu avant la fin (les
+  compositions) est relu une fois le match terminé ; un match demandé mais absent de la
+  réponse est redemandé une fois au passage suivant, puis plus jamais (`missing_reads`). Ces
+  relectures sont toujours demandées au fournisseur, jamais servies par le cache : un lot de
+  mêmes ids a la même clé que la lecture incomplète.
+- Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et heure
+  (`lineups.fetched_at`) ; une relecture n'ajoute que les joueurs absents de la première, à
+  leur propre heure. Le moteur ne voit une composition qu'à partir de sa lecture. Les tirs
+  cadrés sont des faits connus à la fin du match (le moteur les lit 3 h après le coup d'envoi).
+- Relecture : un nombre absent de la réponse (tirs cadrés, minutes, note, buts, passes) ne
+  remplace pas la valeur connue ; le détail JSON d'un joueur est remplacé par la dernière
+  lecture non vide ; les indicateurs `has_*` ne repassent jamais à faux.
+- Plan gratuit : l'étape est sautée (le paramètre `ids` y est refusé).
+
+## Réponses rejouées depuis le cache
+
+- Un match terminé ne repasse jamais « à venir » ou « en cours » : une réponse plus ancienne
+  (backfill relancé, autre route) ne change ni son statut ni son coup d'envoi.
+- Saisons passées : le cache est relu sans limite d'âge (aucune requête). Saison en cours : une
+  réponse en cache est redemandée passé un âge maximal (`CURRENT_SEASON_MAX_AGE` dans
+  `sync.py` : matchs 1 h, référence et absences 6 h, stats joueurs 3 jours).
+- `/leagues` sans couverture pour une saison ne supprime pas celle déjà connue ; un joueur sans
+  identifiant (absences, stats de saison, compositions) est ignoré et compté.
+
+## Rapport
+
+`statpulse data-report` : par compétition-saison, résultats, absences, stats joueurs de saison,
+puis, rapportés aux matchs terminés, détail lu, tirs cadrés des deux équipes, compositions et
+joueurs par match. `--details --strict` : après le backfill du plan Pro, la porte exige aussi
+des tirs cadrés pour plus de 95 % des matchs terminés (« n.c. » : saison que le fournisseur ne
+couvre pas, non comptée).

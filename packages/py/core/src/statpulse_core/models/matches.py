@@ -125,6 +125,30 @@ class Lineup(Base):
     fetched_at: Mapped[datetime] = _now()
 
 
+class FixtureDetail(Base):
+    """Détail d'un match lu chez le fournisseur (plan Pro, `/fixtures?ids=`) et ce qu'il contenait.
+
+    `fixture_status` est le statut du match à la dernière lecture : un détail lu avant la fin
+    (compositions) est relu une fois le match terminé ; un match terminé déjà lu ne l'est plus.
+    Les `has_*` ne repassent jamais à faux : une relecture vide n'efface pas ce qui est en base.
+    `missing_reads` compte les réponses d'où le match manquait d'affilée : il est redemandé une
+    fois au passage suivant (réponse tronquée), puis plus jamais.
+    """
+
+    __tablename__ = "fixture_details"
+
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("fixtures.id"), primary_key=True)
+    fixture_status: Mapped[str] = mapped_column(String(8), nullable=False)
+    has_statistics: Mapped[bool] = mapped_column(nullable=False)
+    has_lineups: Mapped[bool] = mapped_column(nullable=False)
+    has_players: Mapped[bool] = mapped_column(nullable=False)
+    missing_reads: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    first_fetched_at: Mapped[datetime] = _now()
+    fetched_at: Mapped[datetime] = _now()
+
+
 class PlayerMatchStat(Base):
     """Statistiques d'un joueur sur un match (plan Pro)."""
 

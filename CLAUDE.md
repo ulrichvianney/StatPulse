@@ -64,10 +64,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
 - `uv run uvicorn statpulse_api.main:app --reload` : API publique `/v1` (enveloppe `meta.mode`,
   cache Redis, limite de débit, voir `docs/adr/0007-api-publique-v1.md`)
-- `uv run statpulse ingest backfill -c 39 -s 2024` · `uv run statpulse data-report` :
+- `uv run statpulse ingest backfill -c 39 -s 2024` · `uv run statpulse data-report [--details]` :
   ingestion et contrôle qualité des données (`seed teams`, `seed team-aliases`,
-  `provider status`, `unmatched list|adopt|map`) ; les tests qui touchent PostgreSQL exigent
-  `TEST_DATABASE_URL`, sinon ils sont ignorés
+  `provider status` qui lit le plan réel via `/status`, `unmatched list|adopt|map`) ; les tests
+  qui touchent PostgreSQL exigent `TEST_DATABASE_URL`, sinon ils sont ignorés
 - `uv run statpulse predict --fixture <id> [--as-of 2025-01-12] [--publish]` ·
   `uv run statpulse ledger verify` : pronostic d'un match (probabilités, score probable,
   explications, `data_quality`), publication dans le journal immuable et vérification de la
@@ -81,7 +81,9 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `pnpm --filter @statpulse/web test:e2e` : Playwright (site public, back-office, script de vérification)
   sur une base JETABLE préparée par `services/api/scripts/e2e_seed.py --out <comptes.json>`
   (`E2E_ACCOUNTS`) ; headless en CI, `--headed` en local (actions ralenties, `E2E_SLOWMO`)
-- `uv run statpulse ingest backfill --all` : backfill quotidien des 7 compétitions (plan gratuit)
+- `uv run statpulse ingest backfill --all` : backfill des 7 compétitions, reprenable (plan gratuit :
+  saisons 2024 à 2022 ; plan Pro : de la saison en cours à 2015, avec le détail des matchs, voir
+  `docs/adr/0016-plan-pro-detail-des-matchs.md`)
 - `uv run celery -A statpulse_worker.app:app worker -B` : worker et Beat ; tâches planifiées (nuit,
   J-1, H-45, règlement, scellement, notifications ; rattrapage au démarrage) actives seulement si
   `STATPULSE_BEAT_ENABLED=true`

@@ -5,6 +5,7 @@ s'ajoute ici (ou en base) sans toucher au client.
 """
 
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -35,3 +36,12 @@ FREE_PLAN_SEASONS = range(2022, 2025)
 FREE_PLAN_MAX_PAGES = 3
 # Plan Pro : détail de 20 matchs maximum par appel avec `ids`.
 FIXTURES_IDS_BATCH = 20
+# Plan Pro : première saison du backfill complet (2015-16), jusqu'à la saison en cours.
+PRO_FIRST_SEASON = 2015
+# Cotes 1N2 (« Match Winner ») : le seul marché relevé pour le CLV interne.
+ODDS_BET_MATCH_WINNER = 1
+
+
+def api_sports_season(day: date) -> int:
+    """Saison API-Sports (année de début) d'une date : août à juin, bascule au 1er juillet."""
+    return day.year if day.month >= 7 else day.year - 1

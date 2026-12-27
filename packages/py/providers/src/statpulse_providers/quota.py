@@ -98,3 +98,11 @@ class QuotaGuard:
     async def mark_exhausted(self) -> None:
         """Le fournisseur dit que le quota est épuisé (HTTP 429 ou message) : reste à zéro."""
         await self.record_call(remaining=0, counted=False)
+
+    async def record_status(self, *, limit: int, used: int | None) -> None:
+        """Quota lu dans /status : limite du jour et requêtes déjà consommées chez le fournisseur.
+
+        N'ajoute aucun appel à notre compteur ; la limite lue remplace la valeur par défaut.
+        """
+        remaining = None if used is None else max(limit - used, 0)
+        await self.record_call(remaining=remaining, limit=limit, counted=False)

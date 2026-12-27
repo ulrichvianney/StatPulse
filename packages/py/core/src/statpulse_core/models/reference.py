@@ -1,6 +1,7 @@
 """Référentiel : compétitions, saisons, équipes, joueurs et leurs alias fournisseur."""
 
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from statpulse_core.models.base import Base, utcnow
@@ -31,7 +33,12 @@ class Competition(Base):
 
 
 class Season(Base):
-    """Saison d'une compétition ; `year` est l'année de début (2024 pour 2024-25)."""
+    """Saison d'une compétition ; `year` est l'année de début (2024 pour 2024-25).
+
+    `coverage` : ce que le fournisseur dit couvrir pour la saison (`/leagues`, ex.
+    `fixtures.statistics_fixtures`, `injuries`, `players`) ; le backfill saute ce qui n'est pas
+    couvert et `data-report` le signale au lieu de compter un manque.
+    """
 
     __tablename__ = "seasons"
     __table_args__ = (
@@ -44,6 +51,7 @@ class Season(Base):
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_current: Mapped[bool] = mapped_column(nullable=False, default=False, server_default="false")
+    coverage: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
 
 class Team(Base):

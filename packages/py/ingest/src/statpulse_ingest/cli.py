@@ -123,17 +123,24 @@ def provider_status() -> None:
     """Plan détecté, requêtes restantes aujourd'hui, réserve."""
 
     async def job(sessions: Sessions, provider: ApiSportsProvider) -> None:
-        body = await provider.status()  # un seul appel : il ne consomme rien
-        plan = await provider.detect_plan(body)
-        requests = (body.get("response") or {}).get("requests") or {}
+        status = await provider.refresh_status()  # un seul appel : il ne consomme rien
         remaining, limit = await provider._quota.remaining()  # noqa: SLF001
-        typer.echo(f"Plan détecté            : {plan.value}")
-        used, daily = requests.get("current", "?"), requests.get("limit_day", "?")
+        active = {True: "actif", False: "inactif", None: "?"}[status.active]
+        typer.echo(f"Plan détecté            : {status.plan.value} ({status.plan_name}, {active})")
+        if status.ends_at:
+            typer.echo(f"Fin de l'abonnement     : {status.ends_at}")
+        used = "?" if status.used_today is None else status.used_today
+        daily = "?" if status.limit_day is None else status.limit_day
         reserve = get_settings().provider_quota_reserve
         typer.echo(f"Requêtes (côté API)     : {used} / {daily}")
         typer.echo(f"Restant selon nos appels: {remaining} / {limit} (réserve : {reserve:.0%})")
-        if plan is Plan.FREE:
+        if status.plan is Plan.FREE:
             typer.echo("Plan gratuit : saisons 2022 à 2024, 3 pages, pas de paramètre ids.")
+        else:
+            first, *_, last = sync.backfill_seasons(status.plan)
+            typer.echo(
+                f"Plan Pro : backfill complet des saisons {last} à {first}, détail des matchs."
+            )
 
     _run(_provider_job(job), "normal", clock=False)
 
@@ -150,30 +157,41 @@ def ingest_backfill(
         bool,
         typer.Option(
             "--all",
-            help="Les 7 compétitions, saisons 2024 puis 2023 puis 2022 (commande quotidienne).",
+            help=(
+                "Les 7 compétitions, la saison la plus récente d'abord : 2024 à 2022 avec le plan "
+                "gratuit (commande quotidienne), de la saison en cours à 2015 avec le plan Pro."
+            ),
         ),
     ] = False,
 ) -> None:
-    """Référence, matchs, absences et stats joueurs. Reprend là où il s'est arrêté."""
-    if all_:
-        plan = sync.full_backfill_plan()
-    elif competition and season:
-        plan = [(c, s) for c in competition for s in season]
-    else:
+    """Référence, matchs, détail (plan Pro), absences et stats joueurs. Reprend où il s'est arrêté.
+
+    Le plan est lu sur le compte (/status, sans consommer de requête) avant de commencer.
+    """
+    if not all_ and not (competition and season):
         typer.echo("Préciser --competition et --season, ou --all.", err=True)
         raise typer.Exit(2)
 
     async def job(sessions: Sessions, provider: ApiSportsProvider) -> dict[str, Any]:
-        return await sync.backfill_plan(sessions, provider, plan)
+        await provider.refresh_status()
+        if all_:
+            plan = sync.full_backfill_plan(provider.plan)
+        else:
+            plan = [(c, s) for c in competition or [] for s in season or []]
+        info = await sync.backfill_plan(sessions, provider, plan)
+        info["provider_plan"] = provider.plan.value
+        return info
 
     info = _run(_provider_job(job), "normal", clock=False)
+    typer.echo(f"Plan du compte : {info.get('provider_plan', '?')}.")
     if info.get("next"):
         typer.echo(
-            f"En pause (quota) avant {info['next']} : relancer demain, rien ne sera redépensé."
+            f"En pause (quota) avant {info['next']} : relancer après minuit UTC, rien ne sera "
+            "redépensé."
         )
     else:
         typer.echo(f"Terminé : {len(info.get('completed', []))} étapes.")
-    typer.echo("Voir le résultat : uv run statpulse data-report")
+    typer.echo("Voir le résultat : uv run statpulse data-report (--details avec le plan Pro)")
 
 
 @app.command("data-report")
@@ -183,16 +201,23 @@ def data_report(
     strict: Annotated[
         bool, typer.Option(help="Code de sortie 1 si une porte n'est pas franchie")
     ] = False,
+    details: Annotated[
+        bool,
+        typer.Option(
+            "--details",
+            help="La porte exige aussi les tirs cadrés (> 95 % des matchs terminés, plan Pro).",
+        ),
+    ] = False,
 ) -> None:
-    """Couverture par compétition-saison : résultats, absences, stats joueurs, doublons."""
+    """Couverture par compétition-saison : résultats, absences, stats joueurs, détail, doublons."""
 
     async def job(sessions: Sessions) -> list[Any]:
         async with sessions() as session:
             return await build_report(session, competition=competition, season=season)
 
     rows = _run(job, "normal", clock=False)
-    typer.echo(format_report(rows))
-    if strict and (not rows or not all(r.ok for r in rows)):
+    typer.echo(format_report(rows, details=details))
+    if strict and (not rows or not all(r.gate(details) for r in rows)):
         raise typer.Exit(1)
 
 
