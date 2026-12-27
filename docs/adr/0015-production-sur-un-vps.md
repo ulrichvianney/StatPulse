@@ -47,6 +47,10 @@ préparés ici. Aucun secret ne passe par le dépôt ni par l'agent qui écrit l
 commandes `statpulse demo …`, et `ledger verify` ne vérifie que la chaîne de production.
 `/health` répond 503 si la base est injoignable (contrôle externe et `deploy.sh`).
 
+`STATPULSE_BEAT_ENABLED=false` à la mise en service : sans historique, les pronostics publiés
+au journal immuable ne seraient pas calibrés. Les tâches planifiées démarrent une fois
+l'historique repris (plan Pro) ; la surveillance, elle, tourne dès le premier jour.
+
 `APP_ENV=beta` pendant la bêta : les achats de test (TestFlight, test interne Play) arrivent
 comme événements RevenueCat `SANDBOX`, ignorés quand `APP_ENV=production`. On passe à
 `production` au lancement public.
@@ -57,20 +61,26 @@ comme événements RevenueCat `SANDBOX`, ignorés quand `APP_ENV=production`. On
    construction et la poussée des images.
 2. Le job `deploy` (environnement GitHub `production`, relecteur obligatoire) se connecte en
    SSH avec une clé **limitée par commande imposée** (`statpulse-ssh-gate`, propriété de root) :
-   dépôt d'une liste blanche de fichiers (Compose, Caddyfile, scripts), connexion au registre
-   avec le jeton éphémère du job, `deploy <tag>`. Pas de shell.
-3. `deploy.sh` : tire les images, sauvegarde la base (`pre-<tag>`), applique les migrations,
-   redémarre, attend la santé des conteneurs puis `https://API_DOMAIN/health`. En cas d'échec,
-   les conteneurs reviennent à la version précédente.
+   dépôt d'une liste blanche de fichiers (Compose, Caddyfile, scripts), chacun installé
+   seulement si son empreinte SHA-256 correspond, connexion au registre avec le jeton éphémère
+   du job, `deploy <tag>`. Pas de shell.
+3. `deploy.sh` : vérifie le Caddyfile, tire les images, sauvegarde la base (`pre-<tag>`),
+   applique les migrations, redémarre, recharge Caddy, attend la santé des conteneurs puis
+   `https://API_DOMAIN/health`. En cas d'échec, les fichiers de la version précédente sont
+   remis en place et, si les conteneurs avaient redémarré, ils reviennent à cette version. Un
+   seul déploiement à la fois (verrou) ; une coupure SSH ne l'interrompt pas (journal complet
+   dans `deploy-logs/`).
 
 **Migrations compatibles avec la version précédente** (expand/contract) : le retour arrière
 ne défait pas les migrations. Une suppression de colonne se fait en deux versions (le code
-cesse de l'utiliser, puis la migration la retire). Si une migration doit vraiment être
-annulée, on restaure la sauvegarde `pre-<tag>`.
+cesse de l'utiliser, puis la migration la retire). Une migration fautive se corrige vers
+l'avant, par une migration corrective dans une nouvelle version : restaurer la sauvegarde
+`pre-<tag>` effacerait les lignes du journal écrites depuis, ce que `restore.sh` refuse.
 
-**Retour arrière** : automatique si la santé échoue ; sinon *Run workflow* sur le tag
-précédent (images déjà construites, ni CI ni construction) ; ou, sur le serveur,
-`server/deploy.sh vX.Y.Z` (les images de la version précédente restent sur le serveur).
+**Retour arrière** : automatique si une étape échoue ; sinon *Run workflow* sur le tag
+précédent (images déjà construites, ni CI ni construction) ; ou, sur le serveur, les
+fichiers de la version gardés dans `releases/` puis `server/deploy.sh vX.Y.Z` (les images de
+la version précédente restent sur le serveur).
 
 **Frontière de confiance** : la clé de CI n'ouvre pas de shell, mais les fichiers qu'elle
 dépose sont exécutés par un utilisateur du groupe `docker`, donc équivalent root. Pouvoir
@@ -83,20 +93,27 @@ font partie du dispositif.
 Utilisateur `deploy` (clé SSH uniquement, `sudo` avec mot de passe), SSH sans mot de passe ni
 root (`AllowUsers deploy`), UFW (22, 80, 443), fail2ban sur SSH, mises à jour de sécurité
 automatiques (redémarrage à 05:30 UTC si nécessaire), fuseau UTC, Docker avec journaux bornés,
-`/opt/statpulse/.env` et `backup.env` en 600, timer de sauvegarde.
+`/opt/statpulse/.env` et `backup.env` en 600, timer de sauvegarde. Après le premier passage,
+le script se relance depuis `deploy` avec `sudo`. Le port SSH reste 22 : avec les clés seules
+et fail2ban, le déplacer n'ajoute presque rien et complique les accès de secours.
 
 ### Sauvegardes (`infra/server/backup.sh`, `restore.sh`)
 
 - `pg_dump` (format personnalisé) chiffré avec **age** pour une ou plusieurs clés publiques :
   la clé privée ne va jamais sur le serveur. Un serveur compromis ne peut pas relire les
   sauvegardes déjà envoyées.
-- Copie par **rclone** vers un stockage objet compatible S3 hors Hostinger, chaque nuit à
-  02:30 UTC (timer systemd) et avant chaque migration ; rétention 30 jours, ou règle de cycle
-  de vie du bucket avec une clé sans droit de suppression (`BACKUP_RETENTION_DAYS=0`).
+- Copie par **rclone** vers un stockage objet compatible S3 hors Hostinger, chaque nuit vers
+  00:45 UTC (timer systemd), après le scellement et la publication de la veille, et avant
+  chaque migration ; rétention 30 jours, ou règle de cycle de vie du bucket avec une clé sans
+  droit de suppression (`BACKUP_RETENTION_DAYS=0`). `backup.env` est lu sans être exécuté
+  (`infra/server/lib.sh`).
 - Battement de cœur après chaque sauvegarde réussie (`/fail` en cas d'échec).
 - Restauration toujours d'abord dans une base de test, avec comptage des lignes et
-  `statpulse ledger verify` ; remplacement de la production seulement avec
-  `--replace-production`. La CI rejoue à chaque PR sauvegarde, rétention, restauration et
+  `statpulse ledger verify`. Remplacement de la production seulement avec
+  `--replace-production` : restauration et vérification dans une base à part pendant que la
+  production tourne, refus si la production a des lignes de journal absentes de la sauvegarde
+  (sauf `--accept-ledger-loss`), puis bascule par renommage ; l'ancienne base est gardée. La
+  CI rejoue à chaque PR sauvegarde, rétention, restauration, refus d'une mauvaise clé et
   remplacement sur une base synthétique, avec le fichier Compose de production.
 - Objectifs : perte de données au plus 24 h (moins après un déploiement), remise en service
   d'environ une heure sur un nouveau serveur.
@@ -104,9 +121,13 @@ automatiques (redémarrage à 05:30 UTC si nécessaire), fuseau UTC, Docker avec
 ### Surveillance
 
 - Tâche `statpulse.watchdog` du worker, toutes les 5 minutes, en heure réelle : tâche
-  planifiée en échec ou absente depuis trop longtemps, quota API-Sports au-delà de 80 %, jour
-  non scellé après 00:45 UTC, jour scellé non publié après 01:15 UTC (si la publication est
-  configurée), disque au-delà de 80 % (vu du conteneur : le disque de Docker sur l'hôte).
+  planifiée en échec, interrompue (restée « en cours » plus d'une heure) ou absente depuis
+  trop longtemps, quota API-Sports au-delà de 80 %, jour non scellé après 00:45 UTC, jour
+  scellé non publié après 01:15 UTC (si la publication est configurée), disque au-delà de
+  80 % (vu du conteneur : le disque de Docker sur l'hôte). Une synchronisation nocturne dont
+  tous les appels fournisseur échouent est notée en échec.
+- En production, elle tourne même quand les tâches planifiées sont coupées
+  (`STATPULSE_BEAT_ENABLED=false`) : seuls les contrôles des tâches sont alors suspendus.
 - Alertes par e-mail (SMTP de l'ADR 0014) et Telegram, chaque voie indépendamment ; rappel
   toutes les 6 heures tant que le problème dure, puis message « résolu ». Tant qu'aucune voie
   n'a abouti, l'alerte repart au passage suivant. État dans Redis.
