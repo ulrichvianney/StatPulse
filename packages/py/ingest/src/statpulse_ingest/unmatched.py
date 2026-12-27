@@ -1,19 +1,43 @@
-"""Traitement explicite des entités non rapprochées (jamais automatique)."""
+"""Traitement explicite des entités non rapprochées (jamais automatique).
+
+`adopt` et `map` traitent une entité. `adopt-all` adopte d'un coup les clubs dont le pays est
+connu et qui ne ressemblent à aucune équipe du même pays : aperçu d'abord, écriture seulement
+sur demande (`--yes`). Ce qui ressemble à une équipe connue reste à un choix manuel : rattacher
+à tort deux clubs, ou en dédoubler un, fausserait leurs historiques.
+"""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from statpulse_core.models import Team, TeamAlias, UnmatchedEntity
+from statpulse_ingest.names import name_tokens, normalize_name
+from statpulse_ingest.reference_data import ALL_COUNTRY_NAMES, country_code
 from statpulse_providers.config import API_SPORTS_COMPETITIONS
 
-COUNTRY_CODES = {
-    "England": "ENG",
-    "Spain": "ESP",
-    "Italy": "ITA",
-    "Germany": "GER",
-    "France": "FRA",
+# Un club vu dans un championnat prend le pays de ce championnat (convention du prototype :
+# Swansea est « ENG:… »). Dans une coupe d'Europe, c'est le pays lu dans `/teams`.
+LEAGUE_COUNTRY_CODES: dict[int, str] = {
+    c.api_sports_id: code
+    for c in API_SPORTS_COMPETITIONS
+    if c.kind == "league" and (code := country_code(c.country)) is not None
 }
+
+# Mots trop courants dans les noms de clubs pour signaler une ressemblance à eux seuls.
+GENERIC_TOKENS = frozenset(
+    {
+        "ac", "afc", "as", "athletic", "atletico", "bk", "ca", "calcio", "cd", "cf", "city",
+        "club", "clube", "cs", "de", "del", "fc", "fk", "football", "if", "ik", "la", "le",
+        "les", "nk", "of", "olympique", "racing", "rc", "rcd", "real", "royal", "sc", "sd",
+        "sk", "sport", "sporting", "ss", "ssc", "stade", "sv", "the", "town", "ud", "union",
+        "united",
+    }
+)  # fmt: skip
+SIMILARITY_RATIO = 0.8
 
 
 class UnmatchedError(Exception):
@@ -41,16 +65,124 @@ async def _get(session: AsyncSession, entity_id: int) -> UnmatchedEntity:
     return entity
 
 
+def team_country_code(entity: UnmatchedEntity) -> str | None:
+    """Code pays du club : celui du championnat où il a été vu, sinon celui lu dans `/teams`."""
+    ctx = entity.context or {}
+    competition = ctx.get("competition")
+    if competition in LEAGUE_COUNTRY_CODES:
+        return LEAGUE_COUNTRY_CODES[competition]
+    return country_code(ctx.get("country"))
+
+
 def _default_key(entity: UnmatchedEntity) -> str:
-    """« PAYS:Nom » (convention du prototype), pays déduit de la compétition du contexte."""
-    comp_id = (entity.context or {}).get("competition")
-    country = next((c.country for c in API_SPORTS_COMPETITIONS if c.api_sports_id == comp_id), None)
-    code = COUNTRY_CODES.get(country or "")
+    """« PAYS:Nom » (convention du prototype)."""
+    code = team_country_code(entity)
     if code is None or not entity.name:
         raise UnmatchedError(
             "pays introuvable (coupe d'Europe ?) : donner la clé interne avec --key PAYS:Nom"
         )
     return f"{code}:{entity.name}"
+
+
+def _significant(name: str) -> set[str]:
+    return {t for t in name_tokens(name) if len(t) >= 3 and not t.isdigit()} - GENERIC_TOKENS
+
+
+def _prefix_match(a: str, b: str) -> bool:
+    """« man » et « manchester », « wolves » et « wolverhampton » : même début de mot."""
+    common = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        common += 1
+    return common >= min(4, len(a), len(b))
+
+
+def similar_names(a: str, b: str) -> bool:
+    """Deux noms qui pourraient désigner le même club (dans le doute : oui)."""
+    na, nb = normalize_name(a), normalize_name(b)
+    if not na or not nb:
+        return False
+    if na == nb or (min(len(na), len(nb)) >= 4 and (na in nb or nb in na)):
+        return True
+    if SequenceMatcher(None, na, nb).ratio() >= SIMILARITY_RATIO:
+        return True
+    return any(_prefix_match(x, y) for x in _significant(a) for y in _significant(b))
+
+
+@dataclass
+class Adoption:
+    """Ce que `adopt-all` ferait d'une entité : la créer (`key`), ou la laisser de côté."""
+
+    entity: UnmatchedEntity
+    key: str | None
+    reason: str | None = None
+    similar: list[str] = field(default_factory=list)  # équipes du même pays qui ressemblent
+
+
+async def _known_names(session: AsyncSession) -> dict[str, list[tuple[str, set[str]]]]:
+    """Par code pays : (clé, noms connus) de chaque équipe (nom, nom de la clé, alias)."""
+    names: dict[int, set[str]] = defaultdict(set)
+    keys: dict[int, str] = {}
+    for team_id, key, name in (
+        await session.execute(select(Team.id, Team.internal_key, Team.name))
+    ).all():
+        keys[team_id] = key
+        names[team_id] |= {name, key.split(":", 1)[-1]}
+    for team_id, alias in (
+        await session.execute(
+            select(TeamAlias.team_id, TeamAlias.name).where(TeamAlias.name.is_not(None))
+        )
+    ).all():
+        if alias:
+            names[team_id].add(alias)
+    by_country: dict[str, list[tuple[str, set[str]]]] = defaultdict(list)
+    for team_id, key in keys.items():
+        by_country[key.split(":", 1)[0]].append((key, names[team_id]))
+    return by_country
+
+
+async def plan_adoptions(session: AsyncSession) -> list[Adoption]:
+    """Pour chaque équipe non rapprochée : clé à créer, ou raison de la laisser au choix manuel.
+
+    Comparée aux équipes du même pays et aux autres clubs de la liste : deux clubs qui se
+    ressemblent ne sont jamais créés d'office.
+    """
+    by_country = await _known_names(session)
+    taken = {key for teams in by_country.values() for key, _ in teams}
+    plans: list[Adoption] = []
+    planned: dict[str, list[tuple[str, str]]] = defaultdict(list)  # pays -> (clé, nom) prévus
+    for entity in await list_unmatched(session):
+        if entity.entity_type != "team" or entity.external_id is None:
+            continue
+        code = team_country_code(entity)
+        if code is None or not entity.name:
+            plans.append(Adoption(entity, None, "pays inconnu"))
+            continue
+        name, key = entity.name, f"{code}:{entity.name}"
+        similar = sorted(
+            k for k, known in by_country[code] if any(similar_names(name, n) for n in known)
+        )
+        twins = sorted(k for k, n in planned[code] if similar_names(name, n))
+        if key in taken:
+            plans.append(Adoption(entity, None, "clé déjà prise", sorted({key, *similar})))
+        elif similar:
+            plans.append(Adoption(entity, None, "ressemble à une équipe connue", similar))
+        elif twins:
+            plans.append(Adoption(entity, None, "ressemble à un autre club de la liste", twins))
+        else:
+            planned[code].append((key, name))
+            plans.append(Adoption(entity, key))
+    return plans
+
+
+async def adopt_all(session: AsyncSession) -> list[Team]:
+    """Crée les équipes que `plan_adoptions` propose ; le reste ne change pas."""
+    created: list[Team] = []
+    for plan in await plan_adoptions(session):
+        if plan.key is not None:
+            created.append(await adopt_team(session, plan.entity.id, plan.key))
+    return created
 
 
 async def adopt_team(session: AsyncSession, entity_id: int, key: str | None = None) -> Team:
@@ -59,8 +191,7 @@ async def adopt_team(session: AsyncSession, entity_id: int, key: str | None = No
     internal_key = key or _default_key(entity)
     if await session.scalar(select(Team.id).where(Team.internal_key == internal_key)):
         raise UnmatchedError(f"la clé {internal_key} existe déjà : utiliser `map` pour la lier")
-    country_code = internal_key.split(":", 1)[0]
-    country = next((n for n, c in COUNTRY_CODES.items() if c == country_code), None)
+    country = ALL_COUNTRY_NAMES.get(internal_key.split(":", 1)[0])
     team = Team(internal_key=internal_key, name=entity.name or internal_key, country=country)
     session.add(team)
     await session.flush()

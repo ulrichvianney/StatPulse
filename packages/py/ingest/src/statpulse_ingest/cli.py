@@ -22,7 +22,16 @@ from statpulse_engine.predictor import EngineError
 from statpulse_ingest import sync
 from statpulse_ingest.report import build_report, format_report
 from statpulse_ingest.seed import DEFAULT_ALIASES_CSV, seed_team_aliases, seed_teams
-from statpulse_ingest.unmatched import UnmatchedError, adopt_team, list_unmatched, map_team
+from statpulse_ingest.unmatched import (
+    Adoption,
+    UnmatchedError,
+    adopt_all,
+    adopt_team,
+    list_unmatched,
+    map_team,
+    plan_adoptions,
+    team_country_code,
+)
 from statpulse_providers import (
     ApiSportsProvider,
     Plan,
@@ -258,22 +267,73 @@ def seed_team_aliases_command(
         raise typer.Exit(1)
 
 
+RERUN_HINT = "Relancer le backfill : ce qui est en cache ne coûte aucune requête."
+
+
+def _describe(plan: Adoption) -> str:
+    e = plan.entity
+    ctx = e.context or {}
+    head = (
+        f"#{e.id:<5} id={e.external_id} {e.name!r} compétition={ctx.get('competition')} "
+        f"pays={team_country_code(e) or '?'} ({ctx.get('reason')}, vue {e.occurrences} fois)"
+    )
+    if plan.key is not None:
+        return f"{head}\n       -> nouvelle équipe {plan.key}"
+    similar = f" : {', '.join(plan.similar)}" if plan.similar else ""
+    return f"{head}\n       -> à traiter à la main, {plan.reason}{similar}"
+
+
 @unmatched_app.command("list")
 def unmatched_list() -> None:
-    """Équipes fournisseur sans correspondance interne."""
+    """Équipes fournisseur sans correspondance interne, avec ce que `adopt-all` en ferait."""
 
-    async def job(sessions: Sessions) -> list[Any]:
+    async def job(sessions: Sessions) -> tuple[list[Any], list[Adoption]]:
         async with sessions() as session:
-            return await list_unmatched(session)
+            return await list_unmatched(session), await plan_adoptions(session)
 
-    rows = _run(job, "normal", clock=False)
+    rows, plans = _run(job, "normal", clock=False)
     if not rows:
         typer.echo("Aucune entité non rapprochée.")
-    for e in rows:
-        ctx = e.context or {}
+    for plan in plans:
+        typer.echo(_describe(plan))
+    others = len(rows) - len(plans)  # autre chose qu'une équipe avec identifiant fournisseur
+    if others:
+        typer.echo(f"{others} autre(s) entité(s) non rapprochée(s) (pas une équipe identifiée).")
+
+
+@unmatched_app.command("adopt-all")
+def unmatched_adopt_all(
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Créer les équipes proposées (sinon : aperçu seulement).")
+    ] = False,
+) -> None:
+    """Adopte d'un coup les clubs au pays connu qui ne ressemblent à aucune équipe du même pays.
+
+    Sans --yes, n'écrit rien. Les clubs qui ressemblent à une équipe connue, ou au pays
+    inconnu, restent à traiter avec `map` ou `adopt --key`.
+    """
+
+    async def job(sessions: Sessions) -> tuple[list[Adoption], int]:
+        async with sessions() as session, session.begin():
+            plans = await plan_adoptions(session)
+            created = len(await adopt_all(session)) if yes else 0
+            return plans, created
+
+    plans, created = _run(job, "normal", clock=False)
+    todo = [p for p in plans if p.key is not None]
+    manual = [p for p in plans if p.key is None]
+    typer.echo(f"Équipes à créer : {len(todo)}")
+    for plan in todo:
+        typer.echo(f"  #{plan.entity.id:<5} {plan.entity.name!r} -> {plan.key}")
+    typer.echo(f"À traiter à la main (map ou adopt --key) : {len(manual)}")
+    for plan in manual:
+        similar = f" : {', '.join(plan.similar)}" if plan.similar else ""
+        typer.echo(f"  #{plan.entity.id:<5} {plan.entity.name!r}, {plan.reason}{similar}")
+    if yes:
+        typer.echo(f"{created} équipe(s) créée(s). {RERUN_HINT}")
+    elif todo:
         typer.echo(
-            f"#{e.id:<4} {e.provider}/{e.entity_type} id={e.external_id} {e.name!r} "
-            f"compétition={ctx.get('competition')} ({ctx.get('reason')}), vue {e.occurrences} fois"
+            "Aperçu seulement : rien n'est écrit. Relancer avec --yes pour créer ces équipes."
         )
 
 
@@ -290,7 +350,7 @@ def unmatched_adopt(
 
     try:
         key_created = _run(job, "normal", clock=False)
-        typer.echo(f"Équipe créée : {key_created}. Relancer le backfill (cache : aucune requête).")
+        typer.echo(f"Équipe créée : {key_created}. {RERUN_HINT}")
     except UnmatchedError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -306,7 +366,7 @@ def unmatched_map(entity_id: int, team_key: str) -> None:
 
     try:
         key_mapped = _run(job, "normal", clock=False)
-        typer.echo(f"Rattachée à {key_mapped}. Relancer le backfill (cache : aucune requête).")
+        typer.echo(f"Rattachée à {key_mapped}. {RERUN_HINT}")
     except UnmatchedError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
