@@ -85,8 +85,11 @@ def test_cli_and_task_share_the_publication_lock() -> None:
 
 
 def test_season_and_deploy_rule() -> None:
-    assert scheduled.api_sports_season(date(2025, 1, 15)) == 2024
-    assert scheduled.api_sports_season(date(2025, 8, 1)) == 2025
+    from statpulse_providers.config import api_sports_season
+
+    assert api_sports_season(date(2025, 1, 15)) == 2024
+    assert api_sports_season(date(2025, 8, 1)) == 2025
+    assert api_sports_season(date(2026, 12, 27)) == 2026
     # valeurs fictives : seule la règle est testée (les vrais chiffres sont dans data/reference)
     ref = scheduled.BacktestMetrics(log_loss=1.0, calibration_gap_points=1.0, matches=1000)
     better = scheduled.BacktestMetrics(0.99, 0.9, 1100)

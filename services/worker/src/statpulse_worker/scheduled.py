@@ -20,7 +20,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select, text
@@ -32,7 +32,7 @@ from statpulse_engine import ledger, schedule, settlement
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, ProviderError, QuotaExceeded
-from statpulse_providers.config import API_SPORTS_COMPETITIONS
+from statpulse_providers.config import API_SPORTS_COMPETITIONS, api_sports_season
 from statpulse_providers.expo_push import ExpoPushClient
 from statpulse_providers.github_ledger import GitHubLedgerPublisher, LedgerPublishConflict
 from statpulse_worker import notifications
@@ -86,11 +86,6 @@ async def locked(
                 return dict(info)
         except QuotaExceeded as exc:
             return {"status": "paused", "error": str(exc)}
-
-
-def api_sports_season(day: date) -> int:
-    """Saison API-Sports (année de début) d'une date : août à juin, bascule au 1er juillet."""
-    return day.year if day.month >= 7 else day.year - 1
 
 
 async def _each(info: dict[str, Any], label: str, call: Callable[[], Awaitable[Any]]) -> None:
