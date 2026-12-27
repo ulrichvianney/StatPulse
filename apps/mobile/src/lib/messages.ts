@@ -25,6 +25,7 @@ const fr = {
     matches: "Matchs",
     trackRecord: "Track record",
     account: "Compte",
+    spoken: "{label}, onglet {n} sur {total}",
   },
   matches: {
     title: "Matchs du jour",
@@ -340,6 +341,7 @@ const en: DeepShape<Messages> = {
     matches: "Matches",
     trackRecord: "Track record",
     account: "Account",
+    spoken: "{label}, tab {n} of {total}",
   },
   matches: {
     title: "Matches of the day",

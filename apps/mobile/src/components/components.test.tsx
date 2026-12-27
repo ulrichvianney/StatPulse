@@ -75,11 +75,24 @@ describe("onglets segmentés", () => {
 });
 
 describe("barre d'onglets", () => {
-  it("le libellé grossit avec le réglage du système, jusqu'à un plafond", async () => {
+  it("iOS : taille fixe comme la barre native (loupe du système à l'appui long), une ligne", async () => {
     await render(<TabLabel focused>Classement</TabLabel>);
     const label = screen.getByText("Classement");
-    expect(label.props.maxFontSizeMultiplier).toBe(TAB_LABEL_MAX_SCALE);
+    expect(label.props.allowFontScaling).toBe(false);
     expect(label.props.numberOfLines).toBe(1);
+  });
+
+  it("Android : le libellé grossit avec le réglage du système, jusqu'à un plafond", async () => {
+    const os = jest.replaceProperty(Platform, "OS", "android");
+    try {
+      await render(<TabLabel focused>Classement</TabLabel>);
+      const label = screen.getByText("Classement");
+      expect(label.props.allowFontScaling).toBe(true);
+      expect(label.props.maxFontSizeMultiplier).toBe(TAB_LABEL_MAX_SCALE);
+      expect(label.props.numberOfLines).toBe(1);
+    } finally {
+      os.restore();
+    }
   });
 });
 
