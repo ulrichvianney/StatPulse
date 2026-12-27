@@ -1,4 +1,9 @@
-"""Marché : cotes collectées pour mesurer le CLV en interne. Jamais affichées (décision 1)."""
+"""Marché : cotes collectées pour mesurer le CLV en interne. Jamais affichées (décision 1).
+
+`captured_at` : heure du relevé (point-in-time). `provider_updated_at` : dernière mise à jour
+des cotes chez le fournisseur ; une cote relevée avant le coup d'envoi peut dater de plusieurs
+heures.
+"""
 
 from datetime import datetime
 from decimal import Decimal
@@ -25,3 +30,4 @@ class OddsSnapshot(Base):
     outcome: Mapped[str] = mapped_column(String(64), nullable=False)
     odd: Mapped[Decimal] = mapped_column(Numeric(8, 3), nullable=False)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
