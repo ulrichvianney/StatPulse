@@ -35,7 +35,9 @@ de façon **idempotente** (upsert sur l'identifiant fournisseur), avec dates en 
 - `fixture_details` garde, match par match, ce que le détail contenait et le statut du match à
   la lecture. Un match terminé déjà lu n'est plus demandé ; un détail lu avant la fin (les
   compositions) est relu une fois le match terminé ; un match demandé mais absent de la
-  réponse est redemandé une fois au passage suivant, puis plus jamais (`missing_reads`).
+  réponse est redemandé une fois au passage suivant, puis plus jamais (`missing_reads`). Ces
+  relectures sont toujours demandées au fournisseur, jamais servies par le cache : un lot de
+  mêmes ids a la même clé que la lecture incomplète.
 - Point-in-time : une composition est gardée telle qu'à sa première lecture, contenu et heure
   (`lineups.fetched_at`) ; une relecture n'ajoute que les joueurs absents de la première, à
   leur propre heure. Le moteur ne voit une composition qu'à partir de sa lecture. Les tirs

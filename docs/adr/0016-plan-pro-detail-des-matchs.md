@@ -60,6 +60,10 @@ Un match demandé mais absent de la réponse est redemandé une fois au passage 
 rattrapée, une absence durable ne coûte pas une requête à chaque reprise. Le rapport le compte
 comme sans tirs cadrés.
 
+Les relectures (match lu avant sa fin, ou absent d'une réponse) sont toujours demandées au
+fournisseur : un lot de mêmes ids a la même clé de cache que la lecture incomplète, et la
+réponse en cache est justement celle qui l'a laissé incomplet.
+
 Le quota arrête le travail proprement (`paused`). La reprise ne redemande que les matchs sans
 détail, et un lot déjà en cache ne coûte rien. Avec le plan gratuit, l'étape est sautée sans
 appel.
