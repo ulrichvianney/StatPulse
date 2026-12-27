@@ -17,9 +17,9 @@ ADR 0006).
    |---|---|---|
    | `statpulse.night_sync` | 03:00 | matchs de la veille (résultats), du jour et du lendemain ; absences de la saison en cours (7 compétitions, cache de 20 h : relues chaque nuit) ; puis, plan Pro, détail des matchs terminés (tirs cadrés, compositions, stats joueurs, ADR 0016 ; la première semaine de juillet, aussi pour la saison qui vient de finir) et stats joueurs de la saison précédente (importance des absents), relues une fois après sa fin |
    | `statpulse.day_before` | 18:00 | pronostics `provisional` des matchs du lendemain du créneau (même exécutée en retard après minuit) |
-   | `statpulse.near_kickoff` | toutes les 5 min | plan Pro : compositions officielles des matchs de l'heure qui vient ; puis recalcul des matchs qui commencent dans les 45 min ; `supersede` seulement si une probabilité 1N2 bouge de 0,5 point ou plus |
-   | `statpulse.odds_snapshots` | toutes les 15 min | plan Pro : cotes 1N2 la veille, puis dans l'heure qui précède le coup d'envoi (CLV interne, jamais affichées, ADR 0016) |
-   | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si le résultat d'un match pronostiqué manque (au plus une fois par 3 h et par jour, jamais un statut figé : reporté, suspendu, interrompu) |
+   | `statpulse.near_kickoff` | toutes les 5 min | plan Pro : compositions officielles des matchs de l'heure qui vient (60 s au plus, plan compris) ; puis recalcul des matchs qui commencent dans les 45 min ; `supersede` seulement si une probabilité 1N2 bouge de 0,5 point ou plus |
+   | `statpulse.odds_snapshots` | toutes les 15 min | plan Pro : cotes 1N2 au créneau des pronostics J-1 (après 18:00 UTC pour les matchs du lendemain), puis dans le dernier quart d'heure avant le coup d'envoi (CLV interne, jamais affichées, ADR 0016) ; échec si tous les relevés d'un passage échouent |
+   | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si le résultat d'un match pronostiqué manque (au plus une fois par 3 h et par jour, jamais un statut figé : reporté, suspendu, interrompu ; 180 s au plus) |
    | `statpulse.seal` | 00:05 | hash du ou des jours écoulés |
    | `statpulse.weekly_retrain` | lundi 04:00 | préparé, désactivé |
 
@@ -67,8 +67,12 @@ ADR 0006).
    compositions coûtent un appel par lot de 20 matchs et par passage, dans l'heure qui précède
    le coup d'envoi, jusqu'à ce que les deux équipes aient la leur. Les cotes coûtent environ
    deux appels par match. Au total, quelques centaines d'appels par jour au plus, sur 7 500.
-   Quota atteint ou fournisseur en erreur pendant les compositions : le recalcul H-45 se fait
-   quand même, sans clé API aussi.
+
+   Le travail en base n'attend jamais le fournisseur. Le recalcul H-45 et le règlement prennent
+   un fournisseur « rapide » (requêtes de 10 s, sans nouvel essai), et leurs appels préalables
+   ont un temps borné : compositions et lecture du plan 60 s, resynchronisation 180 s. Quota
+   atteint, fournisseur en erreur ou muet : le recalcul et le règlement se font quand même,
+   sans clé API aussi.
 6. **Idempotence** :
    - J-1 et H-45 passent par les gardes du journal : une ligne vivante par match, et un
      `supersede` seulement si les probabilités bougent ;
@@ -85,9 +89,9 @@ ADR 0006).
 
 - **Compositions officielles** : avec le plan gratuit, elles ne sont pas récupérées. Avec le
   plan Pro, elles sont lues dans l'heure qui précède le coup d'envoi (ADR 0016). Dans les deux
-  cas, le recalcul H-45 tourne toutes les 5 min jusqu'au coup d'envoi sans les attendre ; les
-  compositions connues n'entrent que dans l'indice de confiance (`lineups_known`), pas dans les
-  probabilités.
+  cas, le recalcul H-45 tourne toutes les 5 min jusqu'au coup d'envoi sans les attendre. Les
+  compositions n'entrent pas dans les probabilités : un recalcul qui publie les voit dans
+  l'indice de confiance (`lineups_known`), mais seules elles ne font pas publier.
 - **« Stats de la veille »** :
   - les tirs cadrés et les stats joueurs par match sont lus chaque nuit avec le plan Pro
     (détail des matchs, ADR 0016) ;

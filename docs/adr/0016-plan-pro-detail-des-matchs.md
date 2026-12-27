@@ -57,12 +57,15 @@ tables :
 - `fixture_details`, le marqueur : statut du match au moment de la lecture, et indicateurs
   `has_*` qui ne repassent jamais à faux.
 
-Un match demandé mais absent de la réponse est redemandé une fois au passage suivant
+Un match terminé demandé mais absent de la réponse est redemandé une fois au passage suivant
 (`fixture_details.missing_reads`), puis plus jamais : une absence passagère du fournisseur est
 rattrapée, une absence durable ne coûte pas une requête à chaque reprise. Le rapport le compte
 comme sans tirs cadrés. Même règle pour un match terminé en base que le fournisseur ne donne
 plus terminé (statut corrigé après coup, que la garde ne laisse pas passer, voir Backfill) :
-sans elle, il serait relu à chaque passage.
+sans elle, il serait relu à chaque passage ; et pour un match terminé lu sans tirs cadrés alors
+que le fournisseur couvre la saison (statistiques publiées en retard). Avant la fin du match
+(compositions, toutes les 5 min), une absence de la réponse ne compte pas : la lecture
+d'après-match reste due.
 
 Les relectures (match lu avant sa fin, ou absent d'une réponse) sont toujours demandées au
 fournisseur : un lot de mêmes ids a la même clé de cache que la lecture incomplète, et la
@@ -87,12 +90,14 @@ appel.
   sa fin (1er juillet) : sa dernière lecture peut précéder ses derniers matchs, reports et
   décisions.
 - Garde des statuts finals : terminé (`FT`, `AET`, `PEN`) ou décidé (`AWD` tapis vert, `WO`
-  forfait, `CANC` annulé). Un match final ne repasse jamais à venir, en cours, reporté ou
-  arrêté : une réponse plus ancienne ne change ni son statut ni son coup d'envoi. Une décision
-  remplace en revanche un match terminé (attribué après coup, il sort de l'historique du
-  moteur). Un match donné terminé à tort puis reporté reste donc terminé jusqu'à ce qu'il soit
-  joué : sans la date de chaque réponse, une correction ne se distingue pas d'une réponse
-  ancienne.
+  forfait, `CANC` annulé). Un match final ne repasse pas à venir, en cours, reporté ou arrêté :
+  une réponse plus ancienne ne change ni son statut ni son coup d'envoi. Une décision remplace
+  en revanche un match terminé (attribué après coup, il sort de l'historique du moteur), et le
+  tapis vert ou le forfait ne cèdent qu'à une autre décision de ce type : un « terminé » plus
+  ancien ne les défait pas. Seule exception : un match annulé puis reprogrammé sous le même
+  identifiant (statut à venir, coup d'envoi plus tardif) redevient à venir. Limites assumées,
+  faute de date sur chaque réponse : un match donné terminé à tort puis reporté reste terminé
+  jusqu'à ce qu'il soit joué, et une décision annulée en appel n'est pas reprise d'elle-même.
 
 ### Porte de couverture
 
@@ -124,9 +129,10 @@ de A à C.
 `odds(fixture=…, bet=1)` (vainqueur du match) sert **à un usage interne seulement** : mesure du
 CLV, jamais affichées, ni par l'API ni par l'app, et jamais lues par le moteur. Une ligne par
 bookmaker et par issue dans `odds_snapshots`, avec l'heure du relevé (`captured_at`,
-point-in-time) et celle de la dernière mise à jour chez le fournisseur
-(`provider_updated_at`, migration 0017) : une cote « de clôture » peut dater de plusieurs
-heures chez lui.
+point-in-time : l'heure à laquelle la réponse a été reçue du fournisseur, si bien que relire une
+réponse en cache n'écrit pas un second relevé) et celle de la dernière mise à jour chez lui
+(`provider_updated_at`, migration 0017) : une cote « de clôture » peut dater de plusieurs heures
+chez lui. Une cote illisible, « NaN » ou infinie est ignorée.
 
 ### Worker (plan Pro)
 
@@ -138,15 +144,22 @@ Avec le plan gratuit (lu sur le compte, voir plus haut), rien de ce qui suit n'e
   (saison N-1) : une réponse en cache lue avant la fin de cette saison est redemandée, une fois.
 - **Avant le coup d'envoi (toutes les 5 min)** : détail des matchs de l'heure qui vient dont
   une équipe n'a pas encore sa composition, relu à chaque passage (cache de 4 min), puis
-  recalcul H-45. Les compositions lues n'entrent que dans l'indice de confiance
-  (`data_quality.lineups_known`), pas dans les probabilités. Le détail lu avant le match est
-  relu après sa fin, la nuit suivante.
-- **Cotes (toutes les 15 min)** : un relevé quand le match entre dans les 30 h qui précèdent son
-  coup d'envoi, puis un dans l'heure qui précède. Une réponse vide (cotes pas encore ouvertes)
-  reste en cache : redemandée au plus toutes les 6 h la veille, à chaque passage dans la
-  dernière heure. Environ deux requêtes par match.
+  recalcul H-45. Les compositions n'entrent jamais dans les probabilités : un recalcul qui
+  publie (une probabilité qui bouge d'au moins 0,5 point) les voit dans l'indice de confiance
+  (`data_quality.lineups_known`), mais seules elles ne déclenchent pas de publication. Le
+  détail lu avant le match est relu après sa fin, la nuit suivante. Le recalcul n'attend
+  jamais le fournisseur : requêtes de 10 s sans nouvel essai, et 60 s au plus pour les
+  compositions, lecture du plan comprise ; au-delà, il se fait sans elles. Même principe pour
+  la resynchronisation qui précède le règlement (180 s au plus).
+- **Cotes (toutes les 15 min)** : un premier relevé au créneau des pronostics J-1 (à partir de
+  18:00 UTC pour les matchs du lendemain ; un match du jour sans relevé est rattrapé), puis la
+  clôture, dans le dernier quart d'heure avant le coup d'envoi. Une réponse vide (cotes pas
+  encore ouvertes) reste en cache : redemandée au plus toutes les 6 h pour le premier relevé.
+  Environ deux requêtes par match. Une erreur sur un match ne bloque pas les suivants ; si tous
+  les relevés d'un passage échouent, la tâche échoue et la surveillance alerte.
 - **Surveillance** : alerte quand plus de 5 % des matchs terminés de la semaine (passé 30 h)
-  n'ont pas les tirs cadrés des deux équipes.
+  n'ont pas les tirs cadrés des deux équipes, hors saisons que le fournisseur ne couvre pas en
+  statistiques.
 
 ## Estimations (plan Pro)
 
@@ -164,8 +177,8 @@ Avec le plan gratuit (lu sur le compte, voir plus haut), rien de ce qui suit n'e
 
 - Rapprochement groupé des équipes inconnues (coupes d'Europe, anciennes saisons), avec
   aperçu avant écriture.
-- Une fois les premières compositions lues en production, activation de
-  `official_lineups_available` (bandeau « avec les compositions officielles »).
+- Bandeau « avec les compositions officielles » (`official_lineups_available`) : laissé
+  désactivé, voir Conséquences.
 - Acceptation :
   - backtest walk-forward 2023-24 → 2025-26 sur les données réelles, avec le moteur de
     production ;
@@ -190,7 +203,11 @@ Avec le plan gratuit (lu sur le compte, voir plus haut), rien de ce qui suit n'e
   D'où deux règles : les tâches planifiées ne sont activées qu'avec le worker qui lit le
   détail chaque nuit, et la surveillance alerte quand des matchs terminés restent sans tirs
   cadrés (section Worker).
-- Le bandeau « avec les compositions officielles » dit que le recalcul H-45 connaît les
-  compositions ; elles n'entrent pas dans les probabilités. Les y faire entrer serait un
-  changement du moteur, soumis au backtest (règle 6).
+- Le bandeau « avec les compositions officielles » reste désactivé. Sa phrase (« Probabilités
+  mises à jour jusqu'à 45 min avant le coup d'envoi, avec les compositions officielles »)
+  laisserait croire que les compositions entrent dans les probabilités, ce qui est faux ; et
+  comme seules elles ne font pas publier le recalcul, l'app afficherait encore « Compositions
+  non connues » sous ce bandeau. Il ne sera activé qu'après l'un de ces changements : les
+  compositions entrent dans le moteur, après un backtest (règle 6) ; ou la phrase devient vraie
+  et le recalcul publie aussi quand seule la qualité des données change.
 - La procédure serveur est dans `docs/exploitation/production.md`, section 13.
