@@ -17,3 +17,31 @@ def test_health_without_database(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["version"] == "0.0.0"
     assert body["database"] == "unconfigured"
     assert body["status"] == "degraded"
+
+
+def test_health_is_503_when_the_database_is_down() -> None:
+    """Base configurée mais injoignable : 503, vu par la surveillance externe et Docker."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from statpulse_api.runtime import MemoryStore
+
+    engine = create_async_engine("postgresql+asyncpg://u:p@127.0.0.1:1/x")
+    down = main.create_app(
+        engine=engine,
+        mode="normal",
+        store=MemoryStore(),
+        settings=Settings(_env_file=None),  # type: ignore[call-arg]
+    )
+    with TestClient(down) as client:
+        r = client.get("/health")
+    assert r.status_code == 503
+    assert r.json()["database"] == "error" and r.json()["status"] == "degraded"
+
+
+def test_demo_is_refused_in_production() -> None:
+    # « production » est lu comme « normal » + statpulse_production (valeur hors du Literal)
+    production = Settings(_env_file=None, statpulse_mode="production")  # type: ignore[call-arg, arg-type]
+    assert production.statpulse_mode == "normal" and production.statpulse_production
+    app = main.create_app(mode="demo", store=None, settings=production)
+    with pytest.raises(RuntimeError, match="mode démo désactivé"), TestClient(app):
+        pass

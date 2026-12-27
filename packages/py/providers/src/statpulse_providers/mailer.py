@@ -3,7 +3,8 @@
 SMTP générique (STARTTLS) : Brevo, Resend ou Postmark fournissent un accès SMTP, sans
 dépendance à un SDK. Sans `SMTP_HOST`, rien ne part : l'absence est journalisée sans
 l'adresse du destinataire (pas de donnée personnelle dans les logs). Les tests injectent un
-faux (`create_app(mailer=...)`).
+faux (`create_app(mailer=...)`). Partagé par l'API (liens par e-mail) et le worker (alertes
+d'exploitation, docs/adr/0015) ; l'appel externe passe par ce paquet (règle 5).
 """
 
 from __future__ import annotations

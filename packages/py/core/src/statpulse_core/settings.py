@@ -6,9 +6,9 @@ fichier `.env` local, jamais du dépôt.
 
 from datetime import datetime
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,9 +28,12 @@ class Settings(BaseSettings):
     api_sports_plan: str = "free"
     api_sports_daily_limit: int | None = None
     provider_quota_reserve: float = 0.05
-    # Mode démonstration (voir statpulse_core.clock et docs/adr/0006) : heure simulée et
-    # chaîne de journal séparée (schéma PostgreSQL `demo`).
+    # Mode d'exécution : `normal`, `demo` (statpulse_core.clock et docs/adr/0006 : heure
+    # simulée, chaîne de journal séparée dans le schéma PostgreSQL `demo`) ou `production`
+    # (docs/adr/0015) : lu comme `normal` (chaîne de production) avec `statpulse_production`,
+    # qui interdit tout usage de la démo sur ce serveur.
     statpulse_mode: Literal["normal", "demo"] = "normal"
+    statpulse_production: bool = False
     statpulse_demo_start: datetime | None = None  # ex. 2025-01-15T08:00:00Z
     statpulse_demo_speed: float = 0.0  # 24 = 1 jour simulé par heure réelle ; 0 = manuel
     # API publique : requêtes par minute et par client (IP, puis compte à l'étape 2), durée
@@ -89,6 +92,35 @@ class Settings(BaseSettings):
     # visiteur transmise à l'API (`X-Admin-Client-IP`). Sans lui, l'API voit l'adresse du
     # serveur du site pour tous les administrateurs (liste d'IP et limites par IP inopérantes).
     admin_relay_secret: SecretStr | None = None
+    # Surveillance (docs/adr/0015) : tâche `statpulse.watchdog` du worker, toutes les 5 min.
+    # Alertes par e-mail (SMTP ci-dessus) et Telegram (bot et conversation), répétées au plus
+    # toutes les `alert_repeat_hours` tant que le problème dure. Battement de cœur vers un
+    # service externe (Healthchecks.io ou compatible : l'URL contient un jeton, c'est un
+    # secret) : sans battement, ce service alerte lui-même (worker ou serveur arrêté).
+    alert_email_to: str = ""
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: str = ""
+    monitor_heartbeat_url: SecretStr | None = None
+    alert_quota_threshold: float = 0.8
+    alert_disk_threshold: float = 0.8
+    alert_disk_path: str = "/"
+    alert_repeat_hours: int = 6
+
+    @model_validator(mode="before")
+    @classmethod
+    def _production_mode(cls, data: Any) -> Any:
+        """`STATPULSE_MODE=production` : chaîne normale, démo interdite."""
+        if isinstance(data, dict):
+            mode = str(data.get("statpulse_mode") or "").strip().lower()
+            if mode == "production":
+                return {**data, "statpulse_mode": "normal", "statpulse_production": True}
+        return data
+
+    @model_validator(mode="after")
+    def _no_demo_in_production(self) -> "Settings":
+        if self.statpulse_production and self.statpulse_mode == "demo":
+            raise ValueError("STATPULSE_PRODUCTION et le mode démo sont incompatibles")
+        return self
 
 
 @lru_cache

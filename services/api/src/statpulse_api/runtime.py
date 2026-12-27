@@ -136,7 +136,7 @@ class Runtime:
 
     def email_sender(self) -> Any:
         if self.mailer is None:
-            from statpulse_api.mailer import SmtpMailer
+            from statpulse_providers.mailer import SmtpMailer
 
             self.mailer = SmtpMailer(self.settings)
         return self.mailer

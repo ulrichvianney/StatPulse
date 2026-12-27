@@ -35,6 +35,12 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
         "task": "statpulse.weekly_retrain",
         "schedule": crontab(day_of_week=1, hour=4, minute=0),
     },
+    # Surveillance (docs/adr/0015) : alertes et battement de cœur vers le service externe.
+    "watchdog": {
+        "task": "statpulse.watchdog",
+        "schedule": crontab(minute="*/5"),
+        "options": {"expires": 280},
+    },
 }
 # Mode démo : un tick par minute ; sans effet tant que la vitesse en base est nulle ou que la
 # démo n'est pas démarrée. Aucune tâche de production.

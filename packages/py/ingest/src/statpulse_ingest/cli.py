@@ -61,6 +61,9 @@ def _run[T](
             typer.echo("DATABASE_URL n'est pas défini (voir .env.example).", err=True)
             raise typer.Exit(2)
         chosen: Mode = mode or settings.statpulse_mode
+        if chosen == "demo" and settings.statpulse_production:
+            typer.echo("Mode démo désactivé sur ce serveur (STATPULSE_MODE=production).", err=True)
+            raise typer.Exit(2)
         engine = create_engine(mode=chosen)
         sessions = create_session_factory(engine)
         try:

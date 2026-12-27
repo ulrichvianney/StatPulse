@@ -52,6 +52,7 @@ def test_beat_is_enabled_only_by_configuration() -> None:
         "statpulse.publish_hashes",
         "statpulse.send_notifications",
         "statpulse.weekly_retrain",
+        "statpulse.watchdog",
     }
     demo = _settings(statpulse_beat_enabled=True, statpulse_mode="demo", statpulse_demo_speed=24)
     assert beat_schedule(demo) == DEMO_SCHEDULE

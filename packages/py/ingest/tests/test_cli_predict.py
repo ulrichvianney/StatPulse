@@ -135,3 +135,19 @@ def test_demo_start_date_and_full_backfill_plan() -> None:
 def test_backfill_requires_a_plan() -> None:
     result = runner.invoke(cli.app, ["ingest", "backfill"])
     assert result.exit_code == 2 and "--all" in result.output
+
+
+def test_demo_chain_is_refused_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """STATPULSE_MODE=production : aucune commande ne touche la chaîne démo (docs/adr/0015)."""
+    from statpulse_core.settings import Settings
+
+    production = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        database_url="postgresql+asyncpg://u:p@127.0.0.1:1/x",
+        statpulse_mode="production",  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(cli, "get_settings", lambda: production)
+    for args in (["demo", "status"], ["demo", "start", "--date", "2025-01-15"]):
+        result = runner.invoke(cli.app, args)
+        assert result.exit_code == 2, result.output
+        assert "Mode démo désactivé sur ce serveur" in result.output
