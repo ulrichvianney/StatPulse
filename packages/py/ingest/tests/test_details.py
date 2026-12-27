@@ -607,6 +607,31 @@ async def test_backfill_rereads_the_current_season_once_its_cache_is_old(
     assert fixtures.season_calls == 2  # devenue une saison passée : plus jamais relue
 
 
+async def test_backfill_rereads_the_previous_season_once_after_its_end(
+    teams: AsyncEngine, provider_factory: Callable[..., ApiSportsProvider], api: Any
+) -> None:
+    api.get("/leagues").mock(return_value=httpx.Response(200, json=_leagues_with_coverage()))
+    api.get("/teams").mock(return_value=httpx.Response(200, json=load("teams_39_2024.json")))
+    fixtures = FixturesApi(
+        api, {i["fixture"]["id"]: i for i in THREE}, load("fixtures_39_2024.json")
+    )
+    api.get("/players").mock(
+        side_effect=lambda req: httpx.Response(
+            200, json=load(f"players_{req.url.params['team']}_2024.json")
+        )
+    )
+    sessions = async_sessionmaker(teams, expire_on_commit=False)
+    last_read = datetime(2025, 5, 20, tzinfo=UTC)  # 2024-25 en cours : sa dernière lecture
+    await backfill(sessions, provider_factory(), [39], [2024], today=last_read.date())
+    await _age_cache(teams, hours=int((datetime.now(UTC) - last_read).total_seconds() // 3600))
+
+    after_end = date(2025, 7, 10)  # 2024-25 est devenue la saison précédente
+    await backfill(sessions, provider_factory(), [39], [2024], today=after_end)
+    assert fixtures.season_calls == 2  # relue une fois après sa fin
+    await backfill(sessions, provider_factory(), [39], [2024], today=after_end)
+    assert fixtures.season_calls == 2  # puis lue du cache
+
+
 async def test_an_older_response_never_turns_a_finished_match_back(teams: AsyncEngine) -> None:
     await _base_fixtures(teams)  # 900004 à venir
     played = load("fixtures_39_2024.json")

@@ -41,6 +41,7 @@ from statpulse_providers.config import (
     ODDS_BET_MATCH_WINNER,
     PRO_FIRST_SEASON,
     api_sports_season,
+    season_start,
 )
 
 log = logging.getLogger("statpulse.ingest")
@@ -438,7 +439,8 @@ async def backfill(
 
 
 # Saison en cours : ses réponses vieillissent (matchs joués, reportés, effectifs). Au-delà de ces
-# âges, le backfill les redemande ; une saison passée ne change plus et reste lue du cache.
+# âges, le backfill les redemande. La saison précédente est relue une fois après sa fin (1er
+# juillet), puis, comme les plus anciennes, qui ne changent plus, lue du cache.
 CURRENT_SEASON_MAX_AGE: dict[str, timedelta] = {
     "reference": timedelta(hours=6),
     "fixtures": TODAY_MAX_AGE,
@@ -460,10 +462,14 @@ async def backfill_plan(
     Si le quota est atteint, s'arrête proprement (statut `paused`) en indiquant l'étape où
     reprendre. Relancer la commande ignore ce qui est déjà en cache : aucune requête n'est
     consommée pour les étapes terminées des saisons passées. La saison en cours est relue
-    au-delà de `CURRENT_SEASON_MAX_AGE`, pour ne jamais rejouer une réponse périmée. Ce que le
-    fournisseur ne couvre pas pour une saison (`/leagues`) est sauté sans appel.
+    au-delà de `CURRENT_SEASON_MAX_AGE`, pour ne jamais rejouer une réponse périmée ; la
+    précédente, une fois après sa fin (sa dernière lecture peut dater d'avant ses derniers
+    matchs, reports et décisions). Ce que le fournisseur ne couvre pas pour une saison
+    (`/leagues`) est sauté sans appel.
     """
     current = api_sports_season(today or clock.real_now().astimezone(UTC).date())
+    # une réponse de la saison précédente lue avant sa fin est redemandée
+    since_end = max(clock.real_now() - season_start(current), timedelta(0))
     steps: tuple[tuple[str, Callable[..., Awaitable[dict[str, Any]]]], ...] = (
         ("reference", sync_reference),
         ("fixtures", sync_fixtures),
@@ -479,6 +485,8 @@ async def backfill_plan(
                 fresh: dict[str, Any] = {}
                 if season >= current and name in CURRENT_SEASON_MAX_AGE:
                     fresh["max_age"] = CURRENT_SEASON_MAX_AGE[name]
+                elif season == current - 1 and name in CURRENT_SEASON_MAX_AGE:
+                    fresh["max_age"] = since_end
                 try:
                     await step(sessions, provider, competition, season, sleep=sleep, **fresh)
                 except QuotaExceeded as exc:
