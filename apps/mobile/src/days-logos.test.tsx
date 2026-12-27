@@ -1,13 +1,23 @@
 // Barre des jours, calendrier et logos des clubs (#85). Les logos ne s'affichent que si le
 // serveur l'autorise ; sinon, ou si l'image ne charge pas, les initiales du club.
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import MatchesScreen from "@/app/(tabs)/index";
 import { CalendarSheet, calendarRange } from "@/components/calendar-sheet";
 import { DayStrip } from "@/components/day-strip";
 import { TeamLogo } from "@/components/team-logo";
 import { API_URL } from "@/lib/api";
-import { useAppConfig, useFixtureDays } from "@/lib/queries";
+import { useAppConfig, useFixtureDays, useFixtures } from "@/lib/queries";
+import { useMetaStore } from "@/stores/meta";
 
-jest.mock("@/lib/queries", () => ({ useAppConfig: jest.fn(), useFixtureDays: jest.fn() }));
+jest.mock("expo-router", () => ({
+  Link: ({ children }: { children: React.ReactNode }) => children,
+  router: { push: jest.fn(), back: jest.fn() },
+}));
+jest.mock("@/lib/queries", () => ({
+  useAppConfig: jest.fn(),
+  useFixtureDays: jest.fn(),
+  useFixtures: jest.fn(() => ({ isPending: false, isError: false, isRefetching: false, data: { data: [] }, refetch: jest.fn() })),
+}));
 
 const config = (team_logos: boolean) => ({ data: { data: { official_lineups: false, team_logos } } });
 const arsenal = { id: 1, name: "Arsenal", logo_url: "/v1/teams/1/logo?v=0123456789ab" };
@@ -102,5 +112,32 @@ describe("calendrier", () => {
     jest.mocked(useFixtureDays).mockReturnValue({ isSuccess: false, data: undefined } as never);
     await render(<CalendarSheet visible day="2026-12-27" today="2026-12-27" onSelect={jest.fn()} onClose={jest.fn()} />);
     expect(screen.getByRole("button", { name: "Dimanche 27 décembre" })).toBeTruthy();
+  });
+});
+
+describe("écran des matchs", () => {
+  beforeEach(() => {
+    useMetaStore.setState({ mode: "demo", now: "2025-01-15T12:00:00Z", hydrated: true });
+    jest.mocked(useAppConfig).mockReturnValue(config(true) as never);
+    jest.mocked(useFixtureDays).mockReturnValue({ isSuccess: true, data: { data: [{ day: "2025-02-08", count: 3 }] } } as never);
+  });
+
+  it("un jour choisi dans la barre puis dans le calendrier est demandé à l'API", async () => {
+    await render(<MatchesScreen />);
+    expect(useFixtures).toHaveBeenLastCalledWith("2025-01-15", true);
+    await fireEvent.press(screen.getByRole("button", { name: "Demain, jeudi 16 janvier" }));
+    expect(useFixtures).toHaveBeenLastCalledWith("2025-01-16", true);
+    expect(screen.getByText(/Demain · /)).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Choisir une date dans le calendrier" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Mois suivant" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Samedi 8 février, 3 matchs" }));
+    expect(useFixtures).toHaveBeenLastCalledWith("2025-02-08", true);
+    expect(screen.queryByTestId("calendar")).toBeNull();
+    expect(screen.getByTestId("day-2025-02-08").props.accessibilityState).toMatchObject({ selected: true });
+
+    await fireEvent.press(screen.getByRole("button", { name: "Revenir à aujourd'hui" }));
+    expect(useFixtures).toHaveBeenLastCalledWith("2025-01-15", true);
+    expect(screen.queryByRole("button", { name: "Revenir à aujourd'hui" })).toBeNull();
   });
 });

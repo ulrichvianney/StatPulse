@@ -11,6 +11,7 @@ import { fill, type Locale, type Messages } from "@/lib/messages";
 import { useLocale, useMessages } from "@/stores/locale";
 import { LockIcon } from "./icons";
 import { ProbabilityBar, probabilitiesLabel } from "./probability-bar";
+import { TeamLogo } from "./team-logo";
 
 export function cardLabel(fixture: FixtureSummary, t: Messages, locale: Locale): string {
   const pred = fixture.prediction;
@@ -73,7 +74,10 @@ export function MatchCard({ fixture }: { fixture: FixtureSummary }) {
           {pred ? <AccessBadge access={pred.access} /> : null}
         </View>
         <View className="flex-row items-center gap-2">
-          <Text className="flex-1 font-display-semibold text-lg text-foreground">{fixture.home.name}</Text>
+          <View className="flex-1 flex-row items-center gap-2">
+            <TeamLogo team={fixture.home} />
+            <Text className="shrink font-display-semibold text-lg text-foreground">{fixture.home.name}</Text>
+          </View>
           {finished ? (
             <Text className="font-display text-lg text-foreground">
               {fixture.score!.home} – {fixture.score!.away}
@@ -81,7 +85,10 @@ export function MatchCard({ fixture }: { fixture: FixtureSummary }) {
           ) : (
             <Text className="font-body text-sm text-subtle">{t.common.vs}</Text>
           )}
-          <Text className="flex-1 text-right font-display-semibold text-lg text-foreground">{fixture.away.name}</Text>
+          <View className="flex-1 flex-row-reverse items-center gap-2">
+            <TeamLogo team={fixture.away} />
+            <Text className="shrink text-right font-display-semibold text-lg text-foreground">{fixture.away.name}</Text>
+          </View>
         </View>
         {p ? (
           <View className="gap-2">

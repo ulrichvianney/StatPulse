@@ -1,7 +1,7 @@
 // Calendrier du mois (#85) : un point sous les jours qui ont des matchs (`/v1/fixtures/days`,
 // fuseau de l'appareil), les autres estompés mais choisissables. Semaines du lundi, de 12 mois en
 // arrière à 3 mois en avant. Chaque jour est lu en entier (« Samedi 27 décembre, 12 matchs »).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { calendarDayLabel, monthCells, monthOf, monthTitle, shiftMonth, weekdayInitials } from "@/lib/days";
@@ -33,10 +33,8 @@ export function CalendarSheet({
 }) {
   const t = useMessages();
   const locale = useLocale();
+  // monté à l'ouverture (écran des matchs) : le mois du jour affiché
   const [month, setMonth] = useState(monthOf(day));
-  useEffect(() => {
-    if (visible) setMonth(monthOf(day)); // à l'ouverture : le mois du jour affiché
-  }, [visible, day]);
   const range = calendarRange(today);
   const counts = useFixtureDays(month, visible);
   const byDay = new Map((counts.data?.data ?? []).map((d) => [d.day, d.count]));
