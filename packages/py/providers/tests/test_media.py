@@ -27,6 +27,7 @@ from statpulse_providers import (
     check_png,
 )
 from statpulse_providers.config import LOGO_MAX_BYTES
+from statpulse_providers.media import PNG_END
 
 MEDIA = "https://media.api-sports.io"
 KEY = "cle-de-test-ne-doit-jamais-fuiter"
@@ -65,6 +66,28 @@ def test_a_complete_png_is_accepted() -> None:
     ],
 )
 def test_anything_else_is_refused(data: bytes) -> None:
+    with pytest.raises(ProviderError):
+        check_png(data)
+
+
+def _flip_idat_byte(data: bytes) -> bytes:
+    """Un octet des données d'image changé : le CRC du bloc IDAT ne correspond plus."""
+    i = data.index(b"IDAT") + 4
+    return data[:i] + bytes([data[i] ^ 0xFF]) + data[i + 1 :]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        # en-tête et fin de PNG valides, mais un contenu étranger au milieu
+        synthetic_png()[:33] + b"<html><script>alert(1)</script></html>" + PNG_END,
+        _flip_idat_byte(synthetic_png()),
+        synthetic_png()[:33] + PNG_END,  # aucune donnée d'image
+        synthetic_png() + PNG_END,  # des octets après la vraie fin
+    ],
+    ids=["html-au-milieu", "crc-faux", "sans-idat", "apres-iend"],
+)
+def test_every_chunk_is_checked(data: bytes) -> None:
     with pytest.raises(ProviderError):
         check_png(data)
 
@@ -122,6 +145,8 @@ async def test_logo_comes_from_the_media_host_without_the_key(
     request = route.calls.last.request
     assert "x-apisports-key" not in request.headers
     assert KEY not in str(request.url) and KEY not in str(request.headers)
+    # sans compression : le plafond porte sur les octets reçus
+    assert request.headers["accept-encoding"] == "identity"
     # images non comptées par le fournisseur : rien d'enregistré, rien dans le cache JSON
     assert await env.quota() is None
     assert await env.payloads() == 0

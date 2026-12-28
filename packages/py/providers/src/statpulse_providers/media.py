@@ -1,11 +1,13 @@
 """Images des fournisseurs (logos des équipes) : contrôle du format avant tout stockage.
 
 Seul un PNG complet est accepté : signature, en-tête IHDR lisible, dimensions raisonnables,
-fin de fichier (IEND) présente et taille plafonnée. Un SVG, un HTML d'erreur ou un fichier
-tronqué est refusé, jamais enregistré ni servi.
+blocs enchaînés jusqu'au IEND final, chacun avec son CRC exact, au moins un bloc d'image
+(IDAT) et taille plafonnée. Un SVG, un HTML d'erreur, un fichier tronqué ou un contenu
+étranger glissé entre deux blocs est refusé, jamais enregistré ni servi.
 """
 
 import hashlib
+import zlib
 from dataclasses import dataclass
 
 from statpulse_providers.config import LOGO_MAX_BYTES, LOGO_MAX_SIDE
@@ -41,4 +43,30 @@ def check_png(data: bytes, *, max_bytes: int = LOGO_MAX_BYTES) -> MediaFile:
         raise ProviderError(f"image : dimensions refusées ({width} × {height})")
     if not data.endswith(PNG_END):
         raise ProviderError("image : PNG incomplet")
+    _check_chunks(data)
     return MediaFile("image/png", data, hashlib.sha256(data).hexdigest())
+
+
+def _check_chunks(data: bytes) -> None:
+    """Blocs du PNG parcourus jusqu'au IEND final : longueur, type et CRC de chacun."""
+    pos = len(PNG_SIGNATURE)
+    image = False
+    while True:
+        if pos + 12 > len(data):
+            raise ProviderError("image : bloc PNG tronqué")
+        length = int.from_bytes(data[pos : pos + 4], "big")
+        kind = data[pos + 4 : pos + 8]
+        end = pos + 12 + length
+        if not kind.isalpha() or end > len(data):
+            raise ProviderError("image : bloc PNG illisible")
+        crc = int.from_bytes(data[end - 4 : end], "big")
+        if zlib.crc32(data[pos + 4 : end - 4]) & 0xFFFFFFFF != crc:
+            raise ProviderError("image : CRC d'un bloc PNG faux")
+        image = image or kind == b"IDAT"
+        if kind == b"IEND":
+            if end != len(data):
+                raise ProviderError("image : données après la fin du PNG")
+            break
+        pos = end
+    if not image:
+        raise ProviderError("image : PNG sans données d'image")

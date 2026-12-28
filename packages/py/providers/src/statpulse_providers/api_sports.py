@@ -386,7 +386,11 @@ class ApiSportsProvider(Provider):
         path = TEAM_LOGO_PATH.format(id=int(external_id))
         chunks: list[bytes] = []
         try:
-            async with self._media.stream("GET", path) as response:
+            # sans compression : le plafond porte sur les octets reçus, aucun gzip ne gonfle en
+            # mémoire avant le contrôle
+            async with self._media.stream(
+                "GET", path, headers={"Accept-Encoding": "identity"}
+            ) as response:
                 log.info("api_sports média %s : HTTP %s", path, response.status_code)
                 if response.status_code == 429:
                     raise RateLimited("api_sports média : HTTP 429 (limite atteinte)")
@@ -404,6 +408,8 @@ class ApiSportsProvider(Provider):
             raise NetworkFailure(
                 f"api_sports média {path} : connexion coupée ({type(exc).__name__})"
             ) from exc
+        except httpx.DecodingError as exc:
+            raise ProviderError(f"api_sports média {path} : réponse illisible") from exc
         return check_png(b"".join(chunks))
 
     async def fetched_at(
