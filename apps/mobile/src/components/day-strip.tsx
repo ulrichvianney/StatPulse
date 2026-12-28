@@ -1,10 +1,10 @@
 // Barre des jours de l'écran des matchs (#85) : deux semaines qui défilent autour d'aujourd'hui
-// (ou du jour choisi dans le calendrier), le jour choisi toujours visible, et le bouton du
-// calendrier. Chaque jour est un onglet lu en entier (« Demain, dimanche 28 décembre »).
-import { type ComponentRef, useEffect, useRef } from "react";
+// (ou du jour choisi dans le calendrier, tant qu'on ne sort pas de ses deux semaines), le jour
+// choisi toujours visible, et le bouton du calendrier. Chaque jour est un onglet lu en entier (« Demain, dimanche 28 décembre »).
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
-import { dayChip, stripAnchor, stripDays } from "@/lib/days";
+import { dayChip, keepAnchor, stripAnchor, stripDays } from "@/lib/days";
 import { useLocale, useMessages } from "@/stores/locale";
 import { CalendarIcon } from "./icons";
 
@@ -23,14 +23,26 @@ export function DayStrip({
 }) {
   const t = useMessages();
   const locale = useLocale();
-  const days = stripDays(stripAnchor(day, today));
+  // référence de la barre gardée tant que le jour choisi y figure ; recalculée s'il en sort ou si
+  // la date du jour change (minuit, horloge de la démo)
+  const [strip, setStrip] = useState(() => ({ anchor: stripAnchor(day, today), today }));
+  const anchor = strip.today === today ? keepAnchor(strip.anchor, day, today) : stripAnchor(day, today);
+  if (anchor !== strip.anchor || today !== strip.today) setStrip({ anchor, today });
+  const days = stripDays(anchor);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef(new Map<string, number>());
+  const shown = useRef(anchor); // référence de la barre affichée
 
   useEffect(() => {
+    // nouvelle barre : les positions relevées sont celles de l'ancienne ; le jour choisi y est amené
+    // sans animation à sa mise en page (onLayout ci-dessous)
+    if (shown.current !== anchor) {
+      shown.current = anchor;
+      return;
+    }
     const x = positions.current.get(day);
     if (x !== undefined) scroll.current?.scrollTo({ x: Math.max(0, x - LEAD), animated: true });
-  }, [day]);
+  }, [day, anchor]);
 
   return (
     <View className="flex-row items-center gap-2">

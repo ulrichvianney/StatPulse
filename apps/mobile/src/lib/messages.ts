@@ -351,7 +351,7 @@ const fr = {
     backToToday: "Revenir à aujourd'hui",
   },
   calendar: {
-    title: "Choisir une date",
+    today: "Aujourd'hui",
     previousMonth: "Mois précédent",
     nextMonth: "Mois suivant",
     close: "Fermer",
@@ -711,7 +711,7 @@ const en: DeepShape<Messages> = {
     backToToday: "Back to today",
   },
   calendar: {
-    title: "Pick a date",
+    today: "Today",
     previousMonth: "Previous month",
     nextMonth: "Next month",
     close: "Close",

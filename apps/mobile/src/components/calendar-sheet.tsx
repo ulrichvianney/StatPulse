@@ -8,6 +8,7 @@ import { calendarDayLabel, monthCells, monthOf, monthTitle, shiftMonth, weekdayI
 import { useFixtureDays } from "@/lib/queries";
 import { useLocale, useMessages } from "@/stores/locale";
 import { BackIcon, CloseIcon, ForwardIcon } from "./icons";
+import { useAnnounce } from "./live-text";
 
 export const CALENDAR_PAST_MONTHS = 12;
 export const CALENDAR_FUTURE_MONTHS = 3;
@@ -41,6 +42,10 @@ export function CalendarSheet({
   const known = counts.isSuccess;
   const cells = monthCells(month);
   const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+  const title = monthTitle(month, locale);
+  // nouveau mois lu par TalkBack (région live du titre) ; VoiceOver n'en a pas : annonce explicite,
+  // sauf à l'ouverture
+  useAnnounce(visible ? title : null, { initial: false });
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -68,7 +73,7 @@ export function CalendarSheet({
               className="flex-1 text-center font-display-semibold text-lg text-foreground"
               testID="calendar-month"
             >
-              {monthTitle(month, locale)}
+              {title}
             </Text>
             <MonthButton
               label={t.calendar.nextMonth}
@@ -97,7 +102,7 @@ export function CalendarSheet({
                       count={known ? (byDay.get(cell) ?? 0) : undefined}
                       selected={cell === day}
                       isToday={cell === today}
-                      label={calendarDayLabel(cell, known ? (byDay.get(cell) ?? 0) : undefined, locale, t.calendar)}
+                      label={calendarDayLabel(cell, known ? (byDay.get(cell) ?? 0) : undefined, today, locale, t.calendar)}
                       onPress={() => {
                         onSelect(cell);
                         onClose();

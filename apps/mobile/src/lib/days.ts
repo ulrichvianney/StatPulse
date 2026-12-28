@@ -25,6 +25,11 @@ export function stripAnchor(day: string, today: string, span = STRIP_SPAN): stri
   return Math.abs(dayOffset(day, today)) <= span ? today : day;
 }
 
+/** Référence gardée tant que le jour choisi reste dans la barre : toucher un jour ne la décale pas. */
+export function keepAnchor(anchor: string, day: string, today: string, span = STRIP_SPAN): string {
+  return Math.abs(dayOffset(day, anchor)) <= span ? anchor : stripAnchor(day, today, span);
+}
+
 /** Hier, Aujourd'hui, Demain, sinon le jour abrégé ; puis la date courte, et la phrase lue. */
 export function dayChip(day: string, today: string, locale: Locale, t: Messages["matches"]) {
   const rel = dayOffset(day, today);
@@ -74,9 +79,17 @@ export function weekdayInitials(locale: Locale): string[] {
   return Array.from({ length: 7 }, (_, i) => fmt(shiftDay("2024-01-01", i), locale, { weekday: "narrow" }));
 }
 
-/** Phrase lue d'une case du calendrier : « Samedi 27 décembre, 12 matchs ». */
-export function calendarDayLabel(day: string, count: number | undefined, locale: Locale, t: Messages["calendar"]): string {
-  const long = capitalize(fmt(day, locale, { weekday: "long", day: "numeric", month: "long" }));
-  if (count === undefined) return long;
-  return `${long}, ${count === 0 ? t.noMatch : count === 1 ? t.oneMatch : t.manyMatches.replace("{n}", String(count))}`;
+/** Phrase lue d'une case du calendrier : « Samedi 27 décembre, 12 matchs » (« Aujourd'hui, … »). */
+export function calendarDayLabel(
+  day: string,
+  count: number | undefined,
+  today: string,
+  locale: Locale,
+  t: Messages["calendar"],
+): string {
+  const long = fmt(day, locale, { weekday: "long", day: "numeric", month: "long" });
+  // comme la barre des jours : « Aujourd'hui, samedi 27 décembre »
+  const name = day === today ? `${t.today}, ${long}` : capitalize(long);
+  if (count === undefined) return name;
+  return `${name}, ${count === 0 ? t.noMatch : count === 1 ? t.oneMatch : t.manyMatches.replace("{n}", String(count))}`;
 }

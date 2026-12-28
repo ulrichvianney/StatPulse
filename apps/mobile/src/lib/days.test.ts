@@ -5,6 +5,7 @@ import {
   monthCells,
   monthTitle,
   shiftMonth,
+  keepAnchor,
   stripAnchor,
   stripDays,
   weekdayInitials,
@@ -27,6 +28,16 @@ describe("barre des jours", () => {
     expect(stripAnchor("2025-12-30", "2025-12-27")).toBe("2025-12-27");
     expect(stripAnchor("2025-12-20", "2025-12-27")).toBe("2025-12-27");
     expect(stripAnchor("2026-02-14", "2025-12-27")).toBe("2026-02-14");
+  });
+
+  it("garde sa référence tant que le jour choisi y figure, même loin d'aujourd'hui", () => {
+    const today = "2025-12-27";
+    expect(keepAnchor("2026-02-14", "2026-02-21", today)).toBe("2026-02-14");
+    expect(keepAnchor("2026-02-14", "2026-02-07", today)).toBe("2026-02-14");
+    expect(keepAnchor("2026-02-14", "2026-02-22", today)).toBe("2026-02-22");
+    // sortie de la barre près d'aujourd'hui : retour à la barre d'aujourd'hui
+    expect(keepAnchor("2026-02-14", "2025-12-30", today)).toBe(today);
+    expect(keepAnchor(today, "2026-01-03", today)).toBe(today);
   });
 
   it("Hier, Aujourd'hui, Demain, puis le jour abrégé ; phrase complète pour les lecteurs d'écran", () => {
@@ -77,9 +88,15 @@ describe("calendrier", () => {
   });
 
   it("chaque case se lit avec le nombre de matchs du jour", () => {
-    expect(calendarDayLabel("2025-12-27", 12, "fr", fr.calendar)).toBe("Samedi 27 décembre, 12 matchs");
-    expect(calendarDayLabel("2025-12-27", 1, "fr", fr.calendar)).toBe("Samedi 27 décembre, 1 match");
-    expect(calendarDayLabel("2025-12-27", 0, "fr", fr.calendar)).toBe("Samedi 27 décembre, aucun match");
-    expect(calendarDayLabel("2025-12-27", undefined, "en", en.calendar)).toBe("Saturday 27 December");
+    const today = "2025-12-20";
+    expect(calendarDayLabel("2025-12-27", 12, today, "fr", fr.calendar)).toBe("Samedi 27 décembre, 12 matchs");
+    expect(calendarDayLabel("2025-12-27", 1, today, "fr", fr.calendar)).toBe("Samedi 27 décembre, 1 match");
+    expect(calendarDayLabel("2025-12-27", 0, today, "fr", fr.calendar)).toBe("Samedi 27 décembre, aucun match");
+    expect(calendarDayLabel("2025-12-27", undefined, today, "en", en.calendar)).toBe("Saturday 27 December");
+  });
+
+  it("le jour courant se lit « Aujourd'hui », comme dans la barre des jours", () => {
+    expect(calendarDayLabel("2025-12-27", 3, "2025-12-27", "fr", fr.calendar)).toBe("Aujourd'hui, samedi 27 décembre, 3 matchs");
+    expect(calendarDayLabel("2025-12-27", undefined, "2025-12-27", "en", en.calendar)).toBe("Today, Saturday 27 December");
   });
 });

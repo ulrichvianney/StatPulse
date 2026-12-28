@@ -1,6 +1,7 @@
 // Barre des jours, calendrier et logos des clubs (#85). Les logos ne s'affichent que si le
 // serveur l'autorise ; sinon, ou si l'image ne charge pas, les initiales du club.
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import MatchesScreen from "@/app/(tabs)/index";
 import { CalendarSheet, calendarRange } from "@/components/calendar-sheet";
 import { DayStrip } from "@/components/day-strip";
@@ -68,6 +69,31 @@ describe("barre des jours", () => {
     expect(screen.getByTestId("day-2027-02-21")).toBeTruthy();
     expect(screen.queryByTestId("day-2026-12-27")).toBeNull();
   });
+
+  it("toucher un jour de la barre ne la décale pas ; elle ne change que si le jour choisi en sort", async () => {
+    const props = { today: "2026-12-27", onSelect: jest.fn(), onOpenCalendar: jest.fn() };
+    const { rerender } = await render(<DayStrip day="2027-02-14" {...props} />);
+    await rerender(<DayStrip day="2027-02-20" {...props} />);
+    expect(screen.getByTestId("day-2027-02-07")).toBeTruthy();
+    expect(screen.queryByTestId("day-2027-02-22")).toBeNull();
+    expect(screen.getByTestId("day-2027-02-20").props.accessibilityState).toMatchObject({ selected: true });
+    // jour choisi hors de la barre (calendrier) : nouvelle barre autour de lui
+    await rerender(<DayStrip day="2027-03-10" {...props} />);
+    expect(screen.getByTestId("day-2027-03-03")).toBeTruthy();
+    expect(screen.queryByTestId("day-2027-02-20")).toBeNull();
+    // retour à aujourd'hui
+    await rerender(<DayStrip day="2026-12-27" {...props} />);
+    expect(screen.getByTestId("day-2026-12-20")).toBeTruthy();
+    expect(screen.getByTestId("day-2027-01-03")).toBeTruthy();
+  });
+
+  it("la date du jour change (minuit, démo) : la barre suit aujourd'hui", async () => {
+    const props = { onSelect: jest.fn(), onOpenCalendar: jest.fn() };
+    const { rerender } = await render(<DayStrip day="2026-12-27" today="2026-12-27" {...props} />);
+    await rerender(<DayStrip day="2027-01-10" today="2027-01-10" {...props} />);
+    expect(screen.getByRole("tab", { name: "Aujourd'hui, dimanche 10 janvier" })).toBeTruthy();
+    expect(screen.getByTestId("day-2027-01-17")).toBeTruthy();
+  });
 });
 
 describe("calendrier", () => {
@@ -84,7 +110,7 @@ describe("calendrier", () => {
     await render(<CalendarSheet visible day="2026-12-27" today="2026-12-27" onSelect={onSelect} onClose={onClose} />);
     expect(screen.getByText("Décembre 2026")).toBeTruthy();
     expect(jest.mocked(useFixtureDays)).toHaveBeenLastCalledWith("2026-12", true);
-    const chosen = screen.getByRole("button", { name: "Dimanche 27 décembre, 12 matchs" });
+    const chosen = screen.getByRole("button", { name: "Aujourd'hui, dimanche 27 décembre, 12 matchs" });
     expect(chosen.props.accessibilityState).toMatchObject({ selected: true });
     expect(screen.getByRole("button", { name: "Lundi 28 décembre, 1 match" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mardi 1 décembre, aucun match" })).toBeTruthy();
@@ -113,7 +139,21 @@ describe("calendrier", () => {
   it("jours encore inconnus : la phrase lue n'invente pas de nombre", async () => {
     jest.mocked(useFixtureDays).mockReturnValue({ isSuccess: false, data: undefined } as never);
     await render(<CalendarSheet visible day="2026-12-27" today="2026-12-27" onSelect={jest.fn()} onClose={jest.fn()} />);
-    expect(screen.getByRole("button", { name: "Dimanche 27 décembre" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Aujourd'hui, dimanche 27 décembre" })).toBeTruthy();
+  });
+
+  it("iOS : le nouveau mois est annoncé à VoiceOver, pas celui de l'ouverture", async () => {
+    expect(Platform.OS).toBe("ios"); // préréglage jest-expo
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    announce.mockClear();
+    try {
+      await render(<CalendarSheet visible day="2026-12-27" today="2026-12-27" onSelect={jest.fn()} onClose={jest.fn()} />);
+      expect(announce).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole("button", { name: "Mois précédent" }));
+      expect(announce).toHaveBeenCalledWith("Novembre 2026");
+    } finally {
+      announce.mockRestore();
+    }
   });
 });
 
