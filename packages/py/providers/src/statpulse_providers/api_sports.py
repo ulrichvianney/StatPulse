@@ -387,7 +387,8 @@ class ApiSportsProvider(Provider):
         chunks: list[bytes] = []
         try:
             # sans compression : le plafond porte sur les octets reçus, aucun gzip ne gonfle en
-            # mémoire avant le contrôle
+            # mémoire avant le contrôle. La demande peut être ignorée : une réponse compressée
+            # est alors refusée avant toute lecture.
             async with self._media.stream(
                 "GET", path, headers={"Accept-Encoding": "identity"}
             ) as response:
@@ -396,6 +397,11 @@ class ApiSportsProvider(Provider):
                     raise RateLimited("api_sports média : HTTP 429 (limite atteinte)")
                 if response.status_code != 200:
                     raise ProviderError(f"api_sports média {path} : HTTP {response.status_code}")
+                encoding = response.headers.get("content-encoding", "").strip().lower()
+                if encoding not in ("", "identity"):
+                    raise ProviderError(
+                        f"api_sports média {path} : réponse compressée refusée ({encoding})"
+                    )
                 size = 0
                 async for chunk in response.aiter_bytes():
                     size += len(chunk)
@@ -408,8 +414,6 @@ class ApiSportsProvider(Provider):
             raise NetworkFailure(
                 f"api_sports média {path} : connexion coupée ({type(exc).__name__})"
             ) from exc
-        except httpx.DecodingError as exc:
-            raise ProviderError(f"api_sports média {path} : réponse illisible") from exc
         return check_png(b"".join(chunks))
 
     async def fetched_at(

@@ -1,6 +1,7 @@
 """Logos des équipes : hôte des images sans la clé, PNG contrôlé, quota respecté, erreurs jamais
 gardées. Aucun appel réseau (respx), images synthétiques seulement (règle 11)."""
 
+import gzip
 import struct
 import zlib
 from collections.abc import AsyncIterator, Iterator
@@ -194,6 +195,25 @@ async def test_bad_answers_raise_and_nothing_is_kept(
     with pytest.raises(error):
         await env.provider.team_logo(33)
     assert other.call_count == 0  # redirection jamais suivie
+    assert await env.payloads() == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [synthetic_png(), b"\x00" * 20 * LOGO_MAX_BYTES],
+    ids=["png-compresse", "bombe-gzip"],
+)
+async def test_a_compressed_answer_is_refused_before_decoding(
+    env: Env, media: respx.MockRouter, body: bytes
+) -> None:
+    # « identity » ignoré par le serveur : refusé avant toute décompression, même un vrai PNG
+    media.get("/football/teams/33.png").mock(
+        return_value=httpx.Response(
+            200, content=gzip.compress(body), headers={"content-encoding": "gzip"}
+        )
+    )
+    with pytest.raises(ProviderError, match="compressée"):
+        await env.provider.team_logo(33)
     assert await env.payloads() == 0
 
 
