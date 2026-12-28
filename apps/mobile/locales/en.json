@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "StatPulse opens your photos only to attach the screenshot you choose to your feedback."
+  }
+}

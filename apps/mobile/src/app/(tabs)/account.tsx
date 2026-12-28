@@ -1,11 +1,13 @@
 // Compte : connexion ou inscription (e-mail, Apple, Google), puis profil, abonnement (lu sur le
-// serveur), notifications, jeu responsable, langue, pages d'information, suppression en 2 temps.
+// serveur), notifications, jeu responsable, avis, langue, pages d'information, suppression en
+// 2 temps.
 import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { colors } from "@statpulse/ui-tokens";
 import { Segmented } from "@/components/chips";
+import { Button, Field } from "@/components/form";
 import { ForwardIcon } from "@/components/icons";
 import { LiveText, useAnnounce, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
@@ -41,6 +43,7 @@ export default function AccountScreen() {
         <>
           <NotificationSettings />
           <ResponsibleGaming />
+          <FeedbackEntry />
         </>
       ) : null}
       <Language />
@@ -51,68 +54,12 @@ export default function AccountScreen() {
 
 // --------------------------------------------------------------------------- formulaires
 
-function Field({
-  label,
-  hint,
-  ...props
-}: React.ComponentProps<typeof TextInput> & { label: string; hint?: string }) {
-  return (
-    <View className="gap-1.5">
-      <Text className="font-body-semibold text-md text-soft">{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        placeholderTextColor={colors.subtle}
-        className="min-h-12 rounded-md border border-border bg-raised px-3 font-body text-base text-foreground"
-        {...props}
-      />
-      {hint ? <Text className="font-body text-xs text-faint">{hint}</Text> : null}
-    </View>
-  );
-}
-
 function Loading() {
   return (
     <View className="gap-3">
       <LoadingNote />
       <SkeletonCard />
     </View>
-  );
-}
-
-function Button({
-  label,
-  onPress,
-  busy,
-  variant = "primary",
-  testID,
-}: {
-  label: string;
-  onPress: () => void;
-  busy?: boolean;
-  variant?: "primary" | "secondary" | "danger";
-  testID?: string;
-}) {
-  const style = {
-    primary: "bg-primary",
-    secondary: "border border-border-strong bg-surface",
-    danger: "border border-danger bg-surface",
-  }[variant];
-  const text = { primary: "text-on-primary", secondary: "text-foreground", danger: "text-danger" }[variant];
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy}
-      testID={testID}
-      accessibilityRole="button"
-      // libellé explicite : sans lui, TalkBack n'annonce que « occupé » pendant l'envoi
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!busy, busy: !!busy }}
-      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-pill px-5 ${style} ${busy ? "opacity-80" : "active:opacity-80"}`}
-    >
-      {busy ? <ActivityIndicator size="small" color={variant === "primary" ? colors.onPrimary : colors.foreground} testID={testID ? `${testID}-busy` : undefined} /> : null}
-      <Text className={`font-body-bold text-base ${text}`}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -592,6 +539,29 @@ function Stepper({ label, sign, disabled, onPress }: { label: string; sign: stri
     >
       <Text className="font-display text-lg text-foreground">{sign}</Text>
     </Pressable>
+  );
+}
+
+function FeedbackEntry() {
+  const t = useMessages();
+  const f = t.account.feedback;
+  return (
+    <Link href="/feedback" asChild>
+      <Pressable
+        accessibilityRole="button"
+        // libellé seul : sinon le texte enfant et l'indication liraient deux fois la même phrase
+        accessibilityLabel={f.entry}
+        accessibilityHint={f.entryHint}
+        testID="feedback-entry"
+        className="min-h-12 flex-row items-center gap-3 rounded-card border border-border bg-surface p-4 active:bg-raised"
+      >
+        <View className="flex-1 gap-0.5">
+          <Text className="font-body-semibold text-base text-foreground">{f.entry}</Text>
+          <Text className="font-body text-sm text-muted">{f.entryHint}</Text>
+        </View>
+        <ForwardIcon size={18} color={colors.muted} />
+      </Pressable>
+    </Link>
   );
 }
 

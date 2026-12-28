@@ -1,0 +1,75 @@
+# Avis depuis le compte : inscription, Compte -> Donner un avis, message vide refusé, envoi et
+# confirmation, puis suppression du compte jetable. Sans capture : ce parcours ne pilote pas la
+# galerie du système (la case d'accord est couverte par les tests Jest).
+appId: ${APP_ID}
+name: Donner un avis
+---
+- runScript:
+    file: scripts/account.js
+- runFlow: common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+- tapOn:
+    id: tab-account
+- tapOn:
+    id: auth-register
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- tapOn:
+    id: birth-date
+- inputText: "15/06/1990"
+- hideKeyboard
+- tapOn: "BE"
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- runFlow: common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: feedback-entry
+    direction: DOWN
+- tapOn:
+    id: feedback-entry
+# message vide : refusé sans appel au serveur
+- tapOn:
+    id: feedback-send
+- assertVisible:
+    id: feedback-error
+- tapOn:
+    id: feedback-message
+- inputText: "Avis du parcours de test"
+- hideKeyboard
+- assertVisible:
+    id: feedback-attach
+- tapOn:
+    id: feedback-send
+- extendedWaitUntil:
+    visible:
+      id: feedback-sent
+    timeout: 20000
+- back
+# suppression du compte jetable (ses avis partent avec lui) : l'écran Compte est resté en bas,
+# sur « Donner un avis » ; la suppression est plus haut, dans le profil
+- scrollUntilVisible:
+    element:
+      id: delete-start
+    direction: UP
+- tapOn:
+    id: delete-start
+- tapOn:
+    id: delete-confirm
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
