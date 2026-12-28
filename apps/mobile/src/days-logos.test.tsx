@@ -87,12 +87,14 @@ describe("barre des jours", () => {
     expect(screen.getByTestId("day-2027-01-03")).toBeTruthy();
   });
 
-  it("la date du jour change (minuit, démo) : la barre suit aujourd'hui", async () => {
+  it("passage à minuit : la barre se recentre sur le nouvel aujourd'hui", async () => {
     const props = { onSelect: jest.fn(), onOpenCalendar: jest.fn() };
     const { rerender } = await render(<DayStrip day="2026-12-27" today="2026-12-27" {...props} />);
-    await rerender(<DayStrip day="2027-01-10" today="2027-01-10" {...props} />);
-    expect(screen.getByRole("tab", { name: "Aujourd'hui, dimanche 10 janvier" })).toBeTruthy();
-    expect(screen.getByTestId("day-2027-01-17")).toBeTruthy();
+    // un seul jour d'écart : le jour choisi reste dans l'ancienne barre, qui ne suffit donc pas
+    await rerender(<DayStrip day="2026-12-28" today="2026-12-28" {...props} />);
+    expect(screen.getByRole("tab", { name: "Aujourd'hui, lundi 28 décembre" })).toBeTruthy();
+    expect(screen.getByTestId("day-2027-01-04")).toBeTruthy();
+    expect(screen.queryByTestId("day-2026-12-20")).toBeNull();
   });
 });
 
@@ -150,6 +152,7 @@ describe("calendrier", () => {
       await render(<CalendarSheet visible day="2026-12-27" today="2026-12-27" onSelect={jest.fn()} onClose={jest.fn()} />);
       expect(announce).not.toHaveBeenCalled();
       await fireEvent.press(screen.getByRole("button", { name: "Mois précédent" }));
+      expect(announce).toHaveBeenCalledTimes(1);
       expect(announce).toHaveBeenCalledWith("Novembre 2026");
     } finally {
       announce.mockRestore();
