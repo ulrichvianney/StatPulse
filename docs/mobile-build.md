@@ -226,4 +226,59 @@ Ces contournements ne touchent que ce poste ; ils ne sont pas commités.
   "%LOCALAPPDATA%\Android\Sdk"`, puis `ANDROID_HOME=D:\asdk`.
 - Des chemins courts. Au-delà de 260 caractères, ninja échoue. Le dépôt doit donc être cloné
   près de la racine du disque, avec `virtualStoreDirMaxLength: 24` dans `pnpm-workspace.yaml`.
+- Si ninja échoue encore sur un chemin trop long, CMake doit raccourcir les noms de ses fichiers
+  objets. Ce cas s'est produit avec le module natif `react-native-worklets`, dans les dossiers
+  `.cxx`.
+  1. Supprimer les dossiers `.cxx` déjà créés : `node_modules/.pnpm/*/node_modules/*/android/.cxx`.
+  2. Ajouter `expo.android.cmakeObjectPathMax=250` à la fin de
+     `apps/mobile/android/gradle.properties`. Ce fichier est généré et ignoré par git ; le
+     réajouter après chaque `expo prebuild --clean`.
 - Le NDK 27.1, imposé par React Native 0.88.
+- `npx expo run:android` réécrit des `scripts` de `apps/mobile/package.json`. Ne pas commiter ce
+  changement : `git checkout -- apps/mobile/package.json`.
+
+## Client de développement sur un téléphone Android
+
+Comme sur l'iPhone, l'app ne s'ouvre pas dans Expo Go : elle embarque des modules natifs. Le
+téléphone reçoit le client de développement, puis le code JavaScript vient de Metro, sur le PC.
+
+1. **Installer le client de développement**, de l'une de ces deux façons :
+   - **par EAS** : depuis `apps/mobile`, le titulaire du compte Expo lance
+     `eas build --profile development --platform android`. Il ouvre ensuite sur le téléphone le
+     lien ou le QR code affiché à la fin du build et installe l'APK ; Android demande alors
+     d'autoriser l'installation d'applications depuis le navigateur ;
+   - **en local** : brancher le téléphone en USB, avec le débogage USB activé (Options pour les
+     développeurs), puis lancer `npx expo run:android --device` avec les contournements de la
+     section précédente.
+2. **Rendre l'API et Metro joignables depuis le Wi-Fi** : l'étape 5 de l'iPhone s'applique telle
+   quelle (adresse du PC, profil « Privé », pare-feu, `--host`,
+   `REACT_NATIVE_PACKAGER_HOSTNAME`, `--clear`).
+3. **Ouvrir** : dans le client, « New development server », saisir `http://192.168.1.20:8081`,
+   puis « Connect » ; ou scanner le QR code de Metro avec l'appareil photo.
+
+Le client de développement accepte une API en `http://`. Un build `preview` ou `production` exige
+HTTPS (`app.config.ts`) : il ne se teste qu'avec l'API du serveur.
+
+## « Impossible de joindre le serveur » sur un appareil
+
+L'app a été chargée par Metro, mais elle ne joint pas l'API.
+
+1. **Tester l'API depuis le navigateur du téléphone** : `http://192.168.1.20:8000/health` doit
+   afficher un petit JSON.
+   - **Rien ne s'affiche** : le téléphone ne joint pas le PC. Les causes possibles :
+     - l'API est arrêtée ;
+     - l'API n'écoute que sur `127.0.0.1` : c'est le cas par défaut d'uvicorn, d'où `--host` ;
+     - le pare-feu bloque : Python n'est pas autorisé en « Privé », ou le Wi-Fi a le profil
+       « Public » ;
+     - la box isole les appareils entre eux : Wi-Fi invité, option « isolation des clients ».
+       Désactiver l'option, ou passer par le partage de connexion du téléphone.
+   - **Le JSON s'affiche** : c'est l'adresse figée dans l'app qui est fausse (point suivant).
+2. **Vérifier l'adresse de l'API dans l'app** : `EXPO_PUBLIC_API_URL` est figée dans le code au
+   moment où Metro le construit.
+   - Sans cette variable, l'app vise `http://localhost:8000`, c'est-à-dire le téléphone lui-même.
+   - `10.0.2.2` ne vaut que dans l'émulateur Android.
+   - Après tout changement, relancer Metro avec `--clear`.
+   - Un autre Metro lancé sur le PC peut servir une autre configuration. Il n'en faut qu'un sur
+     le port 8081.
+3. **L'adresse du PC a changé** (box redémarrée) : relancer `ipconfig` et mettre à jour
+   `--host`, `EXPO_PUBLIC_API_URL` et `REACT_NATIVE_PACKAGER_HOSTNAME`.
