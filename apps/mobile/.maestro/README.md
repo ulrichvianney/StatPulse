@@ -47,12 +47,13 @@ Prérequis et limites :
 
 `common/launch.yaml` démarre l'app à état vierge. Avec `DEV_SERVER`, il se connecte à Metro depuis
 l'écran du client de développement, puis masque son bouton flottant « Tools », qui recouvre
-« Passer » sur l'écran d'accueil. Après l'effacement des données, ce lanceur met une vingtaine de
-secondes à s'afficher, et son champ d'adresse est replié derrière « New development server » :
-`launch.yaml` attend le lanceur, puis ouvre le champ. Si le pilote de Maestro tarde à démarrer
-sur l'émulateur (« driver startup timeout »), allonger le délai :
-`$env:MAESTRO_DRIVER_STARTUP_TIMEOUT = "180000"`. `common/dismiss-password-prompt.yaml` ferme la proposition
-d'enregistrer le mot de passe si elle apparaît malgré tout.
+« Passer » sur l'écran d'accueil. Après l'effacement des données, le lanceur du client de
+développement met une vingtaine de secondes à s'afficher, et son champ d'adresse est replié
+derrière « New development server » : `launch.yaml` attend ce lanceur, puis ouvre le champ.
+Si Maestro signale que son pilote Android n'a pas démarré à temps, allonger le délai dans le
+terminal qui lance les parcours : `$env:MAESTRO_DRIVER_STARTUP_TIMEOUT = "180000"`.
+`common/dismiss-password-prompt.yaml` ferme la proposition d'enregistrer le mot de passe si elle
+apparaît malgré tout.
 
 Il faut Maestro (https://maestro.dev) et un JDK 17 dans `JAVA_HOME`. Les parcours s'appuient sur
 les `testID` de l'app et ne dépendent donc pas de la langue de l'appareil. Seuls font exception les

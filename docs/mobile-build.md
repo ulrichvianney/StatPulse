@@ -2,7 +2,7 @@
 
 L'app (`apps/mobile`) se construit avec EAS Build, dans le cloud. Aucun Mac n'est nécessaire,
 même pour iOS. En local, on ne construit que le client de développement Android, pour
-l'émulateur.
+l'émulateur ou un téléphone branché en USB.
 
 ## Configuration
 
@@ -228,36 +228,62 @@ Ces contournements ne touchent que ce poste ; ils ne sont pas commités.
   près de la racine du disque, avec `virtualStoreDirMaxLength: 24` dans `pnpm-workspace.yaml`.
 - Si ninja échoue encore sur un chemin trop long, CMake doit raccourcir les noms de ses fichiers
   objets. Ce cas s'est produit avec le module natif `react-native-worklets`, dans les dossiers
-  `.cxx`.
-  1. Supprimer les dossiers `.cxx` déjà créés : `node_modules/.pnpm/*/node_modules/*/android/.cxx`.
-  2. Ajouter `expo.android.cmakeObjectPathMax=250` à la fin de
-     `apps/mobile/android/gradle.properties`. Ce fichier est généré et ignoré par git ; le
-     réajouter après chaque `expo prebuild --clean`.
+  `.cxx`. Expo fixe la limite à 1024 caractères, ce qui empêche CMake de raccourcir ces noms ;
+  250 rétablit le comportement habituel de CMake sous Windows.
+  1. Depuis la racine de la copie, supprimer les dossiers `.cxx` déjà créés. Le même dossier
+     apparaît plusieurs fois à travers les liens de pnpm : des erreurs « introuvable » sont donc
+     sans gravité.
+
+     ```powershell
+     Get-Item node_modules\.pnpm\*\node_modules\*\android\.cxx | Remove-Item -Recurse -Force
+     ```
+
+  2. Ajouter la ligne `expo.android.cmakeObjectPathMax=250` à
+     `%USERPROFILE%\.gradle\gradle.properties`. Ce fichier ne vaut que pour ce poste et survit
+     aux `expo prebuild --clean`. On peut aussi ajouter la ligne à la fin de
+     `apps/mobile/android/gradle.properties` : ce fichier est généré et ignoré par git, mais il
+     faut alors la remettre après chaque `prebuild --clean`.
 - Le NDK 27.1, imposé par React Native 0.88.
-- `npx expo run:android` réécrit des `scripts` de `apps/mobile/package.json`. Ne pas commiter ce
-  changement : `git checkout -- apps/mobile/package.json`.
+- `npx expo run:android` réécrit des `scripts` de `apps/mobile/package.json`
+  (`expo start --android` devient `expo run:android`, de même pour iOS). Ne pas commiter ce
+  changement. Vérifier avec `git diff` que seuls les `scripts` ont changé, puis annuler :
+  `git checkout -- apps/mobile/package.json`.
 
 ## Client de développement sur un téléphone Android
 
 Comme sur l'iPhone, l'app ne s'ouvre pas dans Expo Go : elle embarque des modules natifs. Le
 téléphone reçoit le client de développement, puis le code JavaScript vient de Metro, sur le PC.
 
-1. **Installer le client de développement**, de l'une de ces deux façons :
-   - **par EAS** : depuis `apps/mobile`, le titulaire du compte Expo lance
-     `eas build --profile development --platform android`. Il ouvre ensuite sur le téléphone le
-     lien ou le QR code affiché à la fin du build et installe l'APK ; Android demande alors
-     d'autoriser l'installation d'applications depuis le navigateur ;
-   - **en local** : brancher le téléphone en USB, avec le débogage USB activé (Options pour les
-     développeurs), puis lancer `npx expo run:android --device` avec les contournements de la
-     section précédente.
+1. **Installer le client de développement** (un APK, le fichier d'installation d'une app
+   Android), de l'une de ces deux façons :
+   - **par EAS** : mêmes prérequis que pour l'iPhone, à savoir un compte Expo, le projectId dans
+     `app.json`, et une copie propre et à jour de `develop` (le worktree de « Premiers pas EAS »).
+     EAS envoie aussi les fichiers non suivis par git : ne pas lancer le build depuis la copie
+     habituelle. Depuis `apps/mobile`, le titulaire du compte Expo lance
+     `eas build --profile development --platform android`. Au premier build, EAS propose de
+     créer la clé de signature Android (keystore) : accepter, EAS la garde. Ouvrir ensuite sur
+     le téléphone le lien ou le QR code affiché à la fin du build, puis installer l'APK ;
+     Android demande d'autoriser l'installation d'applications depuis le navigateur ;
+   - **en local** :
+     1. Activer les Options pour les développeurs (Paramètres > À propos du téléphone, toucher
+        7 fois « Numéro de build »), puis le débogage USB.
+     2. Brancher le téléphone en USB et accepter sur le téléphone l'autorisation de ce PC.
+     3. Depuis `apps/mobile`, lancer `npx expo run:android --device --no-bundler`, avec les
+        contournements de la section précédente. Sans `--no-bundler`, la commande lance son
+        propre Metro, sans `EXPO_PUBLIC_API_URL`. Le Metro de l'étape suivante prendrait alors le
+        port 8082, et le client tomberait sur le premier, qui vise `localhost`.
 2. **Rendre l'API et Metro joignables depuis le Wi-Fi** : l'étape 5 de l'iPhone s'applique telle
-   quelle (adresse du PC, profil « Privé », pare-feu, `--host`,
+   quelle (adresse du PC, profil « Privé », pare-feu, `--host`, `EXPO_PUBLIC_API_URL`,
    `REACT_NATIVE_PACKAGER_HOSTNAME`, `--clear`).
 3. **Ouvrir** : dans le client, « New development server », saisir `http://192.168.1.20:8081`,
-   puis « Connect » ; ou scanner le QR code de Metro avec l'appareil photo.
+   puis « Connect ». On peut aussi utiliser le bouton « Scan QR Code » du client, plus fiable que
+   l'appareil photo.
 
 Le client de développement accepte une API en `http://`. Un build `preview` ou `production` exige
 HTTPS (`app.config.ts`) : il ne se teste qu'avec l'API du serveur.
+
+Comme pour l'iPhone, l'API et Metro sont alors joignables depuis tout le réseau local : les
+arrêter après la séance (Ctrl+C), et ne jamais les lancer ainsi sur un Wi-Fi public.
 
 ## « Impossible de joindre le serveur » sur un appareil
 
@@ -265,20 +291,29 @@ L'app a été chargée par Metro, mais elle ne joint pas l'API.
 
 1. **Tester l'API depuis le navigateur du téléphone** : `http://192.168.1.20:8000/health` doit
    afficher un petit JSON.
-   - **Rien ne s'affiche** : le téléphone ne joint pas le PC. Les causes possibles :
-     - l'API est arrêtée ;
-     - l'API n'écoute que sur `127.0.0.1` : c'est le cas par défaut d'uvicorn, d'où `--host` ;
+   - **« Connexion refusée »** : le PC répond, mais l'API est arrêtée ou n'écoute que sur
+     `127.0.0.1`. C'est le cas par défaut d'uvicorn, d'où `--host`.
+   - **« Délai dépassé »** ou page qui ne charge pas : le téléphone ne joint pas le PC. Les causes
+     possibles :
      - le pare-feu bloque : Python n'est pas autorisé en « Privé », ou le Wi-Fi a le profil
        « Public » ;
-     - la box isole les appareils entre eux : Wi-Fi invité, option « isolation des clients ».
-       Désactiver l'option, ou passer par le partage de connexion du téléphone.
+     - un VPN est actif sur le PC ou sur le téléphone ;
+     - le réseau isole les appareils entre eux (Wi-Fi invité, option « isolation des
+       clients »). Sur votre propre box, on peut désactiver l'option. Sur un réseau que vous ne
+       contrôlez pas (bureau, café, Wi-Fi invité ou partagé), ne désactivez rien et ne passez pas
+       le réseau en « Privé » : utilisez le partage de connexion du téléphone, ou testez sur
+       l'émulateur. Le partage de connexion crée un nouveau réseau, classé « Public » par Windows
+       et avec une autre adresse pour le PC : refaire `ipconfig`, passer ce réseau en « Privé »,
+       puis mettre à jour les adresses (point 3).
    - **Le JSON s'affiche** : c'est l'adresse figée dans l'app qui est fausse (point suivant).
 2. **Vérifier l'adresse de l'API dans l'app** : `EXPO_PUBLIC_API_URL` est figée dans le code au
-   moment où Metro le construit.
+   moment où Metro le construit. La regarder dans le terminal de Metro (`$env:EXPO_PUBLIC_API_URL`)
+   et dans `apps/mobile/.env.local` ; la variable du terminal l'emporte.
    - Sans cette variable, l'app vise `http://localhost:8000`, c'est-à-dire le téléphone lui-même.
-   - `10.0.2.2` ne vaut que dans l'émulateur Android.
+   - `10.0.2.2` est l'adresse du PC vue depuis l'émulateur Android ; elle ne vaut rien sur un
+     téléphone. Elle peut rester dans `.env.local` après des tests sur l'émulateur.
    - Après tout changement, relancer Metro avec `--clear`.
    - Un autre Metro lancé sur le PC peut servir une autre configuration. Il n'en faut qu'un sur
      le port 8081.
-3. **L'adresse du PC a changé** (box redémarrée) : relancer `ipconfig` et mettre à jour
-   `--host`, `EXPO_PUBLIC_API_URL` et `REACT_NATIVE_PACKAGER_HOSTNAME`.
+3. **L'adresse du PC a changé** (box redémarrée, partage de connexion) : relancer `ipconfig` et
+   mettre à jour `--host`, `EXPO_PUBLIC_API_URL` et `REACT_NATIVE_PACKAGER_HOSTNAME`.
