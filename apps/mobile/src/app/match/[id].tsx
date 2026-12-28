@@ -13,6 +13,7 @@ import { FollowButton } from "@/components/follow-button";
 import { widthClass } from "@/components/probability-bar";
 import { Screen } from "@/components/screen";
 import { EmptyState, ErrorState, LoadingNote, SkeletonCard, SkeletonList } from "@/components/states";
+import { TeamLogo } from "@/components/team-logo";
 import { ApiError } from "@/lib/api";
 import { decimal, percent, shortDateTime, shortHash, time } from "@/lib/format";
 import {
@@ -24,7 +25,6 @@ import {
   qualityNotes,
   signedPoints,
   spokenPoints,
-  teamCode,
 } from "@/lib/matches";
 import { fill } from "@/lib/messages";
 import { useFixture, usePrediction } from "@/lib/queries";
@@ -103,7 +103,7 @@ function Header({ fixture, prediction }: { fixture: FixtureDetail; prediction?: 
         {fixture.prediction ? <AccessBadge access={fixture.prediction.access} /> : null}
       </View>
       <View className="flex-row items-start">
-        <TeamBlock name={fixture.home.name} form={fixture.home_detail.form} />
+        <TeamBlock team={fixture.home} form={fixture.home_detail.form} />
         <View className="w-28 items-center gap-1 pt-2">
           {/* score sur une ligne : réduit pour tenir dans la colonne quand le texte est agrandi */}
           {finished ? (
@@ -149,7 +149,7 @@ function Header({ fixture, prediction }: { fixture: FixtureDetail; prediction?: 
             <Text className="font-body text-lg text-subtle">{t.common.vs}</Text>
           )}
         </View>
-        <TeamBlock name={fixture.away.name} form={fixture.away_detail.form} />
+        <TeamBlock team={fixture.away} form={fixture.away_detail.form} />
       </View>
       {prediction && !prediction.locked ? (
         <Text className="text-center font-body text-sm text-soft">
@@ -165,21 +165,14 @@ function Header({ fixture, prediction }: { fixture: FixtureDetail; prediction?: 
 
 const FORM_CLASS = { W: "bg-primary", D: "bg-draw", L: "bg-away" } as const;
 
-function TeamBlock({ name, form }: { name: string; form: FixtureDetail["home_detail"]["form"] }) {
+function TeamBlock({ team, form }: { team: FixtureDetail["home"]; form: FixtureDetail["home_detail"]["form"] }) {
   const t = useMessages();
+  const name = team.name;
   const last = form.slice(-5);
   return (
     <View className="flex-1 items-center gap-2">
-      {/* initiales décoratives : le nom suit ; taille plafonnée pour rester dans le cercle */}
-      <View
-        className="h-14 w-14 items-center justify-center rounded-full border border-border bg-raised"
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-      >
-        <Text className="font-display text-md text-foreground" maxFontSizeMultiplier={1.4}>
-          {teamCode(name)}
-        </Text>
-      </View>
+      {/* logo ou initiales, décoratifs : le nom suit */}
+      <TeamLogo team={team} size="lg" />
       <Text className="text-center font-display-semibold text-lg text-foreground">{name}</Text>
       {last.length ? (
         // 5 pastilles de 18 px et 4 espaces de 2 px (98 px) : une seule rangée dès 360 dp

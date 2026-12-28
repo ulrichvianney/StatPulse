@@ -49,7 +49,7 @@ export function shouldPersist(query: { queryKey: readonly unknown[]; state: { st
 }
 
 /** À incrémenter quand une réponse persistée change de forme. */
-export const API_SCHEMA_VERSION = 2;
+export const API_SCHEMA_VERSION = 3; // 3 : logo_url dans les équipes (#85)
 
 export const persistOptions = {
   persister,

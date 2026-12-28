@@ -59,6 +59,7 @@ from statpulse_core.models.reference import (
     Season,
     Team,
     TeamAlias,
+    TeamLogo,
 )
 
 __all__ = [
@@ -108,6 +109,7 @@ __all__ = [
     "Season",
     "Team",
     "TeamAlias",
+    "TeamLogo",
     "TeamMatchStat",
     "UnmatchedEntity",
     "utcnow",

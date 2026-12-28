@@ -415,7 +415,10 @@ async def test_app_config_announces_lineups_only_when_flagged_and_live(
         engine=demo_engine, mode="demo", settings=_settings(), store=MemoryStore()
     )
     key = "official_lineups_available"
-    assert (await live.get("/v1/config")).json()["data"] == {"official_lineups": False}
+    assert (await live.get("/v1/config")).json()["data"] == {
+        "official_lineups": False,
+        "team_logos": False,
+    }
     async with AsyncSession(engine) as session, session.begin():
         await session.execute(
             update(FeatureFlag).where(FeatureFlag.key == key).values(enabled=True)
@@ -426,9 +429,12 @@ async def test_app_config_announces_lineups_only_when_flagged_and_live(
         "official_lineups"
     ]
     be_ios = await live.get("/v1/config", params={"platform": "ios", "country": "BE"})
-    assert be_ios.json()["data"] == {"official_lineups": False}
+    assert be_ios.json()["data"] == {"official_lineups": False, "team_logos": False}
     # en démo, jamais annoncé (données rejouées, compositions non récupérées à temps)
-    assert (await demo_client.get("/v1/config")).json()["data"] == {"official_lineups": False}
+    assert (await demo_client.get("/v1/config")).json()["data"] == {
+        "official_lineups": False,
+        "team_logos": False,
+    }
     assert (await live.get("/v1/config", params={"country": "fr"})).status_code == 422
 
 

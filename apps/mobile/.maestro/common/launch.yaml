@@ -10,6 +10,16 @@ appId: ${APP_ID}
     when:
       true: ${typeof DEV_SERVER !== 'undefined' && DEV_SERVER !== ''}
     commands:
+      # le lanceur peut mettre une vingtaine de secondes à s'afficher (données de l'app effacées)
+      - extendedWaitUntil:
+          visible: "New development server"
+          timeout: 120000
+      # champ d'adresse replié dans les versions récentes du client : on l'ouvre
+      - runFlow:
+          when:
+            notVisible: "http://"
+          commands:
+            - tapOn: "New development server"
       - tapOn: "http://"
       - inputText: ${DEV_SERVER.replace('http://', '')}
       - hideKeyboard

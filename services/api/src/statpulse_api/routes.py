@@ -30,6 +30,7 @@ from statpulse_api.runtime import (
     session_dep,
 )
 from statpulse_core import reference
+from statpulse_ingest.logos import TEAM_LOGOS_FLAG
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(rate_limit)])
 Session = Annotated[AsyncSession, Depends(session_dep)]
@@ -179,6 +180,51 @@ async def list_fixtures(
     )
 
 
+@router.get(
+    "/fixtures/days",
+    response_model=schemas.Envelope[list[schemas.FixtureDay]],
+    operation_id="listFixtureDays",
+    tags=["matchs"],
+)
+async def list_fixture_days(
+    request: Request,
+    response: Response,
+    session: Session,
+    start: Annotated[date, Query(alias="from", description="Premier jour (AAAA-MM-JJ), inclus")],
+    end: Annotated[date, Query(alias="to", description="Dernier jour (AAAA-MM-JJ), inclus")],
+    competition: Annotated[int | None, Query(description="Identifiant de compétition")] = None,
+    tz: Annotated[str, Query(description="Fuseau IANA de l'utilisateur, ex. Europe/Paris")] = "UTC",
+) -> Response:
+    """Jours qui comptent au moins un match (calendrier de l'app), 62 jours au plus."""
+    zone = _tz(tz)
+    span = (end - start).days + 1
+    if not 1 <= span <= queries.MAX_DAYS_RANGE:
+        raise HTTPException(
+            422, f"période invalide : de 1 à {queries.MAX_DAYS_RANGE} jours, « from » avant « to »"
+        )
+
+    async def produce(now: datetime) -> dict[str, Any]:
+        days = await queries.fixture_days(
+            session, start=start, end=end, tz=zone, competition_id=competition
+        )
+        return {"data": days}
+
+    return await serve(
+        request,
+        response,
+        session,
+        produce,
+        params={
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "tz": tz,
+            "competition": competition,
+        },
+        ttl=300,
+    )
+
+
+# déclaré après /fixtures/days : « days » n'est pas un identifiant de match
 FixtureId = Annotated[int, Path(ge=1)]
 
 
@@ -263,7 +309,10 @@ async def get_app_config(
         lineups = mode == "normal" and await queries.flag_enabled(
             session, LINEUPS_FLAG, country=country, platform=platform
         )
-        return {"data": schemas.AppConfig(official_lineups=lineups)}
+        logos = await queries.flag_enabled(
+            session, TEAM_LOGOS_FLAG, country=country, platform=platform
+        )
+        return {"data": schemas.AppConfig(official_lineups=lineups, team_logos=logos)}
 
     return await serve(
         request,

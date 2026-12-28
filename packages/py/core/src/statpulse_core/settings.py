@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # API publique : requêtes par minute et par client (IP, puis compte à l'étape 2), durée
     # du cache des réponses, et confiance dans X-Forwarded-For (derrière Caddy uniquement).
     api_rate_limit_per_minute: int = 120
+    # Logos des équipes (`/v1/teams/{id}/logo`) : compteur à part, une liste de matchs en
+    # affiche des dizaines d'un coup (puis l'app les garde en cache).
+    api_media_rate_limit_per_minute: int = 600
     api_cache_ttl_seconds: int = 30
     api_trust_proxy: bool = False
     # Worker planifié (docs/adr/0009) : Celery Beat désactivé par défaut ; réentraînement

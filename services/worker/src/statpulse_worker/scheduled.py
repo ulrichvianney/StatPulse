@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from statpulse_core import clock
 from statpulse_core.models import Fixture, JobRun, Lineup, OddsSnapshot, Prediction
 from statpulse_engine import ledger, schedule, settlement
-from statpulse_ingest import ledger_publication, sync
+from statpulse_ingest import ledger_publication, logos, sync
 from statpulse_ingest.jobs import track_job
 from statpulse_providers import ApiSportsProvider, Plan, ProviderError, QuotaExceeded
 from statpulse_providers.config import API_SPORTS_COMPETITIONS, api_sports_season, season_start
@@ -55,6 +55,11 @@ LINEUPS_MAX_AGE = timedelta(minutes=4)
 # le recalcul H-45 (tâche de 240 s), resynchronisation avant le règlement (tâche de 600 s).
 LINEUPS_BUDGET = 60.0
 RESYNC_BUDGET = 180.0
+# Logos des équipes qui jouent dans la semaine (drapeau `team_logos_enabled`), en dernier dans
+# la synchronisation de nuit, même en plan gratuit : les images ne passent pas par le quota.
+LOGOS_BUDGET = 120.0
+LOGOS_PER_NIGHT = 60
+LOGOS_DAYS = 7
 # Cotes (CLV interne) : un premier relevé au créneau des pronostics J-1 (18:00 UTC, matchs du
 # lendemain ; un match du jour sans relevé est rattrapé au passage suivant), puis la clôture
 # dans le dernier quart d'heure avant le coup d'envoi : Beat passe toutes les 15 min, donc une
@@ -152,6 +157,8 @@ async def night_sync(
       de juillet, la saison qui vient de finir est encore détaillée (match du 30 juin) ;
     - stats joueurs de la saison précédente, qui donnent l'importance des absents (saison N-1) :
       relues une fois après la fin de la saison, puis lues du cache.
+    Enfin, si le drapeau `team_logos_enabled` est activé quelque part, les logos manquants des
+    équipes qui jouent dans la semaine (au plus `LOGOS_BUDGET` secondes, jamais un échec).
     """
     real_now = now or clock.real_now()
     today = real_now.astimezone(UTC).date()
@@ -174,8 +181,20 @@ async def night_sync(
                 ),
             )
         _fail_if_nothing_worked(info, calls=3 + len(API_SPORTS_COMPETITIONS))
-        if info.get("status") == "failed" or not is_pro(provider):
-            return  # clé refusée : inutile d'insister ; plan gratuit : pas de détail
+        if info.get("status") == "failed":
+            return  # clé refusée : inutile d'insister
+        if is_pro(provider):  # plan gratuit : pas de détail
+            await pro_details(info)
+        await _bounded(
+            info,
+            LOGOS_BUDGET,
+            lambda: _logos_step(sessions, provider, real_now, info),
+            status="logos_status",
+            error="logos_error",
+        )
+
+    async def pro_details(info: dict[str, Any]) -> None:
+        season = api_sports_season(today)
         detailed = sorted({api_sports_season(today - SEASON_OVERLAP), season})
         for year in detailed:
             for comp in API_SPORTS_COMPETITIONS:
@@ -198,6 +217,21 @@ async def night_sync(
             )
 
     return await locked(sessions, "night_sync", body)
+
+
+async def _logos_step(
+    sessions: Sessions, provider: ApiSportsProvider, when: datetime, info: dict[str, Any]
+) -> None:
+    async with sessions() as session:
+        enabled = await logos.logos_enabled(session)
+    if not enabled:
+        info["logos_status"] = "disabled"
+        return
+    run = await logos.sync_team_logos(
+        sessions, provider, now=when, days=LOGOS_DAYS, limit=LOGOS_PER_NIGHT
+    )
+    info["logos"] = run.summary()
+    info["logos_status"] = run.stopped or "ok"
 
 
 async def day_before(sessions: Sessions, *, now: datetime | None = None) -> dict[str, Any]:

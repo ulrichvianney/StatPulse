@@ -28,6 +28,13 @@ API_SPORTS_COMPETITIONS: tuple[CompetitionConfig, ...] = (
 
 API_SPORTS_BASE_URL = "https://v3.football.api-sports.io"
 
+# Images (logos des équipes) : hôte à part, sans la clé. Un logo est un PNG de quelques
+# dizaines de Ko ; au-delà du plafond ou des dimensions maximales, il est refusé.
+API_SPORTS_MEDIA_URL = "https://media.api-sports.io"
+TEAM_LOGO_PATH = "/football/teams/{id}.png"
+LOGO_MAX_BYTES = 256 * 1024
+LOGO_MAX_SIDE = 1024
+
 # Limite de requêtes par jour (UTC) quand /status ne l'a pas encore donnée.
 API_SPORTS_DEFAULT_DAILY_LIMIT = {"free": 100, "pro": 7500}
 

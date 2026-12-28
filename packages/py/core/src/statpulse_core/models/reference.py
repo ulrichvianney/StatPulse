@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     UniqueConstraint,
     func,
@@ -95,6 +96,25 @@ class TeamAlias(Base):
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     external_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class TeamLogo(Base):
+    """Logo d'une équipe (PNG contrôlé), servi par notre API : l'app n'appelle jamais le
+    fournisseur. `sha256` sert d'ETag et de version dans l'URL ; une erreur n'est jamais stockée.
+    """
+
+    __tablename__ = "team_logos"
+
+    team_id: Mapped[int] = mapped_column(
+        ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    # jamais chargé avec la ligne (liste des équipes) : lu à part quand on sert l'image
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class Player(Base):

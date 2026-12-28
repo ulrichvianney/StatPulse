@@ -40,6 +40,12 @@ class Competition(BaseModel):
 class Team(BaseModel):
     id: int
     name: str
+    logo_url: str | None = Field(
+        description=(
+            "Chemin du logo servi par l'API (`/v1/teams/{id}/logo?v=…`, la version change avec "
+            "l'image), ou null. À n'afficher que si `AppConfig.team_logos` est vrai."
+        )
+    )
 
 
 class Score(BaseModel):
@@ -82,6 +88,13 @@ class FixtureSummary(BaseModel):
     away: Team
     score: Score | None
     prediction: PredictionSummary | None
+
+
+class FixtureDay(BaseModel):
+    """Un jour (dans le fuseau demandé) qui compte au moins un match."""
+
+    day: date
+    count: int = Field(ge=1)
 
 
 class FormItem(BaseModel):
@@ -373,6 +386,9 @@ class AppConfig(BaseModel):
             "Vrai seulement en mode normal quand le plan fournisseur donne les compositions "
             "officielles : l'app peut alors l'annoncer dans son en-tête."
         )
+    )
+    team_logos: bool = Field(
+        description="Vrai si l'app peut afficher les logos des équipes (drapeau du serveur)."
     )
 
 

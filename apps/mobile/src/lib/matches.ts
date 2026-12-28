@@ -44,9 +44,6 @@ export function dayOffset(day: string, today: string): number {
 /** Midi UTC du jour : un instant sûr pour afficher son nom quel que soit le fuseau. */
 export const dayDate = (day: string) => new Date(`${day}T12:00:00Z`);
 
-/** Navigation : de la veille à 6 jours après aujourd'hui. */
-export const DAY_RANGE = { min: -1, max: 6 } as const;
-
 export const FINISHED = new Set(["FT", "AET", "PEN"]);
 
 /** Trois lettres pour le blason textuel (« ARS »). */

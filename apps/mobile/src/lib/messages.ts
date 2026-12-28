@@ -44,8 +44,6 @@ const fr = {
     confidenceLine: "Confiance {level}",
     noPrediction: "Analyse publiée la veille du match",
     lockedProbabilities: "Probabilités réservées aux abonnés VIP",
-    previousDay: "Jour précédent",
-    nextDay: "Jour suivant",
     today: "Aujourd'hui",
     yesterday: "Hier",
     tomorrow: "Demain",
@@ -347,6 +345,21 @@ const fr = {
     privacy: { title: "Confidentialité", body: "[À COMPLÉTER] Politique de confidentialité : données collectées (e-mail, pays, langue, jetons de notification, avis envoyés depuis l'app avec leur capture facultative), finalités, durée de conservation, droits d'accès et de suppression (suppression du compte depuis l'app), sous-traitants (hébergement, RevenueCat, Expo)." },
     legal: { title: "Mentions légales", body: "[À COMPLÉTER] Éditeur, directeur de la publication, hébergeur, contact." },
   },
+  days: {
+    label: "Jours",
+    calendar: "Choisir une date dans le calendrier",
+    backToToday: "Revenir à aujourd'hui",
+  },
+  calendar: {
+    today: "Aujourd'hui",
+    previousMonth: "Mois précédent",
+    nextMonth: "Mois suivant",
+    close: "Fermer",
+    legend: "Un point marque les jours qui ont des matchs.",
+    noMatch: "aucun match",
+    oneMatch: "1 match",
+    manyMatches: "{n} matchs",
+  },
 };
 
 type Messages = typeof fr;
@@ -394,8 +407,6 @@ const en: DeepShape<Messages> = {
     confidenceLine: "Confidence {level}",
     noPrediction: "Analysis published the day before the match",
     lockedProbabilities: "Probabilities for VIP subscribers",
-    previousDay: "Previous day",
-    nextDay: "Next day",
     today: "Today",
     yesterday: "Yesterday",
     tomorrow: "Tomorrow",
@@ -693,6 +704,21 @@ const en: DeepShape<Messages> = {
     terms: { title: "Terms of use", body: "[À COMPLÉTER] StatPulse terms of use: purpose of the service (statistical analysis for information only, with no guaranteed outcome), adults (18+) only, VIP subscription and renewal, liability, governing law." },
     privacy: { title: "Privacy", body: "[À COMPLÉTER] Privacy policy: data collected (email, country, language, notification tokens, feedback sent from the app with its optional screenshot), purposes, retention, access and deletion rights (account deletion in the app), processors (hosting, RevenueCat, Expo)." },
     legal: { title: "Legal notice", body: "[À COMPLÉTER] Publisher, publication director, host, contact." },
+  },
+  days: {
+    label: "Days",
+    calendar: "Pick a date in the calendar",
+    backToToday: "Back to today",
+  },
+  calendar: {
+    today: "Today",
+    previousMonth: "Previous month",
+    nextMonth: "Next month",
+    close: "Close",
+    legend: "A dot marks the days with matches.",
+    noMatch: "no match",
+    oneMatch: "1 match",
+    manyMatches: "{n} matches",
   },
 };
 

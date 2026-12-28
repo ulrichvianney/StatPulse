@@ -36,6 +36,7 @@ from statpulse_core.models import (
     Player,
     Prediction,
     Team,
+    TeamLogo,
 )
 from statpulse_core.models.base import ANY
 from statpulse_engine import ledger, settlement
@@ -151,16 +152,37 @@ async def competitions(session: AsyncSession) -> list[schemas.Competition]:
     return [competition_out(c) for c in rows]
 
 
-async def _teams(session: AsyncSession, ids: Iterable[int]) -> dict[int, Team]:
+@dataclass(frozen=True)
+class _TeamRef:
+    name: str
+    logo_sha: str | None
+
+
+def logo_url(team_id: int, sha256: str) -> str:
+    """Chemin du logo ; la version (début de l'empreinte) change avec l'image, ce qui permet à
+    l'app de la garder en cache sans limite de durée."""
+    return f"/v1/teams/{team_id}/logo?v={sha256[:12]}"
+
+
+async def _teams(session: AsyncSession, ids: Iterable[int]) -> dict[int, _TeamRef]:
+    """Nom et empreinte du logo (sans l'image) des équipes demandées."""
     wanted = list(set(ids))
     if not wanted:
         return {}
-    rows = (await session.execute(select(Team).where(Team.id.in_(wanted)))).scalars()
-    return {t.id: t for t in rows}
+    rows = await session.execute(
+        select(Team.id, Team.name, TeamLogo.sha256)
+        .outerjoin(TeamLogo, TeamLogo.team_id == Team.id)
+        .where(Team.id.in_(wanted))
+    )
+    return {team_id: _TeamRef(name, sha) for team_id, name, sha in rows.all()}
 
 
-def _team(t: Team | None, team_id: int) -> schemas.Team:
-    return schemas.Team(id=team_id, name=t.name if t else f"#{team_id}")
+def _team(t: _TeamRef | None, team_id: int) -> schemas.Team:
+    return schemas.Team(
+        id=team_id,
+        name=t.name if t else f"#{team_id}",
+        logo_url=logo_url(team_id, t.logo_sha) if t and t.logo_sha else None,
+    )
 
 
 # --------------------------------------------------------------------------- matchs
@@ -252,6 +274,31 @@ async def fixtures(
     )
     rows = list((await session.execute(stmt)).all())
     return FixturePage(await _summaries(session, rows, now, mode), int(total))
+
+
+MAX_DAYS_RANGE = 62
+
+
+async def fixture_days(
+    session: AsyncSession,
+    *,
+    start: date,
+    end: date,
+    tz: ZoneInfo,
+    competition_id: int | None,
+) -> list[schemas.FixtureDay]:
+    """Jours de `start` à `end` (inclus, dans le fuseau `tz`) qui comptent au moins un match,
+    avec leur nombre de matchs : les mêmes que ceux que liste `/v1/fixtures` pour ce jour."""
+    lower, _ = day_bounds(start, tz)
+    _, upper = day_bounds(end, tz)
+    where = [Fixture.kickoff_at >= lower, Fixture.kickoff_at < upper]
+    if competition_id is not None:
+        where.append(Fixture.competition_id == competition_id)
+    kickoffs = (await session.execute(select(Fixture.kickoff_at).where(*where))).scalars()
+    counts: dict[date, int] = defaultdict(int)
+    for kickoff in kickoffs:
+        counts[kickoff.astimezone(tz).date()] += 1
+    return [schemas.FixtureDay(day=d, count=n) for d, n in sorted(counts.items())]
 
 
 async def _form(

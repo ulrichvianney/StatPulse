@@ -15,6 +15,7 @@ jest.mock("@/lib/queries", () => ({
   useFixture: jest.fn(),
   usePrediction: jest.fn(),
   useFollows: () => ({ data: undefined }),
+  useAppConfig: () => ({ data: { data: { official_lineups: false, team_logos: false } } }),
 }));
 
 const base: FixtureSummary = {
@@ -22,8 +23,8 @@ const base: FixtureSummary = {
   kickoff_at: "2025-01-15T19:45:00Z",
   status: "NS",
   competition: { id: 1, api_sports_id: 2, name: "UEFA Champions League", country: null, kind: "cup" },
-  home: { id: 1, name: "Arsenal" },
-  away: { id: 2, name: "Chelsea" },
+  home: { id: 1, name: "Arsenal", logo_url: null },
+  away: { id: 2, name: "Chelsea", logo_url: null },
   score: null,
   prediction: null,
 };
@@ -38,7 +39,7 @@ const detail = (prediction: FixtureSummary["prediction"]): FixtureDetail => ({
   round: null,
   home_detail: {
     form: [
-      { fixture_id: 1, kickoff_at: "2025-01-01T15:00:00Z", opponent: { id: 3, name: "X" }, venue: "home", goals_for: 2, goals_against: 0, result: "W" },
+      { fixture_id: 1, kickoff_at: "2025-01-01T15:00:00Z", opponent: { id: 3, name: "X", logo_url: null }, venue: "home", goals_for: 2, goals_against: 0, result: "W" },
     ],
     absences: [{ player_id: 11, player: "B. Saka", type: "Missing Fixture", reason: "Injury", availability: "observed" }],
   },

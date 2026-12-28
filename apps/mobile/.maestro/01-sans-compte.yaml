@@ -13,7 +13,12 @@ name: Sans compte
     timeout: 30000
 - assertVisible:
     id: matches-day
-# match découverte (badge « Analyse gratuite ») : fiche complète
+# match découverte (badge « Analyse gratuite ») : fiche complète, une fois la liste chargée
+# (premier lancement après effacement des données : la liste arrive après l'en-tête)
+- extendedWaitUntil:
+    visible:
+      id: access-discovery
+    timeout: 30000
 - tapOn:
     id: "match-.*"
     containsDescendants:

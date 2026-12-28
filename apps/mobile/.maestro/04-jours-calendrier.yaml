@@ -1,0 +1,75 @@
+# Barre des jours et calendrier (#85), contre l'API en mode démo (voir README). Les dates ne sont
+# pas écrites en dur : le jour choisi est repéré par son état « sélectionné », les jours du
+# calendrier par leur forme (AAAA-MM-JJ).
+# Jour suivant dans la barre -> retour à aujourd'hui -> calendrier (jours avec matchs marqués,
+# mois suivant et précédents, un jour choisi) -> fermeture -> écusson ou initiales des clubs.
+appId: ${APP_ID}
+name: Jours et calendrier
+---
+- runFlow: common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+- extendedWaitUntil:
+    visible:
+      id: demo-banner
+    timeout: 30000
+- assertVisible:
+    id: day-strip
+- assertNotVisible:
+    id: back-to-today
+# le jour à droite du jour choisi (aujourd'hui) : demain
+- tapOn:
+    id: "day-[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    rightOf:
+      id: "day-[0-9]{4}-[0-9]{2}-[0-9]{2}"
+      selected: true
+- assertVisible:
+    id: back-to-today
+- tapOn:
+    id: back-to-today
+- assertNotVisible:
+    id: back-to-today
+# calendrier du mois : le jour du jour a des matchs, donc un point
+- tapOn:
+    id: open-calendar
+- extendedWaitUntil:
+    visible:
+      id: calendar
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "dot-[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    timeout: 20000
+- tapOn:
+    id: calendar-next
+- tapOn:
+    id: calendar-previous
+- tapOn:
+    id: calendar-previous
+# le 15 du mois précédent : le calendrier se ferme sur ce jour
+- tapOn:
+    id: "calendar-[0-9]{4}-[0-9]{2}-15"
+- assertNotVisible:
+    id: calendar
+- assertVisible:
+    id: back-to-today
+- assertVisible:
+    id: matches-day
+# rouvert puis fermé par son bouton
+- tapOn:
+    id: open-calendar
+- extendedWaitUntil:
+    visible:
+      id: calendar
+    timeout: 10000
+- tapOn:
+    id: calendar-close
+- assertNotVisible:
+    id: calendar
+- tapOn:
+    id: back-to-today
+- assertNotVisible:
+    id: back-to-today
+# chaque club a son logo si le serveur les sert (drapeau team_logos), ses initiales sinon
+- assertVisible:
+    id: "(logo|initials)-[0-9]+"
