@@ -100,7 +100,7 @@ const fr = {
     absenceType: { missing: "Absent", questionable: "Incertain" },
     absenceReason: {
       injury: "Blessure",
-      knock: "Choc",
+      knock: "Coup",
       contusion: "Contusion",
       muscle_injury: "Blessure musculaire",
       ligament_injury: "Blessure ligamentaire",
@@ -516,7 +516,7 @@ const en: DeepShape<Messages> = {
     absenceReason: {
       injury: "Injury",
       knock: "Knock",
-      contusion: "Bruise",
+      contusion: "Contusion",
       muscle_injury: "Muscle injury",
       ligament_injury: "Ligament injury",
       head_injury: "Head injury",

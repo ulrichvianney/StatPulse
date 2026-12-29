@@ -83,6 +83,9 @@ describe("absenceReason", () => {
     expect(absenceReason({ reason: "Synthetic Strain", reason_code: null }, messages.fr)).toBe("Synthetic Strain");
     expect(absenceReason({ reason: "Synthetic Strain" }, messages.fr)).toBe("Synthetic Strain"); // cache d'avant le code
     expect(absenceReason({ reason: null, reason_code: null }, messages.fr)).toBeNull();
+    // code ajouté au serveur après cette version de l'app
+    const newer = { reason: "Synthetic Strain", reason_code: "synthetic_strain" } as unknown as Parameters<typeof absenceReason>[0];
+    expect(absenceReason(newer, messages.fr)).toBe("Synthetic Strain");
   });
 
   it("traduit chaque code dans les deux langues", () => {

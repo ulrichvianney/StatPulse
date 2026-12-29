@@ -10,7 +10,9 @@ export type Absence = Schemas["AbsenceItem"];
 
 /** Motif d'absence dans la langue de l'app ; le texte d'origine d'API-Sports si son code est inconnu. */
 export function absenceReason(absence: Pick<Absence, "reason" | "reason_code">, t: Messages): string | null {
-  return absence.reason_code ? t.match.absenceReason[absence.reason_code] : (absence.reason ?? null);
+  // un code plus récent que l'app installée n'a pas de traduction : texte d'origine
+  const translated = absence.reason_code ? (t.match.absenceReason[absence.reason_code] as string | undefined) : undefined;
+  return translated ?? absence.reason ?? null;
 }
 
 // Noms affichés (le référentiel garde les noms API-Sports, en anglais)
