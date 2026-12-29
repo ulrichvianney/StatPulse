@@ -1,4 +1,5 @@
 import {
+  absenceReason,
   competitionName,
   competitionsOf,
   dayOffset,
@@ -68,5 +69,30 @@ describe("matches", () => {
     expect(spokenPoints(-1, "en", en)).toBe("\u22121 point");
     expect(spokenPoints(0, "fr", fr)).toBe("0 point");
     expect(spokenPoints(-0.04, "en", en)).toBe("0 points");
+  });
+});
+
+describe("absenceReason", () => {
+  it("traduit un motif connu dans la langue de l'app", () => {
+    const knee = { reason: "Knee Injury", reason_code: "knee_injury" } as const;
+    expect(absenceReason(knee, messages.fr)).toBe("Blessure au genou");
+    expect(absenceReason(knee, messages.en)).toBe("Knee injury");
+  });
+
+  it("garde le texte d'origine d'un motif inconnu, et rien sans motif", () => {
+    expect(absenceReason({ reason: "Synthetic Strain", reason_code: null }, messages.fr)).toBe("Synthetic Strain");
+    expect(absenceReason({ reason: "Synthetic Strain" }, messages.fr)).toBe("Synthetic Strain"); // cache d'avant le code
+    expect(absenceReason({ reason: null, reason_code: null }, messages.fr)).toBeNull();
+    // code ajouté au serveur après cette version de l'app
+    const newer = { reason: "Synthetic Strain", reason_code: "synthetic_strain" } as unknown as Parameters<typeof absenceReason>[0];
+    expect(absenceReason(newer, messages.fr)).toBe("Synthetic Strain");
+  });
+
+  it("traduit chaque code dans les deux langues", () => {
+    const codes = Object.keys(messages.fr.match.absenceReason);
+    expect(Object.keys(messages.en.match.absenceReason)).toEqual(codes);
+    for (const locale of ["fr", "en"] as const) {
+      for (const label of Object.values(messages[locale].match.absenceReason)) expect(label.trim()).not.toBe("");
+    }
   });
 });

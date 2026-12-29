@@ -210,6 +210,28 @@ async def test_injuries_are_idempotent_and_skip_unknown_fixture(teams: AsyncEngi
     assert types == {"Missing Fixture", "Questionable"}
 
 
+async def test_unknown_absence_reasons_are_logged_without_player_or_fixture(
+    teams: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _load_fixtures(teams, load("fixtures_39_2024.json"))
+    body = load("injuries_39_2024.json")
+    reasons = ["knee injury", "Synthetic Strain", None]  # connu (casse libre), inconnu, absent
+    for item, reason in zip(body["response"], reasons, strict=True):
+        item["player"]["reason"] = reason
+
+    with caplog.at_level(logging.WARNING, logger="statpulse.ingest"):
+        async with async_sessionmaker(teams)() as s, s.begin():
+            resolver = await TeamResolver.load(s, "api_sports")
+            await ingest_injuries(s, body, resolver)
+
+    warnings = [m for r in caplog.records if (m := r.getMessage()).startswith("motifs d'absence")]
+    assert warnings == ["motifs d'absence sans traduction (à ajouter) : synthetic strain"]
+    assert not any(word in warnings[0] for word in ("Joueur", "70002", "900001"))
+    async with async_sessionmaker(teams)() as s:
+        stored = set((await s.execute(select(Absence.reason))).scalars())
+    assert stored == {"knee injury", "Synthetic Strain"}  # texte d'origine conservé
+
+
 async def test_seed_is_idempotent_and_resolves_openfootball_names(
     migrated: tuple[AsyncEngine, str],
 ) -> None:

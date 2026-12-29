@@ -41,7 +41,11 @@ const detail = (prediction: FixtureSummary["prediction"]): FixtureDetail => ({
     form: [
       { fixture_id: 1, kickoff_at: "2025-01-01T15:00:00Z", opponent: { id: 3, name: "X", logo_url: null }, venue: "home", goals_for: 2, goals_against: 0, result: "W" },
     ],
-    absences: [{ player_id: 11, player: "B. Saka", type: "Missing Fixture", reason: "Injury", availability: "observed" }],
+    absences: [
+      { player_id: 11, player: "B. Saka", type: "Missing Fixture", reason: "Knee Injury", reason_code: "knee_injury", availability: "observed" },
+      // motif inconnu de la table : affiché tel qu'API-Sports l'envoie
+      { player_id: 12, player: "J. Test", type: "Questionable", reason: "Synthetic Strain", reason_code: null, availability: "observed" },
+    ],
   },
   away_detail: { form: [], absences: [] },
 });
@@ -181,6 +185,8 @@ describe("fiche match", () => {
     expect(screen.getByLabelText("Absences de Chelsea, \u22123,5 points. R. James, \u22122 points")).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("tab", { name: "Absences" }));
-    expect(screen.getByLabelText("B. Saka, Absent, Injury")).toBeTruthy();
+    expect(screen.getByLabelText("B. Saka, Absent, Blessure au genou")).toBeTruthy();
+    expect(screen.getByText("Absent · Blessure au genou")).toBeTruthy();
+    expect(screen.getByLabelText("J. Test, Incertain, Synthetic Strain")).toBeTruthy();
   });
 });

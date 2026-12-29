@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from statpulse_api import schemas
+from statpulse_core.absence_reasons import reason_code
 from statpulse_core.clock import Mode
 from statpulse_core.models import (
     Absence,
@@ -369,6 +370,7 @@ async def _absences(
                 player=name,
                 type=type_at,
                 reason=a.reason,
+                reason_code=reason_code(a.reason),
                 availability=availability,
             )
         )
