@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from celery import Celery
+from celery.beat import PersistentScheduler
 from celery.schedules import crontab
 
 from statpulse_core import clock, demo
+from statpulse_core.models.base import utcnow
 from statpulse_core.settings import Settings, get_settings
+from statpulse_providers.quota import utc_today
 from statpulse_worker import app as worker_app
 from statpulse_worker import tasks
 from statpulse_worker.app import PRODUCTION_SCHEDULE, use_piloted_clock
@@ -54,6 +58,35 @@ def test_beat_judges_crontabs_at_the_piloted_time() -> None:
     # expiration des tâches à l'heure du système, plannings du module intacts
     assert abs((celery.now() - datetime.now(UTC)).total_seconds()) < 5
     assert PRODUCTION_SCHEDULE["day-before"]["schedule"].nowfun is None
+
+
+def test_piloted_crontabs_survive_the_beat_schedule_file(tmp_path: Path) -> None:
+    """Beat relit ses entrées depuis son fichier (`--schedule`, pickle) : l'heure pilotée doit
+    survivre à l'écriture et à la réouverture, sinon plus rien n'est dû avant que l'heure du
+    système rattrape l'heure simulée."""
+    sim = _ten_days_ahead_at(18, 0, 30)
+    celery = Celery("piloted-file-test")
+    celery.conf.beat_schedule = {"day-before": dict(PRODUCTION_SCHEDULE["day-before"])}
+    assert use_piloted_clock(celery, _piloted(sim))
+    path = str(tmp_path / "celerybeat-schedule")
+    for _ in range(2):  # écriture, réouverture, réécriture
+        scheduler = PersistentScheduler(app=celery, schedule_filename=path, lazy=True)
+        scheduler.setup_schedule()
+        scheduler.sync()
+        entry = scheduler.schedule["day-before"]
+        assert entry.schedule.nowfun is clock.now
+        assert entry.schedule.now() >= sim
+        scheduler.close()
+
+
+def test_default_timestamps_and_quota_follow_the_piloted_time() -> None:
+    """Dans le worker, les horodatages par défaut (JobRun.started_at...), le jour du quota et
+    la surveillance vivent à la même heure : sinon toutes les tâches paraissent en retard."""
+    sim = _ten_days_ahead_at(12, 0)
+    assert use_piloted_clock(Celery("stamps-test"), _piloted(sim))
+    assert utcnow() >= sim and clock.real_now() >= sim
+    assert utc_today() == sim.date()
+    assert abs((clock.wall_now() - datetime.now(UTC)).total_seconds()) < 5
 
 
 def test_scheduled_tasks_run_at_the_piloted_time(monkeypatch: pytest.MonkeyPatch) -> None:

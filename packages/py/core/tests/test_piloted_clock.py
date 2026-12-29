@@ -40,9 +40,9 @@ def test_parse_and_advance(monkeypatch: pytest.MonkeyPatch) -> None:
     piloted = clock.parse_piloted("2027-01-09T17:00:00Z,2026-12-29T21:30:00+00:00,60")
     assert piloted.mode == "normal" and piloted.speed == 60
     wall = datetime(2026, 12, 29, 21, 31, tzinfo=UTC)  # une minute réelle plus tard
-    monkeypatch.setattr(clock, "_wall_now", lambda: wall)
+    monkeypatch.setattr(clock, "wall_now", lambda: wall)
     assert piloted.now() == datetime(2027, 1, 9, 18, 0, tzinfo=UTC)  # une heure simulée
-    monkeypatch.setattr(clock, "_wall_now", lambda: wall - timedelta(hours=1))
+    monkeypatch.setattr(clock, "wall_now", lambda: wall - timedelta(hours=1))
     assert piloted.now() == piloted.sim_anchor  # jamais avant l'ancrage
     assert clock.parse_piloted("2027-01-09T17:00:00Z,2026-12-29T21:30:00Z").speed == 1.0
 

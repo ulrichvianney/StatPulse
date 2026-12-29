@@ -64,9 +64,15 @@ Sessions = async_sessionmaker[AsyncSession]
 
 
 def _run[T](
-    job: Callable[[Sessions], Awaitable[T]], mode: Mode | None = None, *, clock: bool = True
+    job: Callable[[Sessions], Awaitable[T]],
+    mode: Mode | None = None,
+    *,
+    clock: bool = True,
+    piloted: bool = True,
 ) -> T:
-    """Exécute `job` sur la chaîne `mode` (défaut : STATPULSE_MODE) avec l'horloge de ce mode."""
+    """Exécute `job` sur la chaîne `mode` (défaut : STATPULSE_MODE) avec l'horloge de ce mode.
+
+    `piloted=False` : heure du système même pendant la répétition (comptes du back-office)."""
 
     async def main() -> T:
         settings = get_settings()
@@ -89,7 +95,7 @@ def _run[T](
                     except demo.DemoNotStarted as exc:
                         typer.echo(str(exc), err=True)
                         raise typer.Exit(2) from exc
-            elif chosen != "demo":
+            elif chosen != "demo" and piloted:
                 # ingestion : heure réelle (pilotée pendant la répétition locale seulement)
                 demo.install_production_clock(settings)
             return await job(sessions)
@@ -826,7 +832,7 @@ def _admin_job[T](job: Callable[[AsyncSession], Awaitable[T]]) -> T:
             return await job(session)
 
     try:
-        return _run(inner, clock=False)
+        return _run(inner, clock=False, piloted=False)  # comptes : heure du système
     except admin_accounts.AdminAccountError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc

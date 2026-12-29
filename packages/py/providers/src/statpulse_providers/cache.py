@@ -8,12 +8,13 @@ la table refuse tout UPDATE).
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from statpulse_core import clock
 from statpulse_core.models import RawPayload
 
 
@@ -58,7 +59,7 @@ class RawPayloadStore:
         if row is None:
             return None
         body, fetched_at = row
-        if max_age is not None and datetime.now(UTC) - fetched_at > max_age:
+        if max_age is not None and clock.real_now() - fetched_at > max_age:
             return None
         return body if isinstance(body, dict) else None
 

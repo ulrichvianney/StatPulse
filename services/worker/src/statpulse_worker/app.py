@@ -1,6 +1,5 @@
 """Application Celery connectée à Redis."""
 
-import copy
 import logging
 import os
 from typing import Any
@@ -8,7 +7,7 @@ from typing import Any
 from celery import Celery
 from celery.schedules import crontab
 
-from statpulse_core.clock import set_clock, shift_real_time
+from statpulse_core import clock
 from statpulse_core.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -91,6 +90,21 @@ def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
     return PRODUCTION_SCHEDULE
 
 
+def piloted_crontab(timing: crontab) -> crontab:
+    """Copie d'un crontab jugée à l'heure de l'application (`statpulse_core.clock.now`, pilotée
+    pendant la répétition). `nowfun` passe par le constructeur, et est une fonction de module :
+    il survit au fichier de planning de Beat (`--schedule`, relu et réécrit par pickle, qui ne
+    garde que les arguments du constructeur)."""
+    return crontab(
+        timing._orig_minute,
+        timing._orig_hour,
+        timing._orig_day_of_week,
+        timing._orig_day_of_month,
+        timing._orig_month_of_year,
+        **{**timing._orig_kwargs, "nowfun": clock.now},
+    )
+
+
 def use_piloted_clock(celery: Celery, settings: Settings) -> bool:
     """Répétition locale (STATPULSE_REHEARSAL_CLOCK) : les crontabs de Beat (J-1, H-45,
     règlement, scellement...) sont jugés à l'heure pilotée, relue chaque seconde ; à la vitesse
@@ -99,14 +113,13 @@ def use_piloted_clock(celery: Celery, settings: Settings) -> bool:
     piloted = settings.piloted_clock
     if piloted is None or settings.statpulse_mode == "demo":
         return False
-    set_clock(piloted)
-    shift_real_time(piloted)
+    clock.set_clock(piloted)
+    clock.shift_real_time(piloted)
     schedule: dict[str, dict[str, Any]] = {}
     for name, entry in celery.conf.beat_schedule.items():
         timing = entry["schedule"]
         if isinstance(timing, crontab):
-            timing = copy.copy(timing)  # les plannings du module restent intacts
-            timing.nowfun = piloted.now
+            timing = piloted_crontab(timing)  # les plannings du module restent intacts
         schedule[name] = {**entry, "schedule": timing}
     celery.conf.beat_schedule = schedule
     celery.conf.beat_max_loop_interval = 1
