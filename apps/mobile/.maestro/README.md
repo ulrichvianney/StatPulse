@@ -9,6 +9,7 @@ locale en mode démo.
 | `02-inscription.yaml` | Inscription par e-mail (majeur, pays choisi), déconnexion, reconnexion, suppression en deux temps, connexion refusée ensuite. |
 | `03-avis.yaml` | Inscription, Compte → Donner un avis : message vide refusé, envoi confirmé, suppression du compte jetable. |
 | `04-jours-calendrier.yaml` | Barre des jours (demain, retour à aujourd'hui), calendrier (jours avec matchs marqués, changement de mois, jour choisi, fermeture), logo ou initiales des clubs. |
+| `pays-de-lancement/pays-pages-legales-absences.yaml` | Motifs d'absence traduits, motif inconnu gardé tel quel ; inscription limitée aux pays de lancement CI, SN, CM (sans saisie libre) ; confidentialité avec les dispositions du Sénégal ; suppression du compte jetable. |
 
 ## Lancer (PowerShell)
 
@@ -36,6 +37,19 @@ adb shell settings put secure autofill_service null
 maestro test -e APP_ID=app.statpulse.mobile.dev -e DEV_SERVER=http://localhost:8081 .maestro
 ```
 
+Le parcours `pays-de-lancement/` demande une API lancée avec `LAUNCH_COUNTRIES=CI,SN,CM`, et `02` et `03` une API
+sans cette variable (ils choisissent la Belgique). Il est rangé dans un sous-dossier, que
+`maestro test .maestro` ne lance pas, et se lance à part, avec un match qui a des
+absences : `DAY` est son jour (calendrier), `MATCH_ID` son identifiant, et il doit avoir une absence
+« Knee Injury » et une autre au motif inconnu `UNKNOWN_REASON` (par exemple, sur une base de test
+synthétique, `update absences set reason = …`) :
+
+```powershell
+maestro test -e APP_ID=app.statpulse.mobile.dev -e DEV_SERVER=http://localhost:8081 `
+  -e DAY=2025-01-18 -e MATCH_ID=1345 -e UNKNOWN_REASON="Synthetic Strain" `
+  .maestro/pays-de-lancement
+```
+
 Prérequis et limites :
 
 - `JWT_SECRET` doit être défini dans `.env`, sinon l'inscription répond 503.
@@ -48,8 +62,9 @@ Prérequis et limites :
 `common/launch.yaml` démarre l'app à état vierge. Avec `DEV_SERVER`, il se connecte à Metro depuis
 l'écran du client de développement, puis masque son bouton flottant « Tools », qui recouvre
 « Passer » sur l'écran d'accueil. Après l'effacement des données, le lanceur du client de
-développement met une vingtaine de secondes à s'afficher, et son champ d'adresse est replié
-derrière « New development server » : `launch.yaml` attend ce lanceur, puis ouvre le champ.
+développement met une vingtaine de secondes à s'afficher. Selon la version du client, son champ
+d'adresse est replié derrière « New development server » ou affiché d'emblée avec « Connect » :
+`launch.yaml` attend l'un ou l'autre, puis ouvre le champ s'il est replié.
 Si Maestro signale que son pilote Android n'a pas démarré à temps, allonger le délai dans le
 terminal qui lance les parcours : `$env:MAESTRO_DRIVER_STARTUP_TIMEOUT = "180000"`.
 `common/dismiss-password-prompt.yaml` ferme la proposition d'enregistrer le mot de passe si elle
