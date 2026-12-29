@@ -90,6 +90,11 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   (`MOCK_API_SPORTS_SOURCE`) et complète le reste par des données synthétiques déterministes ;
   l'application y pointe par `API_SPORTS_BASE_URL` et `API_SPORTS_MEDIA_URL`, jamais en production
   (`tools/mock-api-sports/README.md`)
+- `infra/rehearsal/rehearsal.sh up|bootstrap|images vX.Y.Z|deploy vX.Y.Z|vps <cmd>|status|reset --yes`
+  (Git Bash) : répétition générale locale (`infra/compose.rehearsal.yml`). Un « VPS » Ubuntu 24.04
+  est préparé par `bootstrap.sh`, puis la production y est déployée par SSH comme la CI.
+  Remplaçants : Mailpit, MinIO, simulateur, faux GitHub, battements de cœur. Secrets hors du dépôt
+  (`STATPULSE_REHEARSAL_HOME`) ; voir `infra/rehearsal/README.md` et `docs/exploitation/repetition.md`
 - `uv run statpulse backtest [--from 2023-07-01 --to 2026-06-30] [--json]` : backtest
   d'acceptation, le moteur de production rejoué chaque lundi sur la base (lecture seule) et
   comparé à `data/reference/backtest_reference.json` (`research/acceptation-plan-pro/`)
