@@ -79,3 +79,31 @@ def test_token_is_required_and_paths_are_confined(standin: tuple[str, Path]) -> 
     )
     assert escape.status_code in (404, 422)
     assert not (root.parent / "evil.json").exists()
+
+
+def test_owner_and_repository_cannot_escape_the_root(standin: tuple[str, Path]) -> None:
+    base, root = standin
+    auth = {"Authorization": "Bearer x"}
+    for owner_repo in ("../evil", "../..", "./x", "o/..", "-o/r"):
+        url = f"{base}/repos/{owner_repo}/contents/a.json"
+        put = httpx.put(url, headers=auth, json={"content": "e30=", "message": "m"})
+        assert put.status_code in (404, 422), owner_repo
+        assert httpx.get(url, headers=auth).status_code == 404, owner_repo
+    assert not (root.parent / "evil").exists()
+    log = httpx.get(base + "/__standin/log", params={"repo": "../.."})
+    assert log.json() == []
+
+
+def test_failed_commit_leaves_no_file_and_bad_bodies_answer(standin: tuple[str, Path]) -> None:
+    base, root = standin
+    auth = {"Authorization": "Bearer x"}
+    url = base + "/repos/o/r/contents/a.json"
+    with httpx.Client(headers=auth) as client:  # même connexion, réutilisée
+        assert client.put(url, json=["pas", "un", "objet"]).status_code == 422
+        assert (
+            client.put(url, content=b"{", headers={"Content-Type": "application/json"}).status_code
+            == 422
+        )
+        assert client.put(url, json={"content": "e30=", "message": "nul\x00"}).status_code == 422
+        assert client.get(url).status_code == 404  # rien laissé sans commit
+        assert client.put(url, json={"content": "e30=", "message": "ok"}).status_code == 201

@@ -26,14 +26,17 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 log = logging.getLogger("rehearsal_standins.github")
 
-CONTENTS = re.compile(r"^/repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/contents/(.+)$")
+# propriétaire et dépôt : jamais « . » ni « .. » (premier caractère ni point ni tiret)
+NAME = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}"
+CONTENTS = re.compile(rf"^/repos/({NAME})/({NAME})/contents/(.+)$")
+FULL_NAME = re.compile(rf"^{NAME}$")
 
 
 class LedgerRepos:
-    """Dépôts Git locaux, un par `owner/repo`, sous `root`."""
+    """Dépôts Git locaux, un par `owner/repo`, sous `root` (jamais en dehors)."""
 
     def __init__(self, root: Path, branch: str = "main") -> None:
-        self.root, self.branch = root, branch
+        self.root, self.branch = root.resolve(), branch
         self.lock = threading.Lock()
 
     def _git(self, repo: Path, *args: str) -> str:
@@ -41,8 +44,16 @@ class LedgerRepos:
             ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
         ).stdout.strip()
 
+    def _inside(self, path: Path) -> Path:
+        resolved = path.resolve()
+        if resolved == self.root or not resolved.is_relative_to(self.root):
+            raise ValueError("chemin refusé")
+        return resolved
+
     def repo(self, owner: str, name: str, *, create: bool = False) -> Path | None:
-        path = self.root / owner / name
+        if not (FULL_NAME.match(owner) and FULL_NAME.match(name)):
+            raise ValueError("propriétaire ou dépôt refusé")
+        path = self._inside(self.root / owner / name)
         if not (path / ".git").is_dir():
             if not create:
                 return None
@@ -52,37 +63,52 @@ class LedgerRepos:
             self._git(path, "config", "user.email", "ledger@statpulse.localhost")
         return path
 
-    @staticmethod
-    def safe(path: str) -> PurePosixPath:
+    def _file(self, repo: Path, path: str) -> tuple[PurePosixPath, Path]:
         rel = PurePosixPath(unquote(path))
-        if rel.is_absolute() or ".." in rel.parts or not rel.parts or rel.parts[0] == ".git":
+        if rel.is_absolute() or ".." in rel.parts or not rel.parts or ".git" in rel.parts:
             raise ValueError("chemin refusé")
-        return rel
+        file = self._inside(repo / rel)
+        if not file.is_relative_to(repo):
+            raise ValueError("chemin refusé")
+        return rel, file
 
     def read(self, owner: str, name: str, path: str) -> bytes | None:
-        repo = self.repo(owner, name)
-        if repo is None:
-            return None
-        file = repo / self.safe(path)
-        return file.read_bytes() if file.is_file() else None
+        with self.lock:  # jamais un fichier à moitié écrit
+            repo = self.repo(owner, name)
+            if repo is None:
+                return None
+            _, file = self._file(repo, path)
+            return file.read_bytes() if file.is_file() else None
 
     def write(self, owner: str, name: str, path: str, content: bytes, message: str) -> str | None:
-        """Sha du commit ; None si le fichier existe déjà (jamais réécrit)."""
+        """Sha du commit ; None si le fichier existe déjà (jamais réécrit). Un échec de git ne
+        laisse aucun fichier sans commit."""
         with self.lock:
             repo = self.repo(owner, name, create=True)
             assert repo is not None
-            rel = self.safe(path)
-            file = repo / rel
+            rel, file = self._file(repo, path)
             if file.exists():
                 return None
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(content)
-            self._git(repo, "add", "--", rel.as_posix())
-            self._git(repo, "commit", "-q", "-m", message or f"Ajout de {rel.as_posix()}")
+            try:
+                self._git(repo, "add", "--", rel.as_posix())
+                self._git(repo, "commit", "-q", "-m", message.strip() or f"Ajout de {rel}")
+            except (subprocess.CalledProcessError, ValueError, OSError):
+                file.unlink(missing_ok=True)
+                subprocess.run(
+                    ["git", "-C", str(repo), "reset", "-q", "--", rel.as_posix()],
+                    check=False,
+                    capture_output=True,
+                )
+                raise
             return self._git(repo, "rev-parse", "HEAD")
 
     def log(self, owner: str, name: str) -> list[dict[str, str]]:
-        repo = self.repo(owner, name)
+        try:
+            repo = self.repo(owner, name)
+        except ValueError:
+            return []
         if repo is None:
             return []
         out = self._git(repo, "log", "--format=@@%H%x09%s", "--name-only")
@@ -163,13 +189,20 @@ def make_handler(repos: LedgerRepos) -> type[BaseHTTPRequestHandler]:
                     "path": path,
                     "sha": _blob_sha(content),
                     "encoding": "base64",
-                    # GitHub coupe le base64 en lignes de 60 caractères
+                    # GitHub coupe le base64 en lignes (ici 76 caractères) : le client les retire
                     "content": base64.encodebytes(content).decode(),
                 },
             )
             log.info("GET %s/%s %s -> 200", owner, name, path)
 
         def do_PUT(self) -> None:  # noqa: N802
+            # corps lu d'abord : une réponse d'erreur laisse la connexion propre pour la suite
+            try:
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            except ValueError:
+                self.close_connection = True
+                self._json(400, {"message": "Problems parsing JSON"})
+                return
             if not self._authorized():
                 return
             target = self._target()
@@ -177,8 +210,9 @@ def make_handler(repos: LedgerRepos) -> type[BaseHTTPRequestHandler]:
                 return
             owner, name, path, _ = target
             try:
-                length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length) or b"{}")
+                body = json.loads(raw or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("objet JSON attendu")
                 content = base64.b64decode(str(body.get("content", "")), validate=True)
                 if body.get("branch", repos.branch) != repos.branch:
                     self._json(422, {"message": "Branch not found"})
