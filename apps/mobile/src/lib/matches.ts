@@ -6,6 +6,12 @@ import { fill, type Locale, type Messages } from "./messages";
 export type FixtureSummary = Schemas["FixtureSummary"];
 export type FixtureDetail = Schemas["FixtureDetail"];
 export type Prediction = Schemas["Prediction"];
+export type Absence = Schemas["AbsenceItem"];
+
+/** Motif d'absence dans la langue de l'app ; le texte d'origine d'API-Sports si son code est inconnu. */
+export function absenceReason(absence: Pick<Absence, "reason" | "reason_code">, t: Messages): string | null {
+  return absence.reason_code ? t.match.absenceReason[absence.reason_code] : (absence.reason ?? null);
+}
 
 // Noms affichés (le référentiel garde les noms API-Sports, en anglais)
 const COMPETITION_NAMES: Record<string, { fr: string; en: string }> = {

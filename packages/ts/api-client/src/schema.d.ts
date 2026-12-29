@@ -1060,8 +1060,16 @@ export interface components {
              * @description Missing Fixture (absent) ou Questionable (incertain)
              */
             type: string;
-            /** Reason */
+            /**
+             * Reason
+             * @description Motif d'origine d'API-Sports, en anglais
+             */
             reason: string | null;
+            /**
+             * Reason Code
+             * @description Code du motif, à traduire par l'app ; nul si le motif est absent ou inconnu (afficher alors `reason`)
+             */
+            reason_code?: ("injury" | "knock" | "contusion" | "muscle_injury" | "ligament_injury" | "head_injury" | "concussion" | "jaw_injury" | "broken_nose" | "neck_injury" | "shoulder_injury" | "chest_injury" | "rib_injury" | "abdominal_injury" | "back_injury" | "lower_back_injury" | "arm_injury" | "broken_arm" | "elbow_injury" | "wrist_injury" | "hand_injury" | "finger_injury" | "hip_injury" | "groin_injury" | "adductor_injury" | "thigh_injury" | "hamstring_injury" | "leg_injury" | "broken_leg" | "knee_injury" | "calf_injury" | "achilles_tendon_injury" | "ankle_injury" | "broken_ankle" | "heel_injury" | "foot_injury" | "toe_injury" | "surgery" | "illness" | "virus" | "health_problems" | "lacking_match_fitness" | "rest" | "suspended" | "red_card" | "yellow_cards" | "coach_decision" | "inactive" | "loan_agreement" | "international_duty" | "personal_reasons") | null;
             /**
              * Availability
              * @enum {string}

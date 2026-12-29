@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from statpulse_core.absence_reasons import AbsenceReasonCode
 from statpulse_core.models.feedback import FEEDBACK_MAX_MESSAGE
 
 Mode = Literal["normal", "demo"]
@@ -111,7 +112,12 @@ class AbsenceItem(BaseModel):
     player_id: int
     player: str
     type: str = Field(description="Missing Fixture (absent) ou Questionable (incertain)")
-    reason: str | None
+    reason: str | None = Field(description="Motif d'origine d'API-Sports, en anglais")
+    reason_code: AbsenceReasonCode | None = Field(
+        default=None,
+        description="Code du motif, à traduire par l'app ; nul si le motif est absent ou inconnu "
+        "(afficher alors `reason`)",
+    )
     availability: Literal["observed", "estimated"]
 
 

@@ -22,7 +22,7 @@ import pytest_asyncio
 from engine_db_support import load_fixtures, load_reference
 from engine_support import Synthetic
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -35,7 +35,7 @@ from statpulse_api.main import create_app
 from statpulse_api.runtime import MemoryStore, RedisStore
 from statpulse_core import admin_accounts, admin_security, clock, demo
 from statpulse_core.db import normalize_async_url
-from statpulse_core.models import Entitlement, Fixture, LedgerEntry, Prediction, User
+from statpulse_core.models import Absence, Entitlement, Fixture, LedgerEntry, Prediction, User
 from statpulse_core.settings import Settings
 from statpulse_engine import demo_ops
 
@@ -201,8 +201,25 @@ async def test_demo_api_shows_only_what_was_known(
 
     # fiche et pronostic d'un match joué : absences connues, pronostic relu du journal
     played_id = with_prediction[0]["id"]
+    # motifs synthétiques : l'un est dans la table de traduction, l'autre non (#98)
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(Absence)
+            .where(Absence.fixture_id == played_id)
+            .values(
+                reason=case(
+                    (Absence.type == "Missing Fixture", "Knee Injury"), else_="Synthetic Strain"
+                )
+            )
+        )
     detail = (await client.get(f"/v1/fixtures/{played_id}")).json()["data"]
     assert len(detail["home_detail"]["form"]) <= 5
+    absences = detail["home_detail"]["absences"] + detail["away_detail"]["absences"]
+    assert {a["type"] for a in absences} == {"Missing Fixture", "Questionable"}
+    for a in absences:
+        known = a["type"] == "Missing Fixture"
+        assert a["reason"] == ("Knee Injury" if known else "Synthetic Strain")
+        assert a["reason_code"] == ("knee_injury" if known else None)
     # match découverte : contenu complet sans compte (ADR 0012)
     anonymous = (await client.get(f"/v1/fixtures/{played_id}/prediction")).json()["data"]
     assert anonymous["access"] == "discovery" and anonymous["locked"] is False

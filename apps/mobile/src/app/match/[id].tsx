@@ -17,6 +17,7 @@ import { TeamLogo } from "@/components/team-logo";
 import { ApiError } from "@/lib/api";
 import { decimal, percent, shortDateTime, shortHash, time } from "@/lib/format";
 import {
+  absenceReason,
   competitionName,
   FINISHED,
   type FixtureDetail,
@@ -382,7 +383,7 @@ function Absences({ fixture, prediction }: { fixture: FixtureDetail; prediction:
             const impact = impacts.get(a.player_id);
             const status = [
               a.type === "Questionable" ? t.match.absenceType.questionable : t.match.absenceType.missing,
-              a.reason,
+              absenceReason(a, t),
               a.availability === "estimated" ? t.match.estimated : null,
             ].filter(Boolean);
             return (

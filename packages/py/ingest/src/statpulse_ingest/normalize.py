@@ -5,6 +5,7 @@ fournisseur : rejouer la même réponse ne crée aucun doublon. Les dates sont c
 en UTC (règle 8). Les équipes passent par `TeamResolver` (jamais créées en silence).
 """
 
+import logging
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -15,6 +16,7 @@ from sqlalchemy import and_, case, func, null, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from statpulse_core.absence_reasons import unknown_reason
 from statpulse_core.models import (
     Absence,
     Competition,
@@ -33,6 +35,8 @@ from statpulse_core.models import (
 )
 from statpulse_ingest.resolver import TeamResolver
 from statpulse_providers.config import ODDS_BET_MATCH_WINNER, CompetitionConfig
+
+log = logging.getLogger("statpulse.ingest")
 
 PROVIDER = "api_sports"
 FINISHED = {"FT", "AET", "PEN"}
@@ -414,6 +418,10 @@ async def ingest_injuries(
     }
     players = await _player_ids(session, [i["player"] for i in items])
     now = utcnow()
+    # motifs sans code (statpulse_core.absence_reasons) : journalisés sans joueur ni match
+    unknown = {u for i in items if (u := unknown_reason(_dict(i.get("player")).get("reason")))}
+    if unknown:
+        log.warning("motifs d'absence sans traduction (à ajouter) : %s", ", ".join(sorted(unknown)))
     for item in items:
         found = fixtures.get(int(item["fixture"]["id"]))
         if found is None:
