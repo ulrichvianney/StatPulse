@@ -168,11 +168,11 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-      - name: shellcheck (infra/server)
+      - name: shellcheck (infra/server, infra/rehearsal)
         run: |
           command -v shellcheck >/dev/null || sudo apt-get install -y -q shellcheck
           shellcheck --version
-          shellcheck --severity=warning infra/server/*.sh
+          shellcheck --severity=warning infra/server/*.sh infra/rehearsal/*.sh
 
       - name: Fonctions communes du serveur (lib.sh)
         run: |
