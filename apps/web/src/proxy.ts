@@ -3,10 +3,10 @@
 // Pages légales par pays (#97) : un pays sans version propre va vers la version générale (307),
 // une adresse en majuscules vers l'adresse en minuscules (308).
 import { NextResponse, type NextRequest } from "next/server";
-import { legalCountry } from "@/lib/legal";
+import { LEGAL_DOCS, legalCountry } from "@/lib/legal";
 import { LOCALES, preferredLocale } from "@/lib/negotiate";
 
-const LEGAL_COUNTRY_PATH = /^\/(fr|en)\/legal\/(notice|privacy|terms)\/([A-Za-z]{2})\/?$/;
+const LEGAL_COUNTRY_PATH = new RegExp(`^/(${LOCALES.join("|")})/legal/(${LEGAL_DOCS.join("|")})/([A-Za-z]{2})/?$`);
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
