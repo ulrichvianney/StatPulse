@@ -270,10 +270,11 @@ async def _sent_last_24h(
 async def plan(session: AsyncSession, now: datetime, mode: str) -> Plan:
     """Décide pour chaque notification en attente : envoi, saut motivé ou attente du matin.
 
-    Pause, plafond et nuit suivent l'heure réelle (décisions et téléphones de la vraie vie) ;
-    l'expiration suit l'horloge du mode (coup d'envoi simulé en démo).
+    Pause, plafond et nuit suivent l'heure du système (décisions et téléphones de la vraie vie,
+    pause écrite par l'API), même sous l'horloge pilotée de la répétition ; l'expiration suit
+    l'horloge du mode (coup d'envoi simulé en démo).
     """
-    real = clock.real_now()
+    real = clock.wall_now()
     result = Plan()
     sent: dict[uuid.UUID, int] = {}
     last_id = 0
@@ -409,7 +410,7 @@ async def run(
                     .values(
                         status="sent" if delivered else "failed",
                         sent_at=now if delivered else None,
-                        sent_real_at=clock.real_now() if delivered else None,
+                        sent_real_at=clock.wall_now() if delivered else None,
                         error=error,
                     )
                 )

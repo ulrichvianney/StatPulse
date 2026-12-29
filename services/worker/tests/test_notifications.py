@@ -166,8 +166,8 @@ async def test_server_applies_preferences_pause_cap_and_night(
     assert await scheduled.send_notifications(sessions, None) == {"status": "disabled"}
 
     async def send(at: datetime) -> dict[str, Any]:
-        # nuit et plafond suivent l'heure réelle : figée ici à l'heure du passage
-        monkeypatch.setattr(clock, "real_now", lambda: at)
+        # nuit et plafond suivent l'heure du système : figée ici à l'heure du passage
+        monkeypatch.setattr(clock, "wall_now", lambda: at)
         return await scheduled.send_notifications(sessions, client, now=at)
 
     first = await send(EVENING + timedelta(minutes=5))

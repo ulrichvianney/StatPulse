@@ -11,7 +11,14 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from statpulse_core.clock import Clock, DemoClock, SystemClock, real_now, set_clock
+from statpulse_core.clock import (
+    Clock,
+    DemoClock,
+    SystemClock,
+    real_now,
+    set_clock,
+    shift_real_time,
+)
 from statpulse_core.models import DemoClockState
 from statpulse_core.settings import Settings, get_settings
 
@@ -69,13 +76,23 @@ async def set_processed(session: AsyncSession, until: datetime) -> None:
     await session.flush()
 
 
+def install_production_clock(settings: Settings | None = None) -> Clock:
+    """Horloge de la chaîne de production : l'heure réelle, sauf pendant la répétition locale
+    (STATPULSE_REHEARSAL_CLOCK), où l'heure pilotée décale aussi `real_now()` (worker, CLI)."""
+    settings = settings or get_settings()
+    piloted = settings.piloted_clock if settings.statpulse_mode != "demo" else None
+    clock: Clock = piloted or SystemClock()
+    set_clock(clock)
+    shift_real_time(piloted)
+    return clock
+
+
 async def load_clock(session: AsyncSession, settings: Settings | None = None) -> Clock:
     """Installe et renvoie l'horloge du mode configuré (`STATPULSE_MODE`)."""
     settings = settings or get_settings()
     if settings.statpulse_mode != "demo":
-        clock: Clock = SystemClock()
-        set_clock(clock)
-        return clock
+        return install_production_clock(settings)
+    shift_real_time(None)
     state = await get_state(session)
     if state is None:
         if settings.statpulse_demo_start is None:

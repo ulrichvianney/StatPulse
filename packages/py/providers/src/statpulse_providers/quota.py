@@ -7,18 +7,19 @@ des deux restes.
 
 import math
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from statpulse_core import clock
 from statpulse_core.models import ProviderQuota
 from statpulse_providers.errors import QuotaExceeded
 
 
 def utc_today() -> date:
-    return datetime.now(UTC).date()
+    return clock.real_now().astimezone(UTC).date()
 
 
 class QuotaGuard:
@@ -89,7 +90,7 @@ class QuotaGuard:
                 "last_remaining": stmt.excluded.last_remaining
                 if remaining is not None
                 else ProviderQuota.last_remaining,
-                "updated_at": datetime.now(UTC),
+                "updated_at": clock.real_now(),
             },
         )
         async with self._sessions() as session, session.begin():
