@@ -8,7 +8,22 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 
-# Correctif de sécurité (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4) : @expo/fingerprint
-# demande minimatch 10, corrigé seulement en 11.0.8. À retirer quand Expo sera à jour.
+# Correctifs de sécurité des dépendances transitives (#96). Chacun est à retirer quand le
+# paquet parent demandera de lui-même une version corrigée (vérifier avec `pnpm why`).
 overrides:
+  # minimatch (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4) : @expo/fingerprint demande
+  # minimatch 10, corrigé seulement en 11.0.8.
   "@expo/fingerprint>minimatch": ^11.0.8
+  # domutils ≤ 4.0.2 (dont GHSA-42h4-gpjh-8xhf et GHSA-67qx-9g9r-35qr, hautes) et
+  # css-what < 8.1.0 (GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff) :
+  # react-native-svg 15 demande css-select 5 ; css-select 7 dépend des versions corrigées.
+  # Seul le module `react-native-svg/css` s'en sert, et l'app ne l'importe pas : le bundle
+  # ne change pas.
+  "react-native-svg>css-select": ^7.0.0
+  # glob 9 à 14.0.5 (GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c) et minimatch 7 à 11.0.7
+  # (mêmes alertes que plus haut) : outils de couverture de Jest (test-exclude,
+  # @jest/reporters) et d'Expo. glob 14.0.6 et minimatch 11.0.8 gardent une version
+  # CommonJS : `require()` continue de fonctionner. glob 7 et minimatch 3 ou 5 ne sont pas
+  # concernés.
+  "glob@>=9.0.0 <14.0.6": ^14.0.6
+  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
