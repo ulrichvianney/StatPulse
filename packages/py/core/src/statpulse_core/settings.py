@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # pointe ailleurs, sur le simulateur du plan Pro (tools/mock-api-sports) ; jamais en production.
     api_sports_base_url: str | None = None
     api_sports_media_url: str | None = None
+    # Répétition générale sur le poste (docs/exploitation/repetition.md) : seule exception qui
+    # autorise, en mode production, des hôtes de fournisseur remplacés. Jamais sur le serveur.
+    statpulse_rehearsal: bool = False
     # Mode d'exécution : `normal`, `demo` (statpulse_core.clock et docs/adr/0006 : heure
     # simulée, chaîne de journal séparée dans le schéma PostgreSQL `demo`) ou `production`
     # (docs/adr/0015) : lu comme `normal` (chaîne de production) avec `statpulse_production`,
@@ -155,6 +158,18 @@ class Settings(BaseSettings):
     def _no_demo_in_production(self) -> "Settings":
         if self.statpulse_production and self.statpulse_mode == "demo":
             raise ValueError("STATPULSE_PRODUCTION et le mode démo sont incompatibles")
+        return self
+
+    @model_validator(mode="after")
+    def _provider_hosts_only_in_rehearsal(self) -> "Settings":
+        """En production, la clé API-Sports ne part que vers les vrais hôtes : un hôte remplacé
+        (simulateur) n'est accepté que pour la répétition locale, déclarée explicitement."""
+        replaced = self.api_sports_base_url or self.api_sports_media_url
+        if self.statpulse_production and replaced and not self.statpulse_rehearsal:
+            raise ValueError(
+                "API_SPORTS_BASE_URL et API_SPORTS_MEDIA_URL sont interdits en production"
+                " (répétition locale seulement, avec STATPULSE_REHEARSAL=true)"
+            )
         return self
 
 

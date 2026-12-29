@@ -29,6 +29,8 @@ from mock_api_sports.source import Item, Source
 
 FIRST_SEASON = 2015  # plan Pro : saisons depuis 2015-16
 FINISHED = {"FT", "AET", "PEN"}
+UNPLAYED = {"NS", "TBD"}
+UNPLAYED_AFTER_MINUTES = 180  # un match « à venir » dans la source passe « reporté » 3 h après
 LONG_STATUS = {
     "NS": "Not Started",
     "1H": "First Half",
@@ -39,6 +41,7 @@ LONG_STATUS = {
     "FT": "Match Finished",
     "AET": "Match Finished After Extra Time",
     "PEN": "Match Finished After Penalty",
+    "PST": "Match Postponed",
 }
 
 
@@ -194,7 +197,10 @@ class World:
         """(statut court, minute) à `now`."""
         minutes = (now - match.kickoff).total_seconds() / 60
         final = match.final_status
-        if final not in FINISHED:
+        if final in UNPLAYED:
+            # pas joué dans la source (lue avant le match) : à venir, puis reporté
+            return ("NS", None) if minutes < UNPLAYED_AFTER_MINUTES else ("PST", None)
+        if final not in FINISHED:  # décision (AWD, WO), report, annulation : tel quel
             return (final, match.item["fixture"]["status"].get("elapsed"))
         if minutes < 0:
             return ("NS", None)
@@ -215,15 +221,18 @@ class World:
     def render(self, match: Match, now: datetime, *, detail: bool = False) -> Item:
         item = copy.deepcopy(match.item)
         status, elapsed = self.phase(match, now)
-        item["fixture"]["status"] = {
-            "long": LONG_STATUS.get(status, status),
-            "short": status,
-            "elapsed": elapsed,
-            "extra": None,
-        }
+        if match.final_status in FINISHED or match.final_status in UNPLAYED:
+            item["fixture"]["status"] = {
+                "long": LONG_STATUS.get(status, status),
+                "short": status,
+                "elapsed": elapsed,
+                "extra": None,
+            }
         score = item.get("score") or {}
         final_goals = item.get("goals") or {}
-        if status not in FINISHED:
+        if match.final_status not in FINISHED:
+            pass  # statut final sans score joué (décision, report) : la réponse de la source
+        elif status not in FINISHED:
             ht = score.get("halftime") or {}
             ft = score.get("fulltime") or {}
             partial: dict[str, int | None] = {}
@@ -298,6 +307,8 @@ class World:
     def details(self, match: Match, now: datetime, status: str) -> Item:
         source = match.item
         out: Item = {"events": [], "lineups": [], "statistics": [], "players": []}
+        if match.final_status not in FINISHED:  # match qui n'a pas été joué
+            return out
         lineups_out = now >= match.kickoff - self.lineup_lead or status in FINISHED
         if lineups_out:
             if source.get("lineups"):
@@ -464,6 +475,8 @@ class World:
         diff = games = 0
         for match_id in self.by_team_season.get((team_id, season), []):
             match = self.matches[match_id]
+            if match.final_status not in FINISHED:
+                continue
             goals = self._goals(match)
             home = int(match.home["id"]) == team_id
             diff += (goals["home"] - goals["away"]) * (1 if home else -1)

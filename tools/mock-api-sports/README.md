@@ -1,11 +1,18 @@
 # Simulateur API-Sports (plan Pro)
 
-Faux API-Football v3 pour la répétition générale sur le poste (`docs/exploitation/repetition.md`).
-Le backfill, le worker et le moteur tournent contre lui en plan Pro, de bout en bout, sans
+Faux API-Football v3 pour la répétition générale sur le poste (phase 6 bis, issues #112 et
+#113). Le backfill, le worker et le moteur tournent contre lui en plan Pro, de bout en bout, sans
 acheter le plan Pro et sans consommer le vrai quota. **Jamais utilisé en production.**
 
 L'application ne change pas : seules `API_SPORTS_BASE_URL` et `API_SPORTS_MEDIA_URL` pointent sur
-le simulateur. Laissées vides, ce sont les vrais hôtes.
+le simulateur. Laissées vides, ce sont les vrais hôtes. En mode production, elles sont refusées
+au démarrage, sauf si `STATPULSE_REHEARSAL=true` déclare la répétition locale. Cette variable
+n'existe jamais sur le serveur.
+
+**Base dédiée.** La clé du cache `raw_payloads` ne contient pas l'hôte. Une base qui a servi à
+la répétition contient donc des réponses du simulateur (synthétiques et décalées) qui seraient
+relues comme vraies. On utilise une base propre à la répétition, jetée ensuite. On n'exporte
+jamais une telle base avec `export-db`.
 
 ## Ce qu'il fait
 
@@ -43,8 +50,18 @@ refus du plan gratuit sont imités aussi.
   - cotes dérivées de la force des équipes sur la saison, avec une marge de 5 et 6,5 % ;
   - effectif inventé (identifiants à partir de 80 000 000) pour une équipe sans statistiques.
 
-Limite connue : la force qui sert aux cotes est calculée sur toute la saison source, matchs à
-venir compris. C'est sans effet sur le moteur, qui n'utilise pas les cotes.
+Un match encore « à venir » dans la source (lu avant d'être joué) passe « reporté » (`PST`)
+3 heures après son coup d'envoi. Une décision (`AWD`, `WO`), un report ou une annulation est
+rendu tel que la source le donne, sans composition ni statistiques.
+
+Limites connues :
+- La force qui sert aux cotes est calculée sur toute la saison source, matchs à venir compris.
+  C'est sans effet sur le moteur, qui n'utilise pas les cotes.
+- Les minutes des buts ne suivent pas le score à la mi-temps. C'est sans effet aussi :
+  l'ingestion ne lit pas les événements.
+- Horloges : l'application choisit la saison en cours d'après l'heure réelle. Le décalage
+  `auto` suit celle du simulateur. Avec `MOCK_API_SPORTS_NOW` loin de l'heure réelle, on fixe
+  donc `MOCK_API_SPORTS_SHIFT_YEARS` à la main.
 
 Rien de ce qui est lu ou produit n'est écrit dans le dépôt (règle 11). `export-db` refuse un
 dossier de sortie situé dans le dépôt.
@@ -83,8 +100,8 @@ Variables d'environnement :
 
 ## Pilotage pendant la répétition
 
-Les routes d'administration restent sur le réseau interne de la répétition et ne sont jamais
-exposées :
+Les routes d'administration n'ont pas d'authentification. Elles restent sur le réseau interne
+de la répétition, ou sur un port lié à `127.0.0.1`, et ne sont jamais exposées ailleurs :
 
 ```bash
 curl -s localhost:8080/__mock/state                      # horloge, quota, pannes en attente

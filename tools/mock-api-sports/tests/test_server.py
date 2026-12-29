@@ -146,3 +146,15 @@ def test_logo_needs_no_key_and_is_not_counted(server: tuple[str, Simulator]) -> 
     response = httpx.get(base + "/football/teams/9101.png", timeout=5)
     assert response.status_code == 200 and response.headers["content-type"] == "image/png"
     assert response.content.startswith(b"\x89PNG") and sim.state.used == 0
+
+
+def test_admin_rejects_invalid_values(server: tuple[str, Simulator]) -> None:
+    base, sim = server
+    assert httpx.post(base + "/__mock/quota", json={"used": "abc"}).status_code == 400
+    assert httpx.post(base + "/__mock/quota", json={"used": -1}).status_code == 400
+    assert httpx.post(base + "/__mock/clock", json={"now": "pas une date"}).status_code == 400
+    assert httpx.post(base + "/__mock/faults", json={"mode": "drop", "times": 0}).status_code == 400
+    assert httpx.post(base + "/__mock/faults", json={"mode": "inconnu"}).status_code == 400
+    assert sim.state.faults == [] and sim.state.used == 0
+    naive = httpx.post(base + "/__mock/clock", json={"now": "2024-08-17T13:00:00", "speed": 0})
+    assert naive.json()["now"] == "2024-08-17T13:00:00+00:00"  # sans fuseau : UTC

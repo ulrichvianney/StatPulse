@@ -57,15 +57,24 @@ class SimClock:
         self.set(start, speed)
 
     def set(self, start: datetime | None, speed: float = 1.0) -> None:
-        self.start = start.astimezone(UTC) if start else None
-        self.speed = speed
-        self.real_anchor = time.time()
+        if start is not None and start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)  # une heure sans fuseau est en UTC
+        # un seul tuple : `now()`, lu sans verrou, ne voit jamais un réglage à moitié écrit
+        self._setting = (start.astimezone(UTC) if start else None, speed, time.time())
+
+    @property
+    def start(self) -> datetime | None:
+        return self._setting[0]
+
+    @property
+    def speed(self) -> float:
+        return self._setting[1]
 
     def now(self) -> datetime:
-        if self.start is None:
+        start, speed, anchor = self._setting
+        if start is None:
             return datetime.now(UTC)
-        elapsed = (time.time() - self.real_anchor) * self.speed
-        return self.start + timedelta(seconds=elapsed)
+        return start + timedelta(seconds=(time.time() - anchor) * speed)
 
 
 @dataclass
@@ -305,51 +314,68 @@ def make_handler(sim: Simulator) -> type[BaseHTTPRequestHandler]:
             except ValueError:
                 self._json(400, {"error": "JSON invalide"})
                 return
-            with sim.state.lock:
-                if method == "GET" and path == "/__mock/state":
-                    pass
-                elif method == "POST" and path == "/__mock/clock":
-                    start = body.get("now")
-                    sim.clock.set(
-                        datetime.fromisoformat(str(start)) if start else None,
-                        float(body.get("speed", 1.0)),
-                    )
-                elif method == "POST" and path == "/__mock/quota":
-                    if "used" in body:
-                        sim.state.used = int(body["used"])
-                    if "limit" in body:
-                        sim.state.limit = int(body["limit"])
-                    if "per_minute" in body:
-                        sim.state.per_minute = int(body["per_minute"])
-                elif method == "POST" and path == "/__mock/plan":
-                    sim.state.plan = str(body.get("plan") or "Pro")
-                elif method == "POST" and path == "/__mock/faults":
-                    mode = str(body.get("mode"))
-                    if mode not in FAULT_MODES:
-                        self._json(400, {"error": f"mode inconnu : {mode}"})
-                        return
-                    sim.state.faults.append(
-                        Fault(
-                            mode,
-                            body.get("path"),
-                            int(body.get("times", 1)),
-                            float(body.get("seconds", 40.0)),
-                        )
-                    )
-                elif method == "DELETE" and path == "/__mock/faults":
-                    sim.state.faults.clear()
-                elif method == "POST" and path == "/__mock/reset":
-                    sim.state.faults.clear()
-                    sim.state.used = 0
-                    sim.state.minute.clear()
-                    sim.clock.set(None)
-                else:
-                    self._json(404, {"error": "inconnu"})
-                    return
-                snapshot = sim.snapshot()
+            try:
+                with sim.state.lock:
+                    error = self._apply(method, path, body)
+                    snapshot = sim.snapshot()
+            except (TypeError, ValueError) as exc:
+                self._json(400, {"error": f"valeur invalide ({type(exc).__name__})"})
+                return
+            if error is not None:  # réponse écrite hors du verrou : un client lent ne bloque rien
+                self._json(error[0], {"error": error[1]})
+                return
             if method != "GET":  # l'état est lu toutes les 10 s par le contrôle de santé
                 log.info("admin %s %s", method, path)
             self._json(200, snapshot)
+
+        def _apply(self, method: str, path: str, body: dict[str, Any]) -> tuple[int, str] | None:
+            """Réglage demandé, sous le verrou ; (code, message) s'il est refusé."""
+            if method == "GET" and path == "/__mock/state":
+                return None
+            if method == "POST" and path == "/__mock/clock":
+                start = body.get("now")
+                sim.clock.set(
+                    datetime.fromisoformat(str(start)) if start else None,
+                    float(body.get("speed", 1.0)),
+                )
+            elif method == "POST" and path == "/__mock/quota":
+                for key in ("used", "limit", "per_minute"):
+                    if key in body and int(body[key]) < 0:
+                        return (400, f"{key} négatif")
+                if "used" in body:
+                    sim.state.used = int(body["used"])
+                if "limit" in body:
+                    sim.state.limit = int(body["limit"])
+                if "per_minute" in body:
+                    sim.state.per_minute = int(body["per_minute"])
+            elif method == "POST" and path == "/__mock/plan":
+                sim.state.plan = str(body.get("plan") or "Pro")
+            elif method == "POST" and path == "/__mock/faults":
+                mode = str(body.get("mode"))
+                times = int(body.get("times", 1))
+                if mode not in FAULT_MODES:
+                    return (400, f"mode inconnu : {mode}")
+                if times == 0 or times < -1:
+                    return (400, "times : 1 ou plus, ou -1 (jusqu'à DELETE)")
+                path_filter = body.get("path")
+                sim.state.faults.append(
+                    Fault(
+                        mode,
+                        str(path_filter) if path_filter else None,
+                        times,
+                        float(body.get("seconds", 40.0)),
+                    )
+                )
+            elif method == "DELETE" and path == "/__mock/faults":
+                sim.state.faults.clear()
+            elif method == "POST" and path == "/__mock/reset":
+                sim.state.faults.clear()
+                sim.state.used = 0
+                sim.state.minute.clear()
+                sim.clock.set(None)
+            else:
+                return (404, "inconnu")
+            return None
 
         def do_POST(self) -> None:  # noqa: N802
             self._admin("POST", urlsplit(self.path).path)

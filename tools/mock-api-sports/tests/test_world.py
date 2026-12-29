@@ -166,3 +166,25 @@ def test_logo_is_a_valid_png() -> None:
     media = check_png(synth.logo_png(9101))
     assert media.content_type == "image/png"
     assert synth.logo_png(9101) == synth.logo_png(9101) != synth.logo_png(9102)
+
+
+def test_unplayed_and_decided_matches_are_not_scored(source_dir: Path) -> None:
+    clock = Clock(KICKOFF - timedelta(hours=1))
+    w = World(load([source_dir]), now=clock)
+    unplayed, decided = (w.matches[i] for i in sorted(w.matches)[:2])
+    unplayed.item["fixture"]["status"] = {"long": "Not Started", "short": "NS", "elapsed": None}
+    unplayed.item["goals"] = {"home": None, "away": None}
+    decided.item["fixture"]["status"] = {"long": "Technical Loss", "short": "AWD", "elapsed": None}
+    clock.value = KICKOFF + timedelta(hours=1)
+    assert w.render(unplayed, clock())["fixture"]["status"]["short"] == "NS"
+    clock.value = KICKOFF + timedelta(hours=4)
+    assert w.render(unplayed, clock())["fixture"]["status"]["short"] == "PST"
+    assert w.lineups(unplayed.id) == []
+    awarded = w.render(decided, clock(), detail=True)
+    assert awarded["fixture"]["status"] == {
+        "long": "Technical Loss",
+        "short": "AWD",
+        "elapsed": None,
+    }
+    assert awarded["score"]["fulltime"] == decided.item["score"]["fulltime"]
+    assert awarded["lineups"] == [] and awarded["statistics"] == []
