@@ -95,6 +95,9 @@ def piloted_crontab(timing: crontab) -> crontab:
     pendant la répétition). `nowfun` passe par le constructeur, et est une fonction de module :
     il survit au fichier de planning de Beat (`--schedule`, relu et réécrit par pickle, qui ne
     garde que les arguments du constructeur)."""
+    # attributs privés de celery.schedules.crontab (celery 5.x, ceux de `__reduce__`) : une
+    # montée de version qui les change fait échouer test_piloted_crontabs_survive_the_beat_
+    # schedule_file (services/worker/tests/test_worker_piloted_clock.py)
     return crontab(
         timing._orig_minute,
         timing._orig_hour,

@@ -13,6 +13,8 @@
 #   infra/rehearsal/rehearsal.sh deploy vX.Y.Z       déploiement par SSH, comme la CI
 #   infra/rehearsal/rehearsal.sh vps <commande>      commande dans /opt/statpulse, compte deploy
 #   infra/rehearsal/rehearsal.sh root <commande>     commande en root dans le VPS
+#   infra/rehearsal/rehearsal.sh clock <heure> [v]   heure de production pilotée (simulateur aussi),
+#                                                    vitesse 1 à 60 ; clock real : heure réelle
 #   infra/rehearsal/rehearsal.sh status | down | reset --yes
 #
 # Secrets, clés SSH et age (privées) : STATPULSE_REHEARSAL_HOME (défaut ~/.statpulse-rehearsal),
@@ -289,6 +291,38 @@ cmd_deploy() { # étapes du job deploy de .github/workflows/deploy.yml
   ssh_ci deploy "$tag" "$OWNER"
 }
 
+# --------------------------------------------------------------------------------------- horloge
+epoch() { date -u -d "$1" +%s 2>/dev/null || die "heure illisible : $1 (ex. 2027-01-09T17:00:00Z)"; }
+
+cmd_clock() { # STATPULSE_REHEARSAL_CLOCK du VPS et horloge du simulateur, au même instant
+  local sim=${1:-} speed=${2:-1} line="" body current real
+  [[ -n "$sim" ]] || die "usage : clock <heure simulée ISO, UTC> [vitesse 1 à 60] | clock real"
+  if [[ "$sim" == real ]]; then
+    body='{"now": null, "speed": 1}'
+  else
+    if ! [[ "$speed" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="$speed" 'BEGIN { exit !(v >= 1 && v <= 60) }'; then
+      die "vitesse entre 1 et 60 (au moins 1 : l'heure pilotée ne repasse pas derrière l'heure réelle ; au plus 60 : Beat relit l'heure chaque seconde)"
+    fi
+    sim="$(date -u -d "$sim" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" || die "heure illisible : ${1}"
+    # jamais en arrière : le journal ne recule pas, et les données déjà ingérées doivent rester
+    # antérieures à tout pronostic (point-in-time)
+    current="$(curl -fsS -m 5 http://127.0.0.1:8088/__mock/state | sed -n 's/.*"now": *"\([^"]*\)".*/\1/p')"
+    [[ -n "$current" ]] || die "simulateur injoignable (http://127.0.0.1:8088)"
+    (($(epoch "$sim") >= $(epoch "$current"))) || die "l'heure pilotée ne recule pas (actuelle : $current)"
+    real="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    line="$sim,$real,$speed"
+    body="{\"now\": \"$sim\", \"speed\": $speed}"
+  fi
+  curl -fsS -m 5 -o /dev/null -H 'Content-Type: application/json' --data-raw "$body" \
+    http://127.0.0.1:8088/__mock/clock
+  # shellcheck disable=SC2016  # $1 développé dans le VPS
+  as_deploy bash -c 'sed -i "/^STATPULSE_REHEARSAL_CLOCK=/d" .env &&
+    if [[ -n "$1" ]]; then printf "STATPULSE_REHEARSAL_CLOCK=%s\n" "$1" >>.env; fi' _ "$line"
+  # api et worker recréés (variables changées) ; Caddy, PostgreSQL et Redis ne bougent pas
+  as_deploy server/compose.sh up -d --no-deps api worker
+  echo "heure pilotée : ${line:-heure réelle}"
+}
+
 # --------------------------------------------------------------------------------------- autres
 cmd_status() {
   compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
@@ -319,6 +353,7 @@ main() {
     deploy) cmd_deploy "$@" ;;
     vps) compose exec "$(tty_flag)" -u deploy -w /opt/statpulse vps "$@" ;;
     root) compose exec "$(tty_flag)" vps "$@" ;;
+    clock) cmd_clock "$@" ;;
     status) cmd_status ;;
     down) compose stop ;;
     reset)
@@ -327,7 +362,7 @@ main() {
       rm -f "$HOME_R/known_hosts" "$HOME_R/caddy-root.crt"
       echo "pile effacée (clés et stack.env gardés dans $HOME_R)"
       ;;
-    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
+    *) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
   esac
 }
 main "$@"
