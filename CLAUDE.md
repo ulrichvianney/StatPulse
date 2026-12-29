@@ -60,7 +60,7 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `uv run alembic upgrade head` : applique les migrations (`alembic.ini` à la racine,
   `DATABASE_URL` dans `.env`)
 - `pnpm lint` · `pnpm typecheck` · `pnpm test`
-- `uv run ruff check .` · `uv run mypy packages services` · `uv run pytest`
+- `uv run ruff check .` · `uv run mypy packages services tools` · `uv run pytest`
 - `pnpm gen:api` : régénère `packages/ts/api-client` depuis l'OpenAPI de l'API
 - `uv run uvicorn statpulse_api.main:app --reload` : API publique `/v1` (enveloppe `meta.mode`,
   cache Redis, limite de débit, voir `docs/adr/0007-api-publique-v1.md`)
@@ -85,6 +85,11 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
 - `uv run statpulse ingest backfill --all` : backfill des 7 compétitions, reprenable (plan gratuit :
   saisons 2024 à 2022 ; plan Pro : de la saison en cours à 2015, avec le détail des matchs, voir
   `docs/adr/0016-plan-pro-detail-des-matchs.md`)
+- `uv run python -m mock_api_sports serve` (depuis `tools/mock-api-sports`) : faux API-Sports en
+  plan Pro pour la répétition locale, qui rejoue les réponses du plan gratuit lues hors du dépôt
+  (`MOCK_API_SPORTS_SOURCE`) et complète le reste par des données synthétiques déterministes ;
+  l'application y pointe par `API_SPORTS_BASE_URL` et `API_SPORTS_MEDIA_URL`, jamais en production
+  (`tools/mock-api-sports/README.md`)
 - `uv run statpulse backtest [--from 2023-07-01 --to 2026-06-30] [--json]` : backtest
   d'acceptation, le moteur de production rejoué chaque lundi sur la base (lecture seule) et
   comparé à `data/reference/backtest_reference.json` (`research/acceptation-plan-pro/`)
