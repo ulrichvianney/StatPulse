@@ -35,10 +35,11 @@ interne : seul `PIL/ImageMath.py` le contient.
    - `react-native-svg>css-select` passe à ^7.0.0. css-select 7 accepte `css-what` 8.1 et
      `domutils` 4.1 sans les exiger (il demande `css-what` ^8.0.0 et `domutils` ^4.0.2) : deux
      overrides `css-select>css-what` ^8.1.0 et `css-select>domutils` ^4.1.0 les imposent donc.
-     Ces versions ne sont publiées qu'en modules ES. Seul le module `react-native-svg/css` s'en
-     sert, et l'app ne l'importe pas : le bundle de l'app ne change pas. Si l'app l'importe un
-     jour, il faudra ajouter `css-select`, `css-what` et `domutils` à `transformIgnorePatterns`
-     dans `apps/mobile/jest.config.js` ;
+     css-select 7 et toutes ses dépendances (`css-what`, `domutils`, `domhandler`,
+     `domelementtype`, `dom-serializer`, `entities`, `nth-check`, `boolbase`) ne sont publiés
+     qu'en modules ES. Seul le module `react-native-svg/css` s'en sert, et l'app ne l'importe
+     pas : le bundle de l'app ne change pas. Si l'app l'importe un jour, il faudra ajouter ces
+     paquets à `transformIgnorePatterns` dans `apps/mobile/jest.config.js` ;
    - `glob` de 9.0.0 à 14.0.5 passe à ^14.0.6, et `minimatch` de 7.0.0 à 11.0.7 passe à ^11.0.8.
      Ces deux versions gardent une version CommonJS, donc `require()` continue de fonctionner.
      Les suites Jest passent avec et sans couverture. `glob` 7 et `minimatch` 3 ou 5, encore
@@ -63,6 +64,7 @@ interne : seul `PIL/ImageMath.py` le contient.
   devenus inutiles.
 - D'après l'avis GHSA, la faille demande une division ou un modulo `ImageMath` dont un
   opérande vaut −1, appliqué à une image en mode « I » contenant `INT32_MIN`, par exemple un TIFF
-  forgé. Il faudrait donc deux changements pour l'exposer : du code qui appelle `ImageMath` (la
-  règle ruff le refuse) et des images d'utilisateur acceptées en TIFF, alors que `feedback.py`
-  n'ouvre que PNG, JPEG et WebP (`FORMATS`).
+  forgé. En pratique, il faudrait donc deux changements pour l'exposer : du code qui appelle
+  `ImageMath` (la règle ruff le refuse) et une façon de lui faire traiter une telle valeur, par
+  exemple des images d'utilisateur acceptées en TIFF, alors que `feedback.py` n'ouvre que PNG,
+  JPEG et WebP (`FORMATS`).
