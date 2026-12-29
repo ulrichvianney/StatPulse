@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSPhotoLibraryUsageDescription": "StatPulse opens your photos only to attach the screenshot you choose to your feedback."
+    "NSPhotoLibraryUsageDescription": "StatPulse opens your photos only to attach the screenshot you choose to your feedback.",
+    "NSCameraUsageDescription": "StatPulse does not use the camera: to attach a screenshot to your feedback, you choose it from your photos.",
+    "NSFaceIDUsageDescription": "StatPulse does not use Face ID."
   }
 }

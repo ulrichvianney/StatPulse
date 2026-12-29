@@ -1,5 +1,7 @@
 {
   "ios": {
-    "NSPhotoLibraryUsageDescription": "StatPulse ouvre vos photos seulement pour joindre à votre avis la capture que vous choisissez."
+    "NSPhotoLibraryUsageDescription": "StatPulse ouvre vos photos seulement pour joindre à votre avis la capture que vous choisissez.",
+    "NSCameraUsageDescription": "StatPulse n'utilise pas l'appareil photo : pour joindre une capture à votre avis, vous la choisissez dans vos photos.",
+    "NSFaceIDUsageDescription": "StatPulse n'utilise pas Face ID."
   }
 }

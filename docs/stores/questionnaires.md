@@ -205,12 +205,14 @@ Liens : Privacy Policy `https://[DOMAINE]/fr/legal/privacy` (obligatoire) ; Priv
   aucune ; l'app n'est pas une app d'actualités.
 - **Photos et vidéos (Google, politique des autorisations)** : la capture jointe à un avis
   passe par le sélecteur de photos du système, sans autorisation d'accès à la galerie.
-  `expo-image-picker` ne déclare pas `READ_MEDIA_IMAGES` ; `CAMERA` et `RECORD_AUDIO` sont
-  retirées par les options du plugin (`cameraPermission` et `microphonePermission` à `false`),
-  `READ_EXTERNAL_STORAGE` et `WRITE_EXTERNAL_STORAGE` (déclarées par `expo-image-picker` et
-  `expo-file-system`) par `android.blockedPermissions` dans `app.json`. Vérifier le manifeste
-  fusionné du premier build : aucune de ces quatre autorisations ne doit y figurer, sinon Google
-  exige une déclaration.
+  `expo-image-picker` ne déclare pas `READ_MEDIA_IMAGES`. `RECORD_AUDIO` est retirée par
+  l'option `microphonePermission: false` du plugin. `CAMERA`, `READ_EXTERNAL_STORAGE` et
+  `WRITE_EXTERNAL_STORAGE` (déclarées par `expo-image-picker` et `expo-file-system`) le sont par
+  `android.blockedPermissions` dans `app.json` : `CAMERA` doit y rester, car l'option
+  `cameraPermission` porte maintenant un texte iOS (§ 6) et ne la bloque donc plus.
+  Vérifier le manifeste fusionné du premier build : aucune de ces quatre autorisations ne doit y
+  figurer, sinon Google exige une déclaration. Le modèle Expo y ajoute aussi
+  `SYSTEM_ALERT_WINDOW` et `VIBRATE` : à examiner lors de la pré-revue des stores.
 - **Droits sur le contenu (Apple, Content Rights)** : l'app affiche du contenu de tiers (données
   de matchs fournies par API-Sports, noms de clubs et de compétitions) : répondre Oui, avec les
   droits nécessaires. Vérifier que les conditions du plan API-Sports souscrit autorisent
@@ -220,3 +222,60 @@ Liens : Privacy Policy `https://[DOMAINE]/fr/legal/privacy` (obligatoire) ; Priv
   l'Union européenne, Apple comme Google Play demandent si le compte est un professionnel (« trader ») ; avec des
   abonnements payants, c'est le cas, et l'adresse, le téléphone et l'e-mail sont alors affichés
   sur la fiche. Sans effet pour TestFlight et pour les pays hors de l'UE.
+
+## 6. Textes d'autorisation iOS (Info.plist)
+
+Apple refuse un build (ITMS-90683) dont le binaire référence une API protégée sans le texte
+d'autorisation correspondant, même si l'app ne l'appelle jamais. L'inventaire ci-dessous part
+des modules natifs liés sur iOS (`npx expo-modules-autolinking resolve --platform apple` et
+`react-native-config`). Il recense leurs appels aux API protégées : caméra, micro, photos,
+localisation, contacts, calendrier, Bluetooth, suivi publicitaire, Face ID, mouvement, réseau
+local. Il a été fait le 29/12/2026 sur Expo SDK 58.
+
+| Module | API protégée référencée | Clé | Décision |
+| --- | --- | --- | --- |
+| `expo-image-picker` | `PHPhotoLibrary` | `NSPhotoLibraryUsageDescription` | texte StatPulse (choix d'une capture pour un avis) |
+| `expo-image-picker` | `AVCaptureDevice.requestAccess(for: .video)`, `sourceType = .camera` | `NSCameraUsageDescription` | exigée : texte qui dit que l'app n'utilise pas l'appareil photo |
+| `expo-image-picker` | aucune API audio, seulement la lecture de la clé | `NSMicrophoneUsageDescription` | non déclarée (`microphonePermission: false`) |
+| `expo-image-picker` | `PHAccessLevel.addOnly` (enregistrement dans les photos) | `NSPhotoLibraryAddUsageDescription` | non déclarée : exigée seulement à l'exécution, si l'app appelait `requestMediaLibraryPermissionsAsync(true)`, ce qu'elle ne fait pas |
+| `expo-secure-store` | `LAContext`, `.biometryCurrentSet` | `NSFaceIDUsageDescription` | exigée : texte qui dit que l'app n'utilise pas Face ID (aucun appel avec `requireAuthentication`) |
+| `expo-file-system` | `PHPhotoLibrary.authorizationStatus` | `NSPhotoLibraryUsageDescription` | déjà couverte |
+| `react-native-reanimated` | `CMMotionManager` (capteurs) | aucune | l'accéléromètre et le gyroscope n'exigent pas `NSMotionUsageDescription` |
+| `react-native-purchases` (RevenueCat 5.114.0) | `ATTrackingManager`, `ASIdentifierManager`, AdServices | aucune | suivi publicitaire en lecture seule, par des noms masqués (ROT13) résolus à l'exécution (`NSClassFromString`) ; ni AppTrackingTransparency ni AdSupport importés, jamais de demande d'autorisation ; le jeton AdServices n'est lu que si l'app appelle `enableAdServicesAttributionTokenCollection`, ce qu'elle ne fait pas |
+| `@react-native-community/netinfo` | `NEHotspotNetwork` | aucune | ne sert qu'avec `shouldFetchWiFiSSID`, que l'app n'active pas (droit et localisation, pas de clé) |
+| `expo-dev-launcher` (débogage seulement) | réseau local, Bonjour `_expo._tcp` | `NSLocalNetworkUsageDescription` | la phase de build du plugin retire la clé et le service des builds Release (profils `preview` et `production`) |
+
+Les autres modules liés n'en référencent aucune, dont `expo-notifications`,
+`expo-apple-authentication` (droit Sign in with Apple seulement), `expo-localization`,
+`expo-device`, `expo-application`, `expo-modules-core` (qui ne nomme `AVCaptureSession` que dans
+une interface), `async-storage`, `react-native-screens`, `react-native-svg`, `gesture-handler`
+et React Native lui-même.
+
+Les textes anglais de base sont dans les options des plugins (`app.json`), les textes français
+et anglais dans `apps/mobile/locales/`. `src/ios-permissions.test.ts` vérifie la configuration
+écrite : les deux sources concordent, aucun texte ne reprend la formule par défaut des
+bibliothèques, chaque plugin n'est déclaré qu'une fois (sinon la première entrée, sans options,
+remettrait le texte par défaut), `ios.infoPlist` n'ajoute aucune clé à la main, et le micro
+reste absent. Il ne calcule pas l'Info.plist produit : la commande ci-dessous le fait, et la
+pré-revue des stores l'automatisera.
+
+À refaire à chaque nouveau module natif ou mise à jour d'Expo :
+
+1. chercher les API protégées dans tout le paquet de chaque module lié, sauf `android/` et les
+   tests (`node_modules/.pnpm/<module>/node_modules/<module>/`) : le code natif est sous `ios/`,
+   `apple/` ou à la racine selon les modules, et sous `React/` et `ReactCommon/` pour React
+   Native ;
+2. pour RevenueCat, absent de `node_modules` (CocoaPods le télécharge) : lire la version de
+   `PurchasesHybridCommon` dans `RNPurchases.podspec`, puis celle de `RevenueCat` dans le
+   podspec de PurchasesHybridCommon, et chercher dans les sources publiques à ces tags ;
+3. vérifier la configuration générée, sans Mac :
+
+```sh
+cd apps/mobile
+APP_VARIANT=production APP_BUNDLE_ID=org.example.app EXPO_PUBLIC_API_URL=https://api.example.org \
+  npx expo config --type introspect --json   # ios.infoPlist : clés *UsageDescription
+```
+
+Au premier build iOS, lire l'Info.plist de l'IPA pour confirmer que la clé réseau local a
+disparu, et surveiller l'e-mail d'Apple au premier envoi TestFlight : l'absence d'ITMS-90683
+confirme la conclusion sur le micro.
