@@ -53,14 +53,17 @@ class GitHubLedgerPublisher:
         token: str,
         *,
         branch: str = "main",
+        api_url: str = API,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if repo.count("/") != 1:
             raise ValueError("LEDGER_PUBLISH_REPO doit être de la forme propriétaire/dépôt")
         self.repo = repo
         self.branch = branch
+        # répétition locale : faux GitHub (dépôt Git local) ; ses liens pointent sur lui
+        self.web_url = "https://github.com" if api_url == API else api_url.rstrip("/")
         self.client = httpx.AsyncClient(
-            base_url=API,
+            base_url=api_url,
             timeout=httpx.Timeout(10, connect=5),
             transport=transport,
             headers={
@@ -75,7 +78,7 @@ class GitHubLedgerPublisher:
         await self.client.aclose()
 
     def _url(self, path: str) -> str:
-        return f"https://github.com/{self.repo}/blob/{self.branch}/{path}"
+        return f"{self.web_url}/{self.repo}/blob/{self.branch}/{path}"
 
     async def publish(
         self, path: str, content: bytes, message: str, *, retry: bool = True

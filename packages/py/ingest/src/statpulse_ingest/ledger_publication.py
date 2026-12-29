@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from statpulse_core.models import LedgerDailyHash, LedgerEntry, LedgerPublication
 from statpulse_core.settings import Settings
 from statpulse_engine import ledger
-from statpulse_providers.github_ledger import GitHubLedgerPublisher
+from statpulse_providers.github_ledger import API, GitHubLedgerPublisher
 
 Sessions = async_sessionmaker[AsyncSession]
 BATCH = 10  # jours publiés au plus par exécution (rattrapage progressif, sous la limite de temps)
@@ -83,6 +83,7 @@ def build_publisher(settings: Settings) -> GitHubLedgerPublisher:
         settings.ledger_publish_repo,
         token.get_secret_value(),
         branch=settings.ledger_publish_branch,
+        api_url=settings.ledger_publish_api_url or API,
     )
 
 

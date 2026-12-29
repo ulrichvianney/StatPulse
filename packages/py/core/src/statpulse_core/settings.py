@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     ledger_publish_repo: str = ""
     ledger_publish_branch: str = "main"
     ledger_publish_token: SecretStr | None = None
+    # API GitHub (vide : https://api.github.com). Seule la répétition locale la remplace, par un
+    # faux GitHub qui écrit dans un dépôt Git local (tools/rehearsal-standins).
+    ledger_publish_api_url: str | None = None
     # Notifications (docs/adr/0011) : envoi Expo Push par le worker, désactivé par défaut
     notifications_enabled: bool = False
     expo_access_token: SecretStr | None = None  # facultatif (« enhanced push security »)
@@ -129,7 +132,7 @@ class Settings(BaseSettings):
     def launch_country_list(self) -> tuple[str, ...]:
         return parse_countries(self.launch_countries)
 
-    @field_validator("api_sports_base_url", "api_sports_media_url")
+    @field_validator("api_sports_base_url", "api_sports_media_url", "ledger_publish_api_url")
     @classmethod
     def _http_url(cls, value: str | None) -> str | None:
         if value is None:
@@ -164,11 +167,13 @@ class Settings(BaseSettings):
     def _provider_hosts_only_in_rehearsal(self) -> "Settings":
         """En production, la clé API-Sports ne part que vers les vrais hôtes : un hôte remplacé
         (simulateur) n'est accepté que pour la répétition locale, déclarée explicitement."""
-        replaced = self.api_sports_base_url or self.api_sports_media_url
+        replaced = (
+            self.api_sports_base_url or self.api_sports_media_url or self.ledger_publish_api_url
+        )
         if self.statpulse_production and replaced and not self.statpulse_rehearsal:
             raise ValueError(
-                "API_SPORTS_BASE_URL et API_SPORTS_MEDIA_URL sont interdits en production"
-                " (répétition locale seulement, avec STATPULSE_REHEARSAL=true)"
+                "API_SPORTS_BASE_URL, API_SPORTS_MEDIA_URL et LEDGER_PUBLISH_API_URL sont interdits"
+                " en production (répétition locale seulement, avec STATPULSE_REHEARSAL=true)"
             )
         return self
 

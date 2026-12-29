@@ -48,11 +48,12 @@ def test_launch_countries_are_validated_and_normalized() -> None:
 def test_replaced_provider_hosts_are_refused_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
     """La clé API-Sports ne part en production que vers les vrais hôtes, sauf répétition locale
     déclarée (STATPULSE_REHEARSAL)."""
-    for name in ("STATPULSE_REHEARSAL", "API_SPORTS_BASE_URL", "API_SPORTS_MEDIA_URL"):
+    hosts = ("API_SPORTS_BASE_URL", "API_SPORTS_MEDIA_URL", "LEDGER_PUBLISH_API_URL")
+    for name in ("STATPULSE_REHEARSAL", *hosts):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("STATPULSE_MODE", "production")
     assert Settings(_env_file=None).statpulse_production  # type: ignore[call-arg]
-    for name in ("API_SPORTS_BASE_URL", "API_SPORTS_MEDIA_URL"):
+    for name in hosts:
         monkeypatch.setenv(name, "http://mock-api-sports:8080")
         with pytest.raises(ValueError, match="interdits en production"):
             Settings(_env_file=None)  # type: ignore[call-arg]
