@@ -1,7 +1,9 @@
 // Version d'un document légal pour un pays (#97) : version générale puis dispositions du pays.
-// Un pays sans version propre est renvoyé vers la version générale.
+// Un pays sans version propre est renvoyé vers la version générale, et une adresse en majuscules
+// vers l'adresse en minuscules : par le proxy (vrais 307 et 308, src/proxy.ts) ; les redirections
+// de la page ne servent que de filet (avec le pré-rendu partiel, elles partent dans le flux).
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { LegalVersions } from "@/components/legal-versions";
 import { TextPage } from "@/components/text-page";
 import { isLegalDoc, LEGAL_COUNTRIES, LEGAL_DOCS, legalCountry, legalPath, legalSections } from "@/lib/legal";
@@ -30,7 +32,7 @@ export default async function LegalCountryPage({ params }: PageProps<"/[lang]/le
   if (!hasLocale(lang) || !isLegalDoc(doc) || !/^[a-z]{2}$/i.test(country)) notFound();
   const code = legalCountry(country);
   if (!code) redirect(legalPath(lang, doc)); // pas de version propre : version générale
-  if (country !== code.toLowerCase()) redirect(legalPath(lang, doc, code));
+  if (country !== code.toLowerCase()) permanentRedirect(legalPath(lang, doc, code)); // adresse canonique
   const t = messages[lang].legal;
   return (
     <TextPage title={`${t[doc].title} · ${t.countries.byCountry[code].name}`} sections={legalSections(lang, doc, code)} draft={t.draft}>

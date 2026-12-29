@@ -66,6 +66,14 @@ test("pages légales par pays : dispositions du pays, sinon la version général
   await page.waitForURL(/\/fr\/legal\/privacy\/sn$/);
   await expect(page.getByRole("heading", { name: "Dispositions propres au pays : Sénégal" })).toBeVisible();
   await showPage(page);
+  // redirections du serveur : pays sans version (temporaire), casse (permanente)
+  for (const [from, status, to] of [
+    ["/fr/legal/privacy/fr", 307, "/fr/legal/privacy"],
+    ["/en/legal/terms/CM", 308, "/en/legal/terms/cm"],
+  ] as const) {
+    const r = await page.request.get(from, { maxRedirects: 0 });
+    expect([r.status(), new URL(r.headers().location ?? "", "http://x").pathname]).toEqual([status, to]);
+  }
   await page.goto("/fr/legal/privacy/fr"); // pas de version propre
   await expect(page).toHaveURL(/\/fr\/legal\/privacy$/);
   await page.goto("/en/legal/terms/CM"); // casse ramenée à l'adresse canonique

@@ -204,7 +204,7 @@ const fr = {
       ],
     },
     countries: {
-      versions: "Version propre à un pays",
+      versions: "Autres versions",
       general: "Version générale",
       section: "Dispositions propres au pays : {country}",
       byCountry: {
@@ -515,7 +515,7 @@ const en: Messages = {
       ],
     },
     countries: {
-      versions: "Country-specific version",
+      versions: "Other versions",
       general: "General version",
       section: "Country-specific provisions: {country}",
       byCountry: {

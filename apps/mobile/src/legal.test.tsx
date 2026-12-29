@@ -38,6 +38,7 @@ describe("dispositions par pays", () => {
     expect(legalCountryOf("SN", "CI")).toBe("SN");
     expect(legalCountryOf(null, "ci")).toBe("CI");
     expect(legalCountryOf(undefined, "419")).toBeNull();
+    expect(legalCountryOf("", "sn")).toBe("SN"); // pays du compte vide ou invalide : région de l'appareil
   });
 
   it("compte au Sénégal : version générale puis dispositions du Sénégal", async () => {

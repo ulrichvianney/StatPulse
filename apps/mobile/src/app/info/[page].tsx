@@ -10,7 +10,6 @@ import { countryProvisions, LEGAL_PAGES, legalCountryOf, type LegalPage } from "
 import { useSessionStore } from "@/lib/session";
 import { useMessages } from "@/stores/locale";
 
-
 export default function InfoScreen() {
   const t = useMessages();
   const { page } = useLocalSearchParams<{ page: string }>();

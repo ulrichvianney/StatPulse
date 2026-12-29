@@ -20,5 +20,6 @@ export function countryProvisions(
 
 /** Pays pour la version légale : celui du compte, sinon la région de l'appareil. */
 export function legalCountryOf(account: string | null | undefined, region: string | null | undefined): string | null {
-  return account ?? (region && /^[A-Za-z]{2}$/.test(region) ? region.toUpperCase() : null);
+  for (const code of [account, region]) if (code && /^[A-Za-z]{2}$/.test(code)) return code.toUpperCase();
+  return null;
 }
