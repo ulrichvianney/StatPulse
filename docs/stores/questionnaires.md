@@ -25,8 +25,8 @@ L'app reste utilisable **sans compte** : rien n'est alors envoyé, sauf les requ
 | Matchs suivis, préférences de notification, plafond quotidien, pause | réglages du compte | `followed_fixtures`, `notification_preferences`, `responsible_gaming` | idem |
 | Notifications envoyées (type, match, statut) | envoi | `notifications` | idem |
 | Abonnement : droit VIP, échéance, produit ; événements RevenueCat (identifiant d'utilisateur = UUID StatPulse, produit, prix, devise, pays du store, transactions) | achat, renouvellement, résiliation | `entitlements`, `revenuecat_events` | idem |
-| Avis : message, version de l'app, système (iOS ou Android) | Compte → Donner un avis | `feedback` | idem (durée de conservation à fixer, ADR 0017) |
-| Capture d'écran jointe à un avis | seulement si l'utilisateur la joint **et** coche l'accord | `feedback.screenshot`, réencodée en JPEG sans métadonnées (ni position, ni appareil) | idem |
+| Avis : message, version de l'app, système (iOS ou Android) | Compte → Donner un avis | `feedback` | 12 mois après réception (`FEEDBACK_RETENTION_MONTHS`, ADR 0017), ou jusqu'à la suppression du compte si elle vient avant |
+| Capture d'écran jointe à un avis | seulement si l'utilisateur la joint **et** coche l'accord | `feedback.screenshot`, réencodée en JPEG sans métadonnées (ni position, ni appareil) | supprimée avec l'avis |
 | Trace de suppression : empreinte de l'identifiant, date, origine | suppression du compte | `account_deletions` | conservée (aucune donnée personnelle) |
 | Adresse IP | chaque requête | limite de débit (Redis, fenêtres d'une minute) ; journaux du conteneur API (rotation, 50 Mo au plus) | éphémère |
 | Empreinte SHA-256 de l'adresse saisie | connexion, mot de passe oublié, suppression sur le site (limites de tentatives et d'envois d'e-mails) | Redis | 1 heure au plus |

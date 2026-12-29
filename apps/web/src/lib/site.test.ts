@@ -51,6 +51,15 @@ describe("textes du site", () => {
     expect(PUBLIC_PATHS).toContain("/legal/terms/sn");
   });
 
+  it("politique de confidentialité : la durée de conservation des avis est celle du serveur (#100)", () => {
+    const settings = readFileSync(new URL("../../../../packages/py/core/src/statpulse_core/settings.py", import.meta.url), "utf8");
+    const months = Number(/feedback_retention_months: int = Field\(default=(\d+)/.exec(settings)?.[1]);
+    expect(months).toBe(12); // double verrou voulu : changer la durée, c'est aussi revoir la politique
+    const privacy = (locale: "fr" | "en") => strings(messages[locale].legal.privacy).map(([, text]) => text).join(" ");
+    expect(privacy("fr")).toContain(`${months} mois après leur réception`);
+    expect(privacy("en")).toContain(`${months} months after it is received`);
+  });
+
   it("ont la même forme en français et en anglais", () => {
     const keys = (m: unknown) => strings(m).map(([p]) => p);
     expect(keys(messages.en)).toEqual(keys(messages.fr));
