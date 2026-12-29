@@ -1,7 +1,8 @@
 // Textes d'autorisation iOS (Info.plist) : exactement les clés qu'exige le code natif embarqué,
-// inventorié dans docs/stores/questionnaires.md (section 6). Apple refuse une build (ITMS-90683)
-// dont le binaire référence une API protégée sans texte d'autorisation : la clé caméra est donc
-// déclarée même si l'app ne s'en sert pas, et le texte le dit.
+// inventorié dans docs/stores/questionnaires.md (§ 6). Apple refuse un build (ITMS-90683) dont le
+// binaire référence une API protégée sans texte d'autorisation : la clé caméra est donc déclarée
+// même si l'app ne s'en sert pas, et le texte le dit. Ce test lit la configuration écrite ;
+// l'Info.plist produit se vérifie avec `expo config --type introspect` (même section).
 import app from "../app.json";
 import en from "../locales/en.json";
 import fr from "../locales/fr.json";
@@ -15,8 +16,10 @@ const REQUIRED = {
 
 type Key = keyof typeof REQUIRED;
 
+const plugins: unknown[] = app.expo.plugins;
+const pluginName = (entry: unknown) => (Array.isArray(entry) ? entry[0] : entry);
+
 function pluginOptions(name: string): Record<string, unknown> {
-  const plugins: unknown[] = app.expo.plugins;
   const plugin = plugins.find(
     (entry): entry is [string, Record<string, unknown>] => Array.isArray(entry) && entry[0] === name,
   );
@@ -44,15 +47,23 @@ describe("textes d'autorisation iOS", () => {
     }
   });
 
+  it("déclare chaque plugin une seule fois et aucune clé d'autorisation à la main", () => {
+    // un doublon sans options passerait en premier et remettrait le texte par défaut
+    const names = plugins.map(pluginName);
+    expect(names).toEqual([...new Set(names)]);
+    const infoPlist: Record<string, unknown> = (app.expo.ios as { infoPlist?: Record<string, unknown> }).infoPlist ?? {};
+    expect(Object.keys(infoPlist).filter((key) => key.endsWith("UsageDescription"))).toEqual([]);
+  });
+
   it("ne déclare pas le micro, qu'aucun module embarqué n'utilise", () => {
+    // `false` retire aussi RECORD_AUDIO, que le plugin ajouterait sinon sur Android
     expect(pluginOptions("expo-image-picker").microphonePermission).toBe(false);
   });
 });
 
 describe("autorisations Android du sélecteur de photos", () => {
-  it("bloque la caméra et le micro déclarés par expo-image-picker", () => {
+  it("bloque la caméra déclarée par le manifeste d'expo-image-picker", () => {
     // Avec un texte iOS, `cameraPermission` ne bloque plus CAMERA : app.json la bloque lui-même.
     expect(app.expo.android.blockedPermissions).toEqual(expect.arrayContaining(["android.permission.CAMERA"]));
-    expect(pluginOptions("expo-image-picker").microphonePermission).toBe(false); // bloque RECORD_AUDIO
   });
 });
