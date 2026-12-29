@@ -12,6 +12,8 @@ export default function AdminFlagsPage() {
   const locale = useAdmin((s) => s.locale);
   const canWrite = useCanWrite("admin");
   const flags = useLoad(() => adminApi.GET("/v1/admin/flags"));
+  // LAUNCH_COUNTRIES : si la liste est définie, un drapeau ne vise que « * » ou l'un de ces pays
+  const launch = useLoad(() => adminApi.GET("/v1/admin/launch-countries")).data ?? [];
   const keys = [...new Set(flags.data?.map((f) => f.key) ?? [])];
   const [key, setKey] = useState("");
   const [country, setCountry] = useState("*");
@@ -68,7 +70,17 @@ export default function AdminFlagsPage() {
                 </select>
               </Field>
               <Field label={t.flags.country}>
-                <input value={country} onChange={(e) => setCountry(e.target.value)} maxLength={2} className={inputClass} name="flag-country" />
+                {launch.length ? (
+                  <select value={country} onChange={(e) => setCountry(e.target.value)} className={inputClass} name="flag-country">
+                    {["*", ...launch].map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input value={country} onChange={(e) => setCountry(e.target.value)} maxLength={2} className={inputClass} name="flag-country" />
+                )}
               </Field>
               <Field label={t.flags.platform}>
                 <select value={platform} onChange={(e) => setPlatform(e.target.value as Platform)} className={inputClass} name="flag-platform">
