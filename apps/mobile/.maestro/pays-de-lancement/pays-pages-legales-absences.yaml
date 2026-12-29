@@ -1,0 +1,105 @@
+# Étape 0 de la phase 6 bis à l'écran :
+# - motifs d'absence traduits (#98) ; un motif inconnu garde son texte d'origine ;
+# textes vérifiés en français ou en anglais (langue de l'appareil) ;
+# - pays de lancement à l'inscription (#97) : seuls CI, SN, CM sont proposés, sans saisie libre ;
+# - page de confidentialité avec les dispositions du pays du compte (#97).
+# Prérequis : API lancée avec LAUNCH_COUNTRIES=CI,SN,CM ; démo dont le jour DAY a le match
+# MATCH_ID avec une absence « Knee Injury » et une absence au motif inconnu UNKNOWN_REASON
+# (données synthétiques, voir README). Chaque exécution crée puis supprime un compte jetable.
+appId: ${APP_ID}
+name: Pays de lancement, pages légales par pays, motifs d'absence
+---
+- runScript:
+    file: ../scripts/account.js
+- runFlow: ../common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+# motifs d'absence : jour choisi dans le calendrier, puis la fiche du match
+- tapOn:
+    id: open-calendar
+- extendedWaitUntil:
+    visible:
+      id: calendar
+    timeout: 10000
+- tapOn:
+    id: calendar-${DAY}
+- scrollUntilVisible:
+    element:
+      id: match-${MATCH_ID}
+    direction: DOWN
+- tapOn:
+    id: match-${MATCH_ID}
+- scrollUntilVisible:
+    element:
+      id: absences
+    direction: DOWN
+- scrollUntilVisible:
+    element: ".*(Blessure au genou|Knee injury).*"
+    direction: DOWN
+- assertVisible: ".*(Blessure au genou|Knee injury).*"
+- scrollUntilVisible:
+    element: ".*${UNKNOWN_REASON}.*"
+    direction: DOWN
+- assertVisible: ".*${UNKNOWN_REASON}.*"
+- back
+# inscription : seuls les pays de lancement sont proposés
+- tapOn:
+    id: tab-account
+- tapOn:
+    id: auth-register
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- tapOn:
+    id: birth-date
+- inputText: "15/06/1990"
+- hideKeyboard
+- assertVisible: "CI"
+- assertVisible: "CM"
+# pays de la liste par défaut absents (« FR » reste visible : c'est le choix de la langue), et pas
+# de saisie libre
+- assertNotVisible: "BE"
+- assertNotVisible: "CH"
+- assertNotVisible: "CA"
+- assertNotVisible: "LU"
+- assertNotVisible: "MC"
+- assertNotVisible: "(Autre|Other) .*"
+- tapOn: "SN"
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- runFlow: ../common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000
+# confidentialité : version générale puis dispositions du Sénégal
+- scrollUntilVisible:
+    element: "Confidentialité|Privacy"
+    direction: DOWN
+- tapOn: "Confidentialité|Privacy"
+- scrollUntilVisible:
+    element:
+      id: legal-country
+    direction: DOWN
+- assertVisible: "Dispositions propres au pays : Sénégal|Country-specific provisions: Senegal"
+- back
+# suppression du compte jetable (retour en bas de l'écran Compte : on remonte)
+- scrollUntilVisible:
+    element:
+      id: delete-start
+    direction: UP
+- tapOn:
+    id: delete-start
+- tapOn:
+    id: delete-confirm
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000

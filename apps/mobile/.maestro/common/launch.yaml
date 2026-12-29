@@ -10,11 +10,13 @@ appId: ${APP_ID}
     when:
       true: ${typeof DEV_SERVER !== 'undefined' && DEV_SERVER !== ''}
     commands:
-      # le lanceur peut mettre une vingtaine de secondes à s'afficher (données de l'app effacées)
+      # le lanceur peut mettre une vingtaine de secondes à s'afficher (données de l'app effacées) ;
+      # selon la version du client, son champ d'adresse est replié derrière « New development
+      # server » ou affiché d'emblée avec « Connect » (motif : l'un ou l'autre)
       - extendedWaitUntil:
-          visible: "New development server"
+          visible: "New development server|Connect"
           timeout: 120000
-      # champ d'adresse replié dans les versions récentes du client : on l'ouvre
+      # champ d'adresse replié : on l'ouvre
       - runFlow:
           when:
             notVisible: "http://"
