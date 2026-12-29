@@ -73,8 +73,12 @@ galerie peut aussi porter la position et le modèle de l'appareil dans ses méta
   même ligne et part avec elle. La purge est planifiée dès qu'un Beat tourne : en production,
   même en surveillance seule, et en démo, car la table est commune aux deux modes. Elle suit
   l'heure réelle, comme `created_at`.
-- Les sauvegardes chiffrées gardent une copie d'un retour supprimé au plus
-  `BACKUP_RETENTION_DAYS` jours (30 par défaut).
+- La purge passe une fois par nuit, donc un retour peut rester jusqu'à un jour de plus que la
+  durée, davantage si le worker est arrêté. L'horloge de la purge est bornée par l'heure réelle :
+  une horloge démo réglée dans le futur ne supprime rien trop tôt.
+- Les sauvegardes chiffrées gardent une copie d'un retour supprimé environ
+  `BACKUP_RETENTION_DAYS` jours (30 par défaut, rotation après une sauvegarde réussie). La valeur
+  0, qui ne supprime jamais les anciennes copies, ne convient pas une fois des retours reçus.
 - La politique de confidentialité (site et app, FR et EN) indique cette durée. Elle est à
   mettre à jour si la valeur change.
 - Les questionnaires des stores (étape 4) doivent les déclarer : messages et contenu fourni par

@@ -5,7 +5,7 @@ Avis et comptes synthétiques ; la purge suit l'horloge de l'application (ici si
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -19,6 +19,7 @@ from statpulse_core.settings import Settings
 from statpulse_worker import scheduled
 
 T0 = datetime(2027, 3, 31, 2, 30, tzinfo=UTC)
+SIM = datetime(2026, 3, 31, 2, 30, tzinfo=UTC)  # heure simulée, passée (bornée par l'heure réelle)
 
 
 def test_months_before_keeps_day_and_time_or_takes_the_last_day() -> None:
@@ -45,11 +46,11 @@ async def test_purge_follows_the_clock_and_deletes_screenshots(
     engine, _ = migrated
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as session, session.begin():
-        user = User(email="avis@example.org", country="SN", adult_confirmed_at=T0)
+        user = User(email="avis@example.org", country="SN", adult_confirmed_at=SIM)
         session.add(user)
         await session.flush()
-        old = datetime(2026, 3, 30, tzinfo=UTC)  # 12 mois et 1 jour avant T0
-        recent = datetime(2026, 4, 1, tzinfo=UTC)
+        old = datetime(2025, 3, 30, tzinfo=UTC)  # 12 mois et 1 jour avant SIM
+        recent = datetime(2025, 4, 1, tzinfo=UTC)
         session.add_all(
             [
                 Feedback(
@@ -76,9 +77,9 @@ async def test_purge_follows_the_clock_and_deletes_screenshots(
             return list(await session.scalars(select(Feedback.message)))
 
     try:
-        clock.set_clock(clock.DemoClock(sim_anchor=T0, real_anchor=clock.real_now()))
+        clock.set_clock(clock.DemoClock(sim_anchor=SIM, real_anchor=clock.real_now()))
         first = await scheduled.purge_feedback(sessions, months=12)
-        assert first["deleted"] == 1 and first["before"] == "2026-03-31T02:30:00+00:00"
+        assert first["deleted"] == 1 and first["before"] == "2025-03-31T02:30:00+00:00"
         assert await remaining() == ["Avis récent synthétique"]
         async with sessions() as session:  # la capture partait avec la ligne
             assert (
@@ -87,7 +88,7 @@ async def test_purge_follows_the_clock_and_deletes_screenshots(
             )
         assert (await scheduled.purge_feedback(sessions, months=12))["deleted"] == 0  # idempotente
 
-        later = datetime(2027, 4, 2, tzinfo=UTC)
+        later = datetime(2026, 4, 2, tzinfo=UTC)
         clock.set_clock(clock.DemoClock(sim_anchor=later, real_anchor=clock.real_now()))
         assert (await scheduled.purge_feedback(sessions, months=12))["deleted"] == 1
         assert await remaining() == []
@@ -100,3 +101,30 @@ async def test_purge_follows_the_clock_and_deletes_screenshots(
         )
         assert runs == 3
         assert await session.get(User, user.id) is not None  # le compte, lui, reste
+
+
+async def test_a_demo_clock_in_the_future_never_purges_early(
+    migrated: tuple[AsyncEngine, str],
+) -> None:
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    yesterday = clock.real_now() - timedelta(days=1)
+    async with sessions() as session, session.begin():
+        user = User(email="futur@example.org", country="CI", adult_confirmed_at=yesterday)
+        session.add(user)
+        await session.flush()
+        session.add(
+            Feedback(
+                user_id=user.id,
+                message="Avis d'hier, synthétique",
+                app_version="1.0.0",
+                platform="android",
+                created_at=yesterday,
+            )
+        )
+    future = clock.real_now() + timedelta(days=5 * 365)
+    try:
+        clock.set_clock(clock.DemoClock(sim_anchor=future, real_anchor=clock.real_now()))
+        assert (await scheduled.purge_feedback(sessions, months=1))["deleted"] == 0
+    finally:
+        clock.set_clock(clock.SystemClock())

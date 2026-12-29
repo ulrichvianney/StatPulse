@@ -192,7 +192,7 @@ const fr = {
       sections: [
         { title: "Données collectées", body: ["Compte : adresse e-mail, pays, confirmation de majorité (la date de naissance n'est pas conservée). Compte Apple ou Google : une empreinte chiffrée de l'adresse vérifiée par le fournisseur, jamais l'adresse elle-même, pour permettre la suppression du compte depuis ce site. Préférences de notification et matchs suivis. Abonnement : statut fourni par le magasin d'applications via RevenueCat. Avis envoyés depuis l'app : message, version de l'app et système (iOS ou Android) ; capture d'écran seulement si vous la joignez et acceptez de l'envoyer, enregistrée sans ses métadonnées (position, appareil). Les avis sont supprimés, capture comprise, 12 mois après leur réception, ou avec le compte s'il est supprimé avant. [À COMPLÉTER]"] },
         { title: "Mesure d'audience", body: ["Ce site ne dépose aucun cookie de mesure d'audience. Si une mesure est ajoutée, elle ne fonctionnera qu'après votre consentement, et la refuser sera aussi simple que l'accepter."] },
-        { title: "Durées de conservation et droits", body: ["Avis envoyés depuis l'app : 12 mois après leur réception ; les sauvegardes chiffrées en gardent une copie 30 jours au plus. Autres durées, base légale, droits d'accès, de rectification et d'effacement, réclamation auprès de l'autorité de contrôle : [À COMPLÉTER]."] },
+        { title: "Durées de conservation et droits", body: ["Avis envoyés depuis l'app : 12 mois après leur réception ; la suppression a lieu chaque nuit, et les sauvegardes chiffrées en gardent une copie environ 30 jours. Autres durées, base légale, droits d'accès, de rectification et d'effacement, réclamation auprès de l'autorité de contrôle : [À COMPLÉTER]."] },
       ],
     },
     terms: {
@@ -478,7 +478,7 @@ const en: Messages = {
       sections: [
         { title: "Data we collect", body: ["Account: email address, country, adult confirmation (the date of birth is not stored). Apple or Google account: a keyed hash of the address verified by the provider, never the address itself, so the account can be deleted from this site. Notification preferences and followed matches. Subscription: status provided by the app store through RevenueCat. Feedback sent from the app: message, app version and system (iOS or Android); a screenshot only if you attach it and agree to send it, stored without its metadata (location, device). Feedback, screenshot included, is deleted 12 months after it is received, or with the account if it is deleted sooner. [TO BE COMPLETED]"] },
         { title: "Audience measurement", body: ["This site sets no audience measurement cookie. If measurement is added, it will only run after your consent, and refusing will be as easy as accepting."] },
-        { title: "Retention and rights", body: ["Feedback sent from the app: 12 months after it is received; encrypted backups keep a copy for at most 30 days. Other retention periods, legal basis, rights of access, rectification and erasure, complaint to the supervisory authority: [TO BE COMPLETED]."] },
+        { title: "Retention and rights", body: ["Feedback sent from the app: 12 months after it is received; deletion runs every night, and encrypted backups keep a copy for about 30 days. Other retention periods, legal basis, rights of access, rectification and erasure, complaint to the supervisory authority: [TO BE COMPLETED]."] },
       ],
     },
     terms: {

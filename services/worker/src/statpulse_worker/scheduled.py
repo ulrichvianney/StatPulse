@@ -474,8 +474,11 @@ async def purge_feedback(
     sessions: Sessions, *, months: int, now: datetime | None = None
 ) -> dict[str, Any]:
     """02:30 UTC : supprime les avis reçus il y a plus de `months` mois, capture comprise
-    (même ligne). Idempotente : une seconde exécution ne trouve plus rien."""
-    before = months_before(now or clock.now(), months)
+    (même ligne). Idempotente : une seconde exécution ne trouve plus rien.
+
+    `created_at` est en heure réelle : l'horloge de l'application est bornée par l'heure réelle,
+    pour qu'une horloge démo réglée dans le futur ne supprime jamais un avis trop tôt."""
+    before = months_before(now or min(clock.now(), clock.real_now()), months)
 
     async def body(info: dict[str, Any]) -> None:
         async with sessions() as session, session.begin():
