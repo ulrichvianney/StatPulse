@@ -448,6 +448,21 @@ async def test_operator_cancels_a_ledger_line_with_a_reason(
         assert await session.scalar(select(func.count()).select_from(LedgerEntry)) == 2
 
 
+async def test_flags_by_country_follow_launch_countries(admin_api: Any) -> None:
+    """Liste d'exemple `CI,SN,CM` (#97) : un drapeau par pays ne vise que « * » ou ces pays."""
+    make, _, admins = admin_api
+    await admins.create("pays@example.org", "admin")
+    client = await make(launch_countries="CI,SN,CM")
+    csrf = await _login(client, admins, "pays@example.org")
+    assert (await client.get("/v1/admin/launch-countries")).json() == ["CI", "SN", "CM"]
+    flag = {"key": "official_lineups_available", "enabled": True, "reason": "Essai par pays"}
+    r = await client.put("/v1/admin/flags", json={**flag, "country": "FR"}, headers=csrf)
+    assert r.status_code == 422 and "LAUNCH_COUNTRIES" in r.json()["detail"]
+    for country in ("SN", "*"):
+        r = await client.put("/v1/admin/flags", json={**flag, "country": country}, headers=csrf)
+        assert r.status_code == 200, r.text
+
+
 async def test_flags_need_admin_and_value_bets_needs_confirmation(admin_api: Any) -> None:
     make, engine, admins = admin_api
     await admins.create("boss@example.org", "admin")

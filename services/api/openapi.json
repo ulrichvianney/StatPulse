@@ -2113,6 +2113,32 @@
         }
       }
     },
+    "/v1/admin/launch-countries": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Launch Countries",
+        "description": "Pays de `LAUNCH_COUNTRIES` (vide : aucun pays bloqué), pour le choix du pays d'un drapeau.",
+        "operationId": "adminLaunchCountries",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Adminlaunchcountries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/users": {
       "get": {
         "tags": [
@@ -2607,6 +2633,16 @@
             "type": "boolean",
             "title": "Team Logos",
             "description": "Vrai si l'app peut afficher les logos des équipes (drapeau du serveur)."
+          },
+          "launch_countries": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$",
+              "description": "Pays ISO 3166-1 alpha-2"
+            },
+            "type": "array",
+            "title": "Launch Countries",
+            "description": "Pays ouverts à l'inscription (LAUNCH_COUNTRIES) ; vide = aucun pays bloqué."
           }
         },
         "type": "object",

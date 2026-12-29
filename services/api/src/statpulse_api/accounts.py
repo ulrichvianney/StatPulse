@@ -23,6 +23,7 @@ from statpulse_api.runtime import (
 )
 from statpulse_core import admin_security
 from statpulse_core.clock import real_now
+from statpulse_core.countries import country_allowed
 from statpulse_core.models import AccountDeletion, AuthIdentity, Entitlement, User
 from statpulse_core.settings import Settings
 
@@ -47,6 +48,20 @@ def _require_adult(birth: date) -> None:
         raise HTTPException(422, "l'application est réservée aux personnes de 18 ans et plus")
 
 
+def _require_launch_country(country: str, settings: Settings) -> None:
+    """Pays hors de `LAUNCH_COUNTRIES` (si la liste n'est pas vide) : inscription refusée."""
+    launch = settings.launch_country_list
+    if not country_allowed(country, launch):
+        raise HTTPException(
+            422,
+            {
+                "code": "country_not_available",
+                "message": "l'application n'est pas encore ouverte dans ce pays",
+                "launch_countries": list(launch),
+            },
+        )
+
+
 async def _tokens(session: AsyncSession, user_id: uuid.UUID, settings: Settings) -> schemas.Tokens:
     access, ttl = auth.issue_access(user_id, settings)
     refresh = await auth.issue_refresh(session, user_id, settings)
@@ -67,6 +82,7 @@ async def register(
     settings = _settings(request)
     auth._secret(settings)  # refuser avant d'écrire si les jetons ne peuvent pas être signés
     _require_adult(body.birth_date)
+    _require_launch_country(body.country, settings)
     user = User(
         email=body.email.strip().lower(),
         password_hash=await auth.hash_password(body.password),
@@ -142,6 +158,7 @@ async def _social(
                 },
             )
         _require_adult(body.birth_date)
+        _require_launch_country(body.country, settings)
         user = User(country=body.country, locale=body.locale, adult_confirmed_at=real_now())
         session.add(user)
         await session.flush()

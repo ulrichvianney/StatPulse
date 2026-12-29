@@ -902,6 +902,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/launch-countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Launch Countries
+         * @description Pays de `LAUNCH_COUNTRIES` (vide : aucun pays bloqué), pour le choix du pays d'un drapeau.
+         */
+        get: operations["adminLaunchCountries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users": {
         parameters: {
             query?: never;
@@ -1118,6 +1138,11 @@ export interface components {
              * @description Vrai si l'app peut afficher les logos des équipes (drapeau du serveur).
              */
             team_logos: boolean;
+            /**
+             * Launch Countries
+             * @description Pays ouverts à l'inscription (LAUNCH_COUNTRIES) ; vide = aucun pays bloqué.
+             */
+            launch_countries?: string[];
         };
         /** AuditOut */
         AuditOut: {
@@ -4266,6 +4291,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminLaunchCountries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };

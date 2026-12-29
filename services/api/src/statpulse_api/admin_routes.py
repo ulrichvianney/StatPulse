@@ -35,6 +35,7 @@ from statpulse_api.admin_auth import (
 )
 from statpulse_api.runtime import app_time, runtime, session_dep
 from statpulse_core import admin_security, clock
+from statpulse_core.countries import country_allowed
 from statpulse_core.models import (
     AccountDeletion,
     AuditLog,
@@ -53,6 +54,7 @@ from statpulse_core.models import (
     UnmatchedEntity,
     User,
 )
+from statpulse_core.models.base import ANY
 from statpulse_core.settings import Settings
 from statpulse_engine import ledger, service
 from statpulse_engine.features import FeatureError
@@ -455,13 +457,24 @@ async def admin_flags(ctx: Viewer, db: Session) -> list[s.Flag]:
     return [_flag_out(f) for f in rows.scalars()]
 
 
+@router.get("/launch-countries", response_model=list[str], operation_id="adminLaunchCountries")
+async def admin_launch_countries(request: Request, ctx: Viewer) -> list[str]:
+    """Pays de `LAUNCH_COUNTRIES` (vide : aucun pays bloqué), pour le choix du pays d'un drapeau."""
+    return list(runtime(request).settings.launch_country_list)
+
+
 @router.put("/flags", response_model=s.Flag, operation_id="adminSetFlag")
-async def admin_set_flag(body: s.FlagUpdate, ctx: Admin, db: Session) -> s.Flag:
+async def admin_set_flag(request: Request, body: s.FlagUpdate, ctx: Admin, db: Session) -> s.Flag:
     """Crée ou modifie un drapeau pour un pays et une plateforme (clé existante seulement).
     Activer `value_bets_enabled` exige une confirmation explicite (CLAUDE.md)."""
     known = await db.scalar(select(func.count()).where(FeatureFlag.key == body.key))
     if not known:
         raise HTTPException(404, "drapeau inconnu")
+    launch = runtime(request).settings.launch_country_list
+    if body.country != ANY and not country_allowed(body.country, launch):
+        raise HTTPException(
+            422, f"pays hors de LAUNCH_COUNTRIES ({', '.join(launch)}) : « * » ou l'un d'eux"
+        )
     if body.key == VALUE_BETS and body.enabled and body.confirm != VALUE_BETS:
         raise HTTPException(
             422,

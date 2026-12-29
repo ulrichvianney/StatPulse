@@ -418,6 +418,7 @@ async def test_app_config_announces_lineups_only_when_flagged_and_live(
     assert (await live.get("/v1/config")).json()["data"] == {
         "official_lineups": False,
         "team_logos": False,
+        "launch_countries": [],
     }
     async with AsyncSession(engine) as session, session.begin():
         await session.execute(
@@ -429,11 +430,16 @@ async def test_app_config_announces_lineups_only_when_flagged_and_live(
         "official_lineups"
     ]
     be_ios = await live.get("/v1/config", params={"platform": "ios", "country": "BE"})
-    assert be_ios.json()["data"] == {"official_lineups": False, "team_logos": False}
+    assert be_ios.json()["data"] == {
+        "official_lineups": False,
+        "team_logos": False,
+        "launch_countries": [],
+    }
     # en démo, jamais annoncé (données rejouées, compositions non récupérées à temps)
     assert (await demo_client.get("/v1/config")).json()["data"] == {
         "official_lineups": False,
         "team_logos": False,
+        "launch_countries": [],
     }
     assert (await live.get("/v1/config", params={"country": "fr"})).status_code == 422
 
