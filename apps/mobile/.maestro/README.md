@@ -72,4 +72,5 @@ apparaît malgré tout.
 
 Il faut Maestro (https://maestro.dev) et un JDK 17 dans `JAVA_HOME`. Les parcours s'appuient sur
 les `testID` de l'app et ne dépendent donc pas de la langue de l'appareil. Seuls font exception les
-écrans du client de développement et du système, qui sont en anglais.
+écrans du client de développement et du système, qui sont en anglais, et le parcours
+`pays-de-lancement/`, qui vérifie des textes traduits en acceptant le français ou l'anglais.

@@ -64,6 +64,8 @@ name: Pays de lancement, pages légales par pays, motifs d'absence
 - assertNotVisible: "BE"
 - assertNotVisible: "CH"
 - assertNotVisible: "CA"
+- assertNotVisible: "LU"
+- assertNotVisible: "MC"
 - assertNotVisible: "(Autre|Other) .*"
 - tapOn: "SN"
 - scrollUntilVisible:
