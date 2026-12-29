@@ -53,7 +53,8 @@ function resolve(profile: string, variables: Record<string, string> = {}): ExpoC
 }
 
 type Background = { backgroundColor?: string };
-type SplashOptions = Background & { android?: Background; ios?: Background; dark?: Background };
+type PlatformSplash = Background & { dark?: Background; tabletBackgroundColor?: string };
+type SplashOptions = Background & { android?: PlatformSplash; ios?: PlatformSplash; dark?: Background };
 
 /** Couleurs de fond natives : celles qui doivent exister, et les surcharges éventuelles. */
 function backgrounds(config: ExpoConfig) {
@@ -74,7 +75,10 @@ function backgrounds(config: ExpoConfig) {
       config.ios?.backgroundColor,
       config.android?.backgroundColor,
       options?.ios?.backgroundColor,
+      options?.ios?.dark?.backgroundColor,
+      options?.ios?.tabletBackgroundColor,
       options?.android?.backgroundColor,
+      options?.android?.dark?.backgroundColor,
       options?.dark?.backgroundColor,
     ].flatMap((color) => (color === undefined ? [] : [color.toLowerCase()])),
   };
