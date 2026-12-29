@@ -46,6 +46,13 @@ test("admin : connexion 2FA, adoption, annulation motivée, audit", async ({ pag
     await expect(page.getByTestId(`audit-${action}`).first()).toBeVisible();
   }
 
+  // LAUNCH_COUNTRIES=CI,SN,CM (playwright.config.ts) : un drapeau ne vise que « * » ou ces pays (#97)
+  await page.goto("/admin/flags");
+  const country = page.locator('select[name="flag-country"]');
+  await expect(country.locator("option")).toHaveText(["*", "CI", "SN", "CM"]);
+  await country.selectOption("SN");
+  await expect(country).toHaveValue("SN");
+
   // value_bets_enabled : refusé sans confirmation explicite, même pour un admin
   const status = await page.evaluate(async () => {
     const me = await (await fetch("/admin/api/v1/admin/me")).json();

@@ -396,6 +396,10 @@ class AppConfig(BaseModel):
     team_logos: bool = Field(
         description="Vrai si l'app peut afficher les logos des équipes (drapeau du serveur)."
     )
+    launch_countries: list[Country] = Field(
+        default_factory=list,
+        description="Pays ouverts à l'inscription (LAUNCH_COUNTRIES) ; vide = aucun pays bloqué.",
+    )
 
 
 class _Reference(BaseModel):

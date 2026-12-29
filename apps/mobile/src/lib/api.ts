@@ -20,9 +20,20 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** `detail.code` quand l'API répond par un objet (ex. `country_not_available`). */
+    readonly code?: string,
   ) {
     super(message);
   }
+}
+
+/** Erreur typée d'une réponse en échec : `detail` texte, ou objet `{ code, message }`. */
+export function apiError(status: number, error: unknown): ApiError {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  if (typeof detail === "string") return new ApiError(status, detail);
+  const object = detail && typeof detail === "object" ? (detail as { code?: unknown; message?: unknown }) : {};
+  const message = typeof object.message === "string" ? object.message : `HTTP ${status}`;
+  return new ApiError(status, message, typeof object.code === "string" ? object.code : undefined);
 }
 
 // Le serveur révoque toute la famille de jetons si un jeton de rafraîchissement est réutilisé :
@@ -118,9 +129,5 @@ async function asResponse(response: Response): Promise<Response> {
 /** Résultat d'un appel openapi-fetch : données, ou erreur typée (pour TanStack Query). */
 export function unwrap<T>(result: { data?: T; error?: unknown; response: Response }): T {
   if (result.data !== undefined) return result.data;
-  const detail = (result.error as { detail?: unknown } | undefined)?.detail;
-  throw new ApiError(
-    result.response.status,
-    typeof detail === "string" ? detail : `HTTP ${result.response.status}`,
-  );
+  throw apiError(result.response.status, result.error);
 }

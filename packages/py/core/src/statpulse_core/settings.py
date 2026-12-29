@@ -8,8 +8,10 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Any, Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from statpulse_core.countries import parse_countries
 
 
 class Settings(BaseSettings):
@@ -111,6 +113,19 @@ class Settings(BaseSettings):
     alert_disk_threshold: float = 0.8
     alert_disk_path: str = "/"
     alert_repeat_hours: int = 6
+    # Pays où l'app est ouverte (statpulse_core.countries) : codes ISO 3166-1 alpha-2 séparés par
+    # des virgules, ex. `CI,SN,CM` ; vide = aucun pays bloqué. Inscription, drapeaux par pays et
+    # pages légales s'alignent sur cette liste.
+    launch_countries: str = ""
+
+    @property
+    def launch_country_list(self) -> tuple[str, ...]:
+        return parse_countries(self.launch_countries)
+
+    @field_validator("launch_countries")
+    @classmethod
+    def _valid_launch_countries(cls, value: str) -> str:
+        return ",".join(parse_countries(value))  # validé au démarrage, forme normalisée
 
     @model_validator(mode="before")
     @classmethod

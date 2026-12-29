@@ -153,6 +153,7 @@ async def test_logo_urls_are_versioned_and_the_flag_reaches_the_app(
     assert (await client.get("/v1/config")).json()["data"] == {
         "official_lineups": False,
         "team_logos": False,
+        "launch_countries": [],  # LAUNCH_COUNTRIES vide : aucun pays bloqué
     }
     await _enable(engine)
     config = await client_for(engine)  # nouveau client : pas de réponse en cache

@@ -27,6 +27,13 @@ suppression de compte. Enfin, l'app est réservée aux personnes de 18 ans et pl
    (`adult_confirmed_at`). Le pays (ISO alpha-2) servira aux feature flags. À la première
    connexion Apple ou Google, si la date ou le pays manque, l'API répond 422
    `profile_required`.
+   Pays de lancement (`LAUNCH_COUNTRIES`, #97) : quand la liste n'est pas vide, une inscription
+   par e-mail ou une première connexion Apple ou Google depuis un autre pays reçoit une 422
+   `country_not_available`. Les comptes déjà créés ne changent pas. La liste est publiée dans
+   `/v1/config` pour que l'app ne propose que ces pays. Ce point de configuration est mis en
+   cache 5 minutes par l'API et 10 minutes par l'app : après un changement, l'ancienne liste
+   peut s'afficher quelques minutes, mais le serveur applique déjà la nouvelle. Les drapeaux
+   par pays du back-office ne visent que « * » ou ces pays.
 3. **Jetons** :
    - jeton d'accès JWT HS256 (`JWT_SECRET`, 32 caractères minimum), valable 15 minutes
      (`JWT_ACCESS_MINUTES`) ;

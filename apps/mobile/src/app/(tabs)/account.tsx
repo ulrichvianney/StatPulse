@@ -13,13 +13,13 @@ import { LiveText, useAnnounce, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
 import { LoadingNote, SkeletonCard } from "@/components/states";
 import { SocialButtons, type SocialPending } from "@/components/social-sign-in";
-import { authError, COUNTRIES, isAdult, needsProfile, parseBirthDate, PASSWORD_MIN, validCountry, validEmail } from "@/lib/account";
+import { authError, countryChoices, isAdult, needsProfile, parseBirthDate, PASSWORD_MIN, validCountry, validEmail } from "@/lib/account";
 import { queryClient } from "@/lib/query";
-import { api, ApiError } from "@/lib/api";
+import { api, apiError } from "@/lib/api";
 import { localIsoDay, shortDateTime } from "@/lib/format";
 import { fill } from "@/lib/messages";
 import { enablePush, type PushResult, unregisterDevice } from "@/lib/notifications";
-import { useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
+import { useAppConfig, useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
 import { deleteAccount, signIn, signOut, useSessionStore } from "@/lib/session";
 import { useLargeText } from "@/lib/text-scale";
 import { useLocale, useLocaleStore, useMessages } from "@/stores/locale";
@@ -75,14 +75,15 @@ function ProfileFields({
   setCountry: (v: string) => void;
 }) {
   const t = useMessages();
-  const other = !COUNTRIES.includes(country as (typeof COUNTRIES)[number]);
+  const { choices, other: allowOther } = countryChoices(useAppConfig().data?.data.launch_countries);
+  const other = !choices.includes(country);
   return (
     <>
       <Field label={t.account.birthDate} value={birth} onChangeText={setBirth} keyboardType="numbers-and-punctuation" placeholder="31/12/2000" testID="birth-date" />
       <View className="gap-1.5">
         <Text className="font-body-semibold text-md text-soft">{t.account.country}</Text>
         <View className="flex-row flex-wrap gap-2">
-          {COUNTRIES.map((c) => (
+          {choices.map((c) => (
             <Pressable
               key={c}
               onPress={() => setCountry(c)}
@@ -96,16 +97,18 @@ function ProfileFields({
             </Pressable>
           ))}
         </View>
-        <TextInput
-          accessibilityLabel={t.account.countryOther}
-          placeholder={t.account.countryOther}
-          placeholderTextColor={colors.subtle}
-          autoCapitalize="characters"
-          maxLength={2}
-          value={other ? country : ""}
-          onChangeText={(v) => setCountry(v.toUpperCase())}
-          className="min-h-12 rounded-md border border-border bg-raised px-3 font-body text-base text-foreground"
-        />
+        {allowOther ? (
+          <TextInput
+            accessibilityLabel={t.account.countryOther}
+            placeholder={t.account.countryOther}
+            placeholderTextColor={colors.subtle}
+            autoCapitalize="characters"
+            maxLength={2}
+            value={other ? country : ""}
+            onChangeText={(v) => setCountry(v.toUpperCase())}
+            className="min-h-12 rounded-md border border-border bg-raised px-3 font-body text-base text-foreground"
+          />
+        ) : null}
       </View>
       <Text className="font-body text-xs text-faint">{t.account.adultNotice}</Text>
     </>
@@ -113,11 +116,16 @@ function ProfileFields({
 }
 
 /** Contrôle local de la date et du pays (le serveur refait le contrôle 18+). */
-function checkProfile(birth: string, country: string, t: ReturnType<typeof useMessages>): { birth_date: string; country: string } | string {
+function checkProfile(
+  birth: string,
+  country: string,
+  launch: readonly string[],
+  t: ReturnType<typeof useMessages>,
+): { birth_date: string; country: string } | string {
   const date = parseBirthDate(birth);
   if (!date) return t.account.errors.date;
   if (!isAdult(date, localIsoDay(new Date()))) return t.account.errors.underage;
-  if (!validCountry(country)) return t.account.errors.country;
+  if (!validCountry(country, launch)) return launch.length ? t.account.errors.countryPick : t.account.errors.country;
   return { birth_date: date, country };
 }
 
@@ -134,6 +142,7 @@ export function AuthForm() {
   const [busy, setBusy] = useState(false);
   const [forgotBusy, setForgotBusy] = useState(false);
   const [pending, setPending] = useState<SocialPending | null>(null);
+  const launch = useAppConfig().data?.data.launch_countries ?? [];
 
   // mot de passe oublié : lien par e-mail vers le site (même réponse que le compte existe ou non)
   const forgot = async () => {
@@ -158,7 +167,7 @@ export function AuthForm() {
     if (mode === "register" && password.length < PASSWORD_MIN) return setError(t.account.errors.password);
     let profile: { birth_date: string; country: string } | null = null;
     if (mode === "register") {
-      const checked = checkProfile(birth, country, t);
+      const checked = checkProfile(birth, country, launch, t);
       if (typeof checked === "string") return setError(checked);
       profile = checked;
     }
@@ -169,7 +178,7 @@ export function AuthForm() {
           ? await api.POST("/v1/auth/register", { body: { email: email.trim(), password, locale, ...profile } })
           : await api.POST("/v1/auth/login", { body: { email: email.trim(), password } });
       if (result.data) await signIn(result.data);
-      else setError(authError(new ApiError(result.response.status, String((result.error as { detail?: unknown })?.detail ?? "")), t.account.errors, mode));
+      else setError(authError(apiError(result.response.status, result.error), t.account.errors, mode));
     } catch {
       setError(t.common.networkError);
     } finally {
@@ -179,7 +188,7 @@ export function AuthForm() {
 
   const finishSocial = async () => {
     if (!pending) return;
-    const checked = checkProfile(birth, country, t);
+    const checked = checkProfile(birth, country, launch, t);
     if (typeof checked === "string") return setError(checked);
     setBusy(true);
     setError(null);
@@ -190,7 +199,7 @@ export function AuthForm() {
         setPending(null);
         await signIn(result.data);
       } else
-        setError(authError(new ApiError(result.response.status, String((result.error as { detail?: unknown })?.detail ?? "")), t.account.errors, "register"));
+        setError(authError(apiError(result.response.status, result.error), t.account.errors, "register"));
     } catch {
       setError(t.common.networkError);
     } finally {
