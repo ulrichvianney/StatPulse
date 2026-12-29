@@ -203,6 +203,31 @@ const fr = {
         { title: "Abonnement", body: ["Conditions d'abonnement, de renouvellement et de résiliation via les magasins d'applications : [À COMPLÉTER]."] },
       ],
     },
+    countries: {
+      versions: "Version propre à un pays",
+      general: "Version générale",
+      section: "Dispositions propres au pays : {country}",
+      byCountry: {
+        CI: {
+          name: "Côte d'Ivoire",
+          notice: ["Mentions propres au pays (représentant local, enregistrement) : [À COMPLÉTER]."],
+          privacy: ["Loi applicable, autorité de protection des données, formalités préalables, transferts hors du pays et réclamation : [À COMPLÉTER]."],
+          terms: ["Droit applicable, juridiction compétente, prix et moyens de paiement locaux : [À COMPLÉTER]."],
+        },
+        SN: {
+          name: "Sénégal",
+          notice: ["Mentions propres au pays (représentant local, enregistrement) : [À COMPLÉTER]."],
+          privacy: ["Loi applicable, autorité de protection des données, formalités préalables, transferts hors du pays et réclamation : [À COMPLÉTER]."],
+          terms: ["Droit applicable, juridiction compétente, prix et moyens de paiement locaux : [À COMPLÉTER]."],
+        },
+        CM: {
+          name: "Cameroun",
+          notice: ["Mentions propres au pays (représentant local, enregistrement) : [À COMPLÉTER]."],
+          privacy: ["Loi applicable, autorité de protection des données, formalités préalables, transferts hors du pays et réclamation : [À COMPLÉTER]."],
+          terms: ["Droit applicable, juridiction compétente, prix et moyens de paiement locaux : [À COMPLÉTER]."],
+        },
+      },
+    },
   },
   responsible: {
     title: "Jeu responsable",
@@ -488,6 +513,31 @@ const en: Messages = {
         { title: "Access", body: ["Service for adults only (18 and over). [TO BE COMPLETED]"] },
         { title: "Subscription", body: ["Subscription, renewal and cancellation terms through the app stores: [TO BE COMPLETED]."] },
       ],
+    },
+    countries: {
+      versions: "Country-specific version",
+      general: "General version",
+      section: "Country-specific provisions: {country}",
+      byCountry: {
+        CI: {
+          name: "Côte d'Ivoire",
+          notice: ["Country-specific information (local representative, registration): [TO BE COMPLETED]."],
+          privacy: ["Applicable law, data protection authority, prior formalities, transfers outside the country and complaints: [TO BE COMPLETED]."],
+          terms: ["Applicable law, competent courts, local prices and payment methods: [TO BE COMPLETED]."],
+        },
+        SN: {
+          name: "Senegal",
+          notice: ["Country-specific information (local representative, registration): [TO BE COMPLETED]."],
+          privacy: ["Applicable law, data protection authority, prior formalities, transfers outside the country and complaints: [TO BE COMPLETED]."],
+          terms: ["Applicable law, competent courts, local prices and payment methods: [TO BE COMPLETED]."],
+        },
+        CM: {
+          name: "Cameroon",
+          notice: ["Country-specific information (local representative, registration): [TO BE COMPLETED]."],
+          privacy: ["Applicable law, data protection authority, prior formalities, transfers outside the country and complaints: [TO BE COMPLETED]."],
+          terms: ["Applicable law, competent courts, local prices and payment methods: [TO BE COMPLETED]."],
+        },
+      },
     },
   },
   responsible: {

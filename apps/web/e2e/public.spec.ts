@@ -9,6 +9,7 @@ const PAGES = [
   ["vérifier le journal", "/fr/verify"],
   ["compétition", "/fr/competitions/premier-league"],
   ["mentions légales", "/fr/legal/notice"],
+  ["confidentialité (Sénégal)", "/fr/legal/privacy/sn"],
   ["méthodologie", "/fr/methodology"],
   ["home (en)", "/en"],
 ] as const;
@@ -55,4 +56,19 @@ test("le back-office n'est jamais indexé", async ({ request }) => {
   expect(robots).toContain("Disallow: /admin");
   const admin = await request.get("/admin/login");
   expect(admin.headers()["x-robots-tag"]).toContain("noindex");
+});
+
+test("pages légales par pays : dispositions du pays, sinon la version générale (#97)", async ({ page }) => {
+  await page.goto("/fr/legal/privacy");
+  const versions = page.getByTestId("legal-versions");
+  await expect(versions.getByRole("link")).toHaveText(["Côte d'Ivoire", "Sénégal", "Cameroun"]);
+  await versions.getByRole("link", { name: "Sénégal" }).click();
+  await page.waitForURL(/\/fr\/legal\/privacy\/sn$/);
+  await expect(page.getByRole("heading", { name: "Dispositions propres au pays : Sénégal" })).toBeVisible();
+  await showPage(page);
+  await page.goto("/fr/legal/privacy/fr"); // pas de version propre
+  await expect(page).toHaveURL(/\/fr\/legal\/privacy$/);
+  await page.goto("/en/legal/terms/CM"); // casse ramenée à l'adresse canonique
+  await expect(page).toHaveURL(/\/en\/legal\/terms\/cm$/);
+  await expect(page.getByRole("heading", { name: "Country-specific provisions: Cameroon" })).toBeVisible();
 });
