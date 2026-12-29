@@ -295,6 +295,21 @@ jobs:
             worker)
               docker run --rm statpulse-worker:ci python -c "import statpulse_worker.tasks"
               docker run --rm statpulse-worker:ci python -m statpulse_worker.watchdog --help
+              # démarré pour de vrai sur Redis, avec le contrôle de santé de compose.prod.yml :
+              # kombu importe à la connexion des modules qu'il ne déclare pas (packaging, vu par
+              # la répétition locale)
+              docker network create smoke
+              docker run -d --name redis --network smoke redis:7
+              docker run -d --name worker --network smoke -e REDIS_URL=redis://redis:6379/0 statpulse-worker:ci
+              ok=""
+              for _ in $(seq 1 30); do
+                # shellcheck disable=SC2016
+                if docker exec worker sh -c 'celery -A statpulse_worker.app:app inspect ping -d celery@$HOSTNAME' >/dev/null 2>&1; then
+                  ok=1; break
+                fi
+                sleep 2
+              done
+              [[ -n "$ok" ]] || { docker logs worker; echo "::error::le worker ne démarre pas"; exit 1; }
               ;;
             web)
               docker run -d --name web -p 127.0.0.1:3000:3000 -e SITE_URL=https://statpulse.invalid \

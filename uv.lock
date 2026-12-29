@@ -1173,6 +1173,7 @@ version = "0.0.0"
 source = { editable = "services/worker" }
 dependencies = [
     { name = "celery" },
+    { name = "packaging" },
     { name = "redis" },
     { name = "statpulse-core" },
     { name = "statpulse-engine" },
@@ -1183,6 +1184,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "celery", specifier = ">=5.7.0" },
+    { name = "packaging", specifier = ">=26.4" },
     { name = "redis", specifier = ">=8.2.1" },
     { name = "statpulse-core", editable = "packages/py/core" },
     { name = "statpulse-engine", editable = "packages/py/engine" },
