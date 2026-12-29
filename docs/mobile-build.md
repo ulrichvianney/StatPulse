@@ -239,10 +239,11 @@ Ces contournements ne touchent que ce poste ; ils ne sont pas commités.
      ```
 
   2. Ajouter la ligne `expo.android.cmakeObjectPathMax=250` à
-     `%USERPROFILE%\.gradle\gradle.properties`. Ce fichier ne vaut que pour ce poste et survit
-     aux `expo prebuild --clean`. On peut aussi ajouter la ligne à la fin de
-     `apps/mobile/android/gradle.properties` : ce fichier est généré et ignoré par git, mais il
-     faut alors la remettre après chaque `prebuild --clean`.
+     `%USERPROFILE%\.gradle\gradle.properties` (`%GRADLE_USER_HOME%\gradle.properties` si cette
+     variable est définie). Ce fichier ne vaut que pour ce compte Windows, et pour tous ses
+     projets Gradle ; il survit aux `expo prebuild --clean`. On peut aussi ajouter la ligne à la
+     fin de `apps/mobile/android/gradle.properties` : ce fichier est généré et ignoré par git,
+     mais il faut alors la remettre après chaque `prebuild --clean`.
 - Le NDK 27.1, imposé par React Native 0.88.
 - `npx expo run:android` réécrit des `scripts` de `apps/mobile/package.json`
   (`expo start --android` devient `expo run:android`, de même pour iOS). Ne pas commiter ce
@@ -291,10 +292,12 @@ L'app a été chargée par Metro, mais elle ne joint pas l'API.
 
 1. **Tester l'API depuis le navigateur du téléphone** : `http://192.168.1.20:8000/health` doit
    afficher un petit JSON.
-   - **« Connexion refusée »** : le PC répond, mais l'API est arrêtée ou n'écoute que sur
-     `127.0.0.1`. C'est le cas par défaut d'uvicorn, d'où `--host`.
-   - **« Délai dépassé »** ou page qui ne charge pas : le téléphone ne joint pas le PC. Les causes
-     possibles :
+   - **La page ne charge pas** (« Délai dépassé », « Connexion refusée », « Site inaccessible ») :
+     le téléphone ne joint pas l'API. Le pare-feu de Windows ne répond pas aux connexions vers un
+     port où rien n'écoute : une API arrêtée donne donc le plus souvent « Délai dépassé », comme
+     un pare-feu qui bloque. Les causes, de la plus fréquente à la plus rare :
+     - l'API est arrêtée, ou lancée sans `--host 192.168.1.20` : elle n'écoute alors que sur
+       `127.0.0.1`, le défaut d'uvicorn ;
      - le pare-feu bloque : Python n'est pas autorisé en « Privé », ou le Wi-Fi a le profil
        « Public » ;
      - un VPN est actif sur le PC ou sur le téléphone ;
@@ -307,8 +310,9 @@ L'app a été chargée par Metro, mais elle ne joint pas l'API.
        puis mettre à jour les adresses (point 3).
    - **Le JSON s'affiche** : c'est l'adresse figée dans l'app qui est fausse (point suivant).
 2. **Vérifier l'adresse de l'API dans l'app** : `EXPO_PUBLIC_API_URL` est figée dans le code au
-   moment où Metro le construit. La regarder dans le terminal de Metro (`$env:EXPO_PUBLIC_API_URL`)
-   et dans `apps/mobile/.env.local` ; la variable du terminal l'emporte.
+   moment où Metro le construit. La lire dans le terminal, avant de lancer Metro
+   (`$env:EXPO_PUBLIC_API_URL`), et dans `apps/mobile/.env.local` et `apps/mobile/.env` ; la
+   variable du terminal l'emporte.
    - Sans cette variable, l'app vise `http://localhost:8000`, c'est-à-dire le téléphone lui-même.
    - `10.0.2.2` est l'adresse du PC vue depuis l'émulateur Android ; elle ne vaut rien sur un
      téléphone. Elle peut rester dans `.env.local` après des tests sur l'émulateur.
