@@ -1,6 +1,7 @@
 // Profils EAS (eas.json) et configuration dynamique (app.config.ts) : variante, environnement EAS,
 // version de pnpm, identifiants et schémas cohérents. Une erreur ici ne se verrait qu'au build,
 // sur les serveurs EAS. eas.json est lu tel quel : pas d'`extends` entre profils.
+import { colors } from "@statpulse/ui-tokens";
 import type { ExpoConfig } from "expo/config";
 
 import appConfig from "../app.config";
@@ -49,6 +50,18 @@ function resolve(profile: string, variables: Record<string, string> = {}): ExpoC
     }
   }
 }
+
+describe("app.json", () => {
+  it("peint l'écran de démarrage et le fond de l'icône adaptative avec le fond du thème", () => {
+    const plugins: unknown[] = app.expo.plugins;
+    const splash = plugins.find(
+      (plugin): plugin is [string, { backgroundColor?: string }] =>
+        Array.isArray(plugin) && plugin[0] === "expo-splash-screen",
+    );
+    const used = [splash?.[1].backgroundColor, app.expo.android.adaptiveIcon.backgroundColor];
+    expect(used.map((color) => color?.toLowerCase())).toEqual([colors.background, colors.background]);
+  });
+});
 
 describe("eas.json", () => {
   it("lie chaque profil à la variante et à l'environnement EAS attendus", () => {
