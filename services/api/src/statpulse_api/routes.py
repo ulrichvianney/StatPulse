@@ -312,7 +312,12 @@ async def get_app_config(
         logos = await queries.flag_enabled(
             session, TEAM_LOGOS_FLAG, country=country, platform=platform
         )
-        return {"data": schemas.AppConfig(official_lineups=lineups, team_logos=logos)}
+        launch = list(runtime(request).settings.launch_country_list)
+        return {
+            "data": schemas.AppConfig(
+                official_lineups=lineups, team_logos=logos, launch_countries=launch
+            )
+        }
 
     return await serve(
         request,

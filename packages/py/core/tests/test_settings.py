@@ -26,3 +26,20 @@ def test_normalize_async_url() -> None:
     assert normalize_async_url("postgresql://u@h/db") == "postgresql+asyncpg://u@h/db"
     assert normalize_async_url("postgres://u@h/db") == "postgresql+asyncpg://u@h/db"
     assert normalize_async_url("postgresql+asyncpg://u@h/db") == "postgresql+asyncpg://u@h/db"
+
+
+def test_launch_countries_are_validated_and_normalized() -> None:
+    from pydantic import ValidationError
+
+    from statpulse_core.countries import ISO_3166_ALPHA2, country_allowed, parse_countries
+
+    assert len(ISO_3166_ALPHA2) == 249
+    s = Settings(_env_file=None, launch_countries=" ci,SN , cm,CI")  # type: ignore[call-arg]
+    assert s.launch_countries == "CI,SN,CM" and s.launch_country_list == ("CI", "SN", "CM")
+    assert Settings(_env_file=None).launch_country_list == ()  # type: ignore[call-arg]
+    for bad in ("CI,XX", "FRA", "C1"):
+        with pytest.raises(ValidationError, match="LAUNCH_COUNTRIES"):
+            Settings(_env_file=None, launch_countries=bad)  # type: ignore[call-arg]
+    assert parse_countries("") == ()
+    assert country_allowed("FR", ()) and country_allowed("sn", ("CI", "SN"))
+    assert not country_allowed("FR", ("CI", "SN"))

@@ -25,7 +25,17 @@ export function isAdult(birth: string, today: string): boolean {
   return age >= 18;
 }
 
-export const validCountry = (code: string) => /^[A-Z]{2}$/.test(code);
+/**
+ * Pays proposés à l'inscription : ceux de `LAUNCH_COUNTRIES` (/v1/config), sans saisie libre ;
+ * liste vide ou configuration pas encore reçue : la liste courante, avec saisie libre.
+ */
+export function countryChoices(launch: readonly string[] | undefined): { choices: readonly string[]; other: boolean } {
+  return launch?.length ? { choices: launch, other: false } : { choices: COUNTRIES, other: true };
+}
+
+/** Code à 2 lettres, et pays ouvert si la liste des pays de lancement n'est pas vide. */
+export const validCountry = (code: string, launch: readonly string[] = []) =>
+  /^[A-Z]{2}$/.test(code) && (launch.length === 0 || launch.includes(code));
 
 /** Message d'erreur d'une réponse de l'API d'authentification. */
 export function authError(error: unknown, t: Messages["account"]["errors"], mode: "register" | "login"): string {
@@ -33,6 +43,7 @@ export function authError(error: unknown, t: Messages["account"]["errors"], mode
   if (error.status === 409 && mode === "register") return t.emailTaken;
   if (error.status === 401) return t.credentials;
   if (error.status === 429) return t.tooMany;
+  if (error.status === 422 && error.code === "country_not_available") return t.countryUnavailable;
   if (error.status === 422 && /18/.test(error.message)) return t.underage;
   return t.generic;
 }

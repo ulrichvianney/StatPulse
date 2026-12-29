@@ -109,6 +109,46 @@ async def _hook(
     )
 
 
+async def test_launch_countries_limit_sign_up_and_are_published(
+    migrated: tuple[AsyncEngine, str],
+) -> None:
+    """Liste d'exemple `CI,SN,CM` (#97) : seuls ces pays s'inscrivent, et /v1/config les publie."""
+    engine, _ = migrated
+    app = create_app(
+        engine=engine,
+        mode="normal",
+        settings=settings(launch_countries="ci, SN,CM"),
+        store=MemoryStore(),
+        verifier=FakeVerifier(),
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        config = (await client.get("/v1/config")).json()["data"]
+        assert config["launch_countries"] == ["CI", "SN", "CM"]
+        account = {"password": "un-mot-de-passe", "birth_date": ADULT}
+        refused = await client.post(
+            "/v1/auth/register", json={**account, "email": "fr@example.com", "country": "FR"}
+        )
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["code"] == "country_not_available"
+        assert refused.json()["detail"]["launch_countries"] == ["CI", "SN", "CM"]
+        ok = await client.post(
+            "/v1/auth/register", json={**account, "email": "sn@example.com", "country": "SN"}
+        )
+        assert ok.status_code == 201
+        # première connexion Apple : même règle
+        social = {"id_token": "ok:apple-pays", "birth_date": ADULT}
+        r = await client.post("/v1/auth/apple", json={**social, "country": "FR"})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "country_not_available"
+        r = await client.post("/v1/auth/apple", json={**social, "country": "CI"})
+        assert r.status_code == 200
+    async with AsyncSession(engine) as session:
+        countries = sorted((await session.execute(select(User.country))).scalars())
+    assert countries == ["CI", "SN"]  # aucun compte créé pour le pays refusé
+
+
 async def test_register_login_and_age_check(api: tuple[httpx.AsyncClient, Any]) -> None:
     client, engine = api
     tokens = await _register(client)
