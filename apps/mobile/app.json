@@ -16,6 +16,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": [
+        "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
@@ -31,7 +32,12 @@
         }
       ],
       "expo-localization",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "StatPulse does not use Face ID."
+        }
+      ],
       "expo-web-browser",
       "expo-notifications",
       "expo-apple-authentication",
@@ -39,7 +45,7 @@
         "expo-image-picker",
         {
           "photosPermission": "StatPulse opens your photos only to attach the screenshot you choose to your feedback.",
-          "cameraPermission": false,
+          "cameraPermission": "StatPulse does not use the camera: to attach a screenshot to your feedback, you choose it from your photos.",
           "microphonePermission": false
         }
       ]
