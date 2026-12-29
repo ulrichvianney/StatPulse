@@ -125,7 +125,7 @@ function checkProfile(
   const date = parseBirthDate(birth);
   if (!date) return t.account.errors.date;
   if (!isAdult(date, localIsoDay(new Date()))) return t.account.errors.underage;
-  if (!validCountry(country, launch)) return t.account.errors.country;
+  if (!validCountry(country, launch)) return launch.length ? t.account.errors.countryPick : t.account.errors.country;
   return { birth_date: date, country };
 }
 

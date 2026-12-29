@@ -140,7 +140,7 @@ describe("connexion", () => {
       await fireEvent.changeText(screen.getByTestId("password"), "un-mot-de-passe-long");
       await fireEvent.changeText(screen.getByTestId("birth-date"), "31/12/1990");
       await fireEvent.press(screen.getByTestId("auth-submit")); // « FR » par défaut, hors liste : refusé ici
-      expect(await screen.findByTestId("auth-error")).toHaveTextContent(messages.fr.account.errors.country);
+      expect(await screen.findByTestId("auth-error")).toHaveTextContent(messages.fr.account.errors.countryPick);
       expect(post).not.toHaveBeenCalled();
       await fireEvent.press(screen.getByText("SN"));
       await fireEvent.press(screen.getByTestId("auth-submit"));

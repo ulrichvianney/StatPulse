@@ -16,7 +16,9 @@ export default function AdminFlagsPage() {
   const launch = useLoad(() => adminApi.GET("/v1/admin/launch-countries")).data ?? [];
   const keys = [...new Set(flags.data?.map((f) => f.key) ?? [])];
   const [key, setKey] = useState("");
-  const [country, setCountry] = useState("*");
+  const [typed, setCountry] = useState("*");
+  // pays saisi avant l'arrivée de la liste, absent des choix : « * »
+  const country = launch.length && !["*", ...launch].includes(typed.trim().toUpperCase()) ? "*" : typed;
   const [platform, setPlatform] = useState<Platform>("*");
   const [enabled, setEnabled] = useState(false);
   const [confirm, setConfirm] = useState("");
