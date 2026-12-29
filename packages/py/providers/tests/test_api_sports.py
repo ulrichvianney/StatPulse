@@ -496,3 +496,34 @@ async def test_build_requires_a_key(
     provider = build_api_sports(settings, sessions)
     assert provider.plan is Plan.FREE
     await provider.aclose()
+
+
+async def test_build_points_at_configured_hosts(migrated: tuple[AsyncEngine, str]) -> None:
+    """Répétition locale : le simulateur remplace les deux hôtes ; par défaut, les vrais."""
+    engine, _ = migrated
+    sessions = async_sessionmaker(engine)
+    default = build_api_sports(
+        Settings(_env_file=None, api_sports_key=SecretStr(KEY)),  # type: ignore[call-arg]
+        sessions,
+    )
+    assert str(default._http.base_url).rstrip("/") == "https://v3.football.api-sports.io"
+    assert str(default._media.base_url).rstrip("/") == "https://media.api-sports.io"
+    await default.aclose()
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        api_sports_key=SecretStr(KEY),
+        api_sports_base_url="http://mock-api-sports:8080/",
+        api_sports_media_url="http://mock-api-sports:8080",
+    )
+    mocked = build_api_sports(settings, sessions)
+    assert str(mocked._http.base_url).rstrip("/") == "http://mock-api-sports:8080"
+    assert str(mocked._media.base_url).rstrip("/") == "http://mock-api-sports:8080"
+    await mocked.aclose()
+
+
+@pytest.mark.parametrize(
+    "url", ["ftp://example.org", "mock-api-sports:8080", "https://u:p@example.org", "http://x/?a=1"]
+)
+def test_configured_hosts_must_be_plain_http_urls(url: str) -> None:
+    with pytest.raises(ValueError, match="adresse http"):
+        Settings(_env_file=None, api_sports_base_url=url)  # type: ignore[call-arg]

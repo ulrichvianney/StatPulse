@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     api_sports_plan: str = "free"
     api_sports_daily_limit: int | None = None
     provider_quota_reserve: float = 0.05
+    # Hôtes d'API-Sports (API et images) : les vrais si vides. Seule une répétition locale les
+    # pointe ailleurs, sur le simulateur du plan Pro (tools/mock-api-sports) ; jamais en production.
+    api_sports_base_url: str | None = None
+    api_sports_media_url: str | None = None
     # Mode d'exécution : `normal`, `demo` (statpulse_core.clock et docs/adr/0006 : heure
     # simulée, chaîne de journal séparée dans le schéma PostgreSQL `demo`) ou `production`
     # (docs/adr/0015) : lu comme `normal` (chaîne de production) avec `statpulse_production`,
@@ -121,6 +125,16 @@ class Settings(BaseSettings):
     @property
     def launch_country_list(self) -> tuple[str, ...]:
         return parse_countries(self.launch_countries)
+
+    @field_validator("api_sports_base_url", "api_sports_media_url")
+    @classmethod
+    def _http_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")) or "@" in value or "?" in value:
+            raise ValueError("adresse http(s) sans identifiants ni paramètres attendue")
+        return value
 
     @field_validator("launch_countries")
     @classmethod
