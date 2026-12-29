@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from statpulse_core.clock import PilotedClock, parse_piloted
 from statpulse_core.countries import parse_countries
 
 
@@ -37,6 +38,10 @@ class Settings(BaseSettings):
     # Répétition générale sur le poste (docs/exploitation/repetition.md) : seule exception qui
     # autorise, en mode production, des hôtes de fournisseur remplacés. Jamais sur le serveur.
     statpulse_rehearsal: bool = False
+    # Heure de production pilotée (statpulse_core.clock.PilotedClock), pour rejouer une journée
+    # en accéléré pendant la répétition : `HEURE_SIMULÉE,INSTANT_RÉEL[,VITESSE]`. Refusée sans
+    # STATPULSE_REHEARSAL=true et en mode démo (qui a sa propre horloge).
+    statpulse_rehearsal_clock: str | None = None
     # Mode d'exécution : `normal`, `demo` (statpulse_core.clock et docs/adr/0006 : heure
     # simulée, chaîne de journal séparée dans le schéma PostgreSQL `demo`) ou `production`
     # (docs/adr/0015) : lu comme `normal` (chaîne de production) avec `statpulse_production`,
@@ -142,6 +147,20 @@ class Settings(BaseSettings):
             raise ValueError("adresse http(s) sans identifiants ni paramètres attendue")
         return value
 
+    @property
+    def piloted_clock(self) -> PilotedClock | None:
+        if not self.statpulse_rehearsal_clock:
+            return None
+        return parse_piloted(self.statpulse_rehearsal_clock)
+
+    @field_validator("statpulse_rehearsal_clock")
+    @classmethod
+    def _valid_piloted_clock(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        parse_piloted(value)  # validé au démarrage
+        return value.strip()
+
     @field_validator("launch_countries")
     @classmethod
     def _valid_launch_countries(cls, value: str) -> str:
@@ -175,6 +194,17 @@ class Settings(BaseSettings):
                 "API_SPORTS_BASE_URL, API_SPORTS_MEDIA_URL et LEDGER_PUBLISH_API_URL sont interdits"
                 " en production (répétition locale seulement, avec STATPULSE_REHEARSAL=true)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _piloted_clock_only_in_rehearsal(self) -> "Settings":
+        if self.statpulse_rehearsal_clock and not self.statpulse_rehearsal:
+            raise ValueError(
+                "STATPULSE_REHEARSAL_CLOCK est réservée à la répétition locale"
+                " (STATPULSE_REHEARSAL=true)"
+            )
+        if self.statpulse_rehearsal_clock and self.statpulse_mode == "demo":
+            raise ValueError("STATPULSE_REHEARSAL_CLOCK et le mode démo sont incompatibles")
         return self
 
 

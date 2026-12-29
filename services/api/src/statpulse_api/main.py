@@ -18,7 +18,7 @@ from statpulse_api.me import router as me_router
 from statpulse_api.media import router as media_router
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
-from statpulse_core.clock import Mode
+from statpulse_core.clock import Mode, set_clock
 from statpulse_core.db import check_database, create_engine
 from statpulse_core.settings import Settings, get_settings
 from statpulse_providers.mailer import Mailer
@@ -48,6 +48,8 @@ def create_app(
         chosen: Mode = mode or conf.statpulse_mode
         if chosen == "demo" and conf.statpulse_production:
             raise RuntimeError("mode démo désactivé sur ce serveur (STATPULSE_MODE=production)")
+        if chosen != "demo" and conf.piloted_clock is not None:
+            set_clock(conf.piloted_clock)  # répétition locale seulement (STATPULSE_REHEARSAL)
         own_engine = engine is None and bool(conf.database_url)
         db = create_engine(conf, mode=chosen) if own_engine else engine
         st = store or await make_store(conf)

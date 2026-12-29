@@ -21,7 +21,7 @@ from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import demo
-from statpulse_core.clock import Mode, real_now
+from statpulse_core.clock import Mode, PilotedClock, get_clock, real_now
 from statpulse_core.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -169,7 +169,9 @@ class AppTime:
 
 async def app_time(session: AsyncSession, mode: Mode) -> AppTime:
     if mode != "demo":
-        return AppTime(real_now(), "live")
+        # heure réelle, sauf horloge pilotée de la répétition locale (installée au démarrage)
+        current = get_clock()
+        return AppTime(current.now() if isinstance(current, PilotedClock) else real_now(), "live")
     state = await demo.get_state(session)
     if state is None:
         raise HTTPException(503, "mode démo : horloge non démarrée (statpulse demo start)")

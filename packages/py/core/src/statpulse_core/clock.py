@@ -57,6 +57,38 @@ class DemoClock:
         return (self.sim_anchor + timedelta(seconds=max(elapsed, 0.0))).astimezone(UTC)
 
 
+@dataclass(frozen=True)
+class PilotedClock:
+    """Heure de production pilotée, pour la répétition locale seulement
+    (`STATPULSE_REHEARSAL_CLOCK`, refusée sans `STATPULSE_REHEARSAL=true`) : `sim_anchor` à
+    l'instant réel `real_anchor`, puis `speed` x temps réel. Chaîne normale (production), à la
+    différence de `DemoClock` ; ingestion, quota et comptes gardent l'heure réelle."""
+
+    sim_anchor: datetime
+    real_anchor: datetime
+    speed: float = 1.0
+    mode: Mode = "normal"
+
+    def now(self) -> datetime:
+        elapsed = (real_now() - self.real_anchor).total_seconds() * self.speed
+        return (self.sim_anchor + timedelta(seconds=max(elapsed, 0.0))).astimezone(UTC)
+
+
+def parse_piloted(text: str) -> PilotedClock:
+    """`HEURE_SIMULÉE,INSTANT_RÉEL[,VITESSE]` en ISO 8601 avec fuseau, ex.
+    `2027-01-09T17:00:00Z,2026-12-29T21:30:00Z,60` (vitesse 1 par défaut, entre 0 et 3600)."""
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) not in (2, 3):
+        raise ValueError("attendu : HEURE_SIMULÉE,INSTANT_RÉEL[,VITESSE]")
+    sim, real = (datetime.fromisoformat(p) for p in parts[:2])
+    if sim.tzinfo is None or real.tzinfo is None:
+        raise ValueError("heures avec fuseau attendues (ex. 2027-01-09T17:00:00Z)")
+    speed = float(parts[2]) if len(parts) == 3 else 1.0
+    if not 0.0 <= speed <= 3600.0:
+        raise ValueError("vitesse entre 0 et 3600")
+    return PilotedClock(sim.astimezone(UTC), real.astimezone(UTC), speed)
+
+
 _current: Clock = SystemClock()
 
 

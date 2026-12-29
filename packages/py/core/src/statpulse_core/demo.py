@@ -73,7 +73,8 @@ async def load_clock(session: AsyncSession, settings: Settings | None = None) ->
     """Installe et renvoie l'horloge du mode configuré (`STATPULSE_MODE`)."""
     settings = settings or get_settings()
     if settings.statpulse_mode != "demo":
-        clock: Clock = SystemClock()
+        # heure réelle ; pilotée seulement pendant la répétition locale (STATPULSE_REHEARSAL_CLOCK)
+        clock: Clock = settings.piloted_clock or SystemClock()
         set_clock(clock)
         return clock
     state = await get_state(session)

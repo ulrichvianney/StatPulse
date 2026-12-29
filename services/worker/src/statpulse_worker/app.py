@@ -6,6 +6,7 @@ from typing import Any
 from celery import Celery
 from celery.schedules import crontab
 
+from statpulse_core.clock import set_clock
 from statpulse_core.settings import Settings, get_settings
 
 # Lu directement dans l'environnement : le broker doit exister au démarrage du worker.
@@ -86,4 +87,18 @@ def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
     return PRODUCTION_SCHEDULE
 
 
+def use_piloted_clock(celery: Celery, settings: Settings) -> bool:
+    """Répétition locale (STATPULSE_REHEARSAL_CLOCK) : Beat suit l'heure pilotée (crontabs
+    J-1, H-45, règlement, scellement...) et la relit chaque seconde, pour qu'une heure accélérée
+    ne saute aucune échéance. Sans effet ailleurs."""
+    piloted = settings.piloted_clock
+    if piloted is None or settings.statpulse_mode == "demo":
+        return False
+    set_clock(piloted)
+    celery.now = piloted.now
+    celery.conf.beat_max_loop_interval = 1
+    return True
+
+
 app.conf.beat_schedule = beat_schedule(get_settings())
+use_piloted_clock(app, get_settings())
