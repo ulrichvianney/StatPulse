@@ -1,9 +1,22 @@
 // Page de texte (méthodologie, pages légales) : titre, introduction, sections.
+import type { ReactNode } from "react";
 import { Notice, PageTitle } from "./ui";
 
 type Section = { readonly title: string; readonly body: readonly string[] };
 
-export function TextPage({ title, lead, sections, draft }: { title: string; lead?: string; sections: readonly Section[]; draft?: string }) {
+export function TextPage({
+  title,
+  lead,
+  sections,
+  draft,
+  children,
+}: {
+  title: string;
+  lead?: string;
+  sections: readonly Section[];
+  draft?: string;
+  children?: ReactNode;
+}) {
   return (
     <article className="grid max-w-3xl gap-8">
       <PageTitle title={title} lead={lead} />
@@ -18,6 +31,7 @@ export function TextPage({ title, lead, sections, draft }: { title: string; lead
           ))}
         </section>
       ))}
+      {children}
     </article>
   );
 }

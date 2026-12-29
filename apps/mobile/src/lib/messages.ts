@@ -404,6 +404,28 @@ const fr = {
     privacy: { title: "Confidentialité", body: "[À COMPLÉTER] Politique de confidentialité : données collectées (e-mail, pays, langue, jetons de notification, avis envoyés depuis l'app avec leur capture facultative, supprimés 12 mois après leur réception), finalités, durée de conservation, droits d'accès et de suppression (suppression du compte depuis l'app), sous-traitants (hébergement, RevenueCat, Expo)." },
     legal: { title: "Mentions légales", body: "[À COMPLÉTER] Éditeur, directeur de la publication, hébergeur, contact." },
   },
+  // pages légales par pays (#97) : ajoutées à la version générale, selon le pays du compte
+  legalCountries: {
+    section: "Dispositions propres au pays : {country}",
+    CI: {
+      name: "Côte d'Ivoire",
+      terms: "[À COMPLÉTER] Droit applicable, juridiction compétente, prix et moyens de paiement locaux.",
+      privacy: "[À COMPLÉTER] Loi applicable, autorité de protection des données, formalités préalables, transferts hors du pays et réclamation.",
+      legal: "[À COMPLÉTER] Mentions propres au pays (représentant local, enregistrement).",
+    },
+    SN: {
+      name: "Sénégal",
+      terms: "[À COMPLÉTER] Droit applicable, juridiction compétente, prix et moyens de paiement locaux.",
+      privacy: "[À COMPLÉTER] Loi applicable, autorité de protection des données, formalités préalables, transferts hors du pays et réclamation.",
+      legal: "[À COMPLÉTER] Mentions propres au pays (représentant local, enregistrement).",
+    },
+    CM: {
+      name: "Cameroun",
+      terms: "[À COMPLÉTER] Droit applicable, juridiction compétente, prix et moyens de paiement locaux.",
+      privacy: "[À COMPLÉTER] Loi applicable, autorité de protection des données, formalités préalables, transferts hors du pays et réclamation.",
+      legal: "[À COMPLÉTER] Mentions propres au pays (représentant local, enregistrement).",
+    },
+  },
   days: {
     label: "Jours",
     calendar: "Choisir une date dans le calendrier",
@@ -818,6 +840,27 @@ const en: DeepShape<Messages> = {
     terms: { title: "Terms of use", body: "[À COMPLÉTER] StatPulse terms of use: purpose of the service (statistical analysis for information only, with no guaranteed outcome), adults (18+) only, VIP subscription and renewal, liability, governing law." },
     privacy: { title: "Privacy", body: "[À COMPLÉTER] Privacy policy: data collected (email, country, language, notification tokens, feedback sent from the app with its optional screenshot, deleted 12 months after it is received), purposes, retention, access and deletion rights (account deletion in the app), processors (hosting, RevenueCat, Expo)." },
     legal: { title: "Legal notice", body: "[À COMPLÉTER] Publisher, publication director, host, contact." },
+  },
+  legalCountries: {
+    section: "Country-specific provisions: {country}",
+    CI: {
+      name: "Côte d'Ivoire",
+      terms: "[À COMPLÉTER] Applicable law, competent courts, local prices and payment methods.",
+      privacy: "[À COMPLÉTER] Applicable law, data protection authority, prior formalities, transfers outside the country and complaints.",
+      legal: "[À COMPLÉTER] Country-specific information (local representative, registration).",
+    },
+    SN: {
+      name: "Senegal",
+      terms: "[À COMPLÉTER] Applicable law, competent courts, local prices and payment methods.",
+      privacy: "[À COMPLÉTER] Applicable law, data protection authority, prior formalities, transfers outside the country and complaints.",
+      legal: "[À COMPLÉTER] Country-specific information (local representative, registration).",
+    },
+    CM: {
+      name: "Cameroon",
+      terms: "[À COMPLÉTER] Applicable law, competent courts, local prices and payment methods.",
+      privacy: "[À COMPLÉTER] Applicable law, data protection authority, prior formalities, transfers outside the country and complaints.",
+      legal: "[À COMPLÉTER] Country-specific information (local representative, registration).",
+    },
   },
   days: {
     label: "Days",

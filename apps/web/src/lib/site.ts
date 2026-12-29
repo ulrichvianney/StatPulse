@@ -1,4 +1,5 @@
 import { COMPETITIONS } from "./competitions";
+import { LEGAL_COUNTRIES, LEGAL_DOCS } from "./legal";
 
 // Adresse publique du site (métadonnées, sitemap) : `SITE_URL`, domaine à définir.
 export const SITE_URL = process.env.SITE_URL ?? "http://localhost:3000";
@@ -26,9 +27,7 @@ export const PUBLIC_PATHS = [
   "/competitions",
   "/verify",
   ...COMPETITIONS.map((c) => `/competitions/${c.slug}`),
-  "/legal/notice",
-  "/legal/privacy",
-  "/legal/terms",
+  ...LEGAL_DOCS.flatMap((doc) => [`/legal/${doc}`, ...LEGAL_COUNTRIES.map((c) => `/legal/${doc}/${c.toLowerCase()}`)]),
   "/responsible-gaming",
   "/account-deletion",
 ];

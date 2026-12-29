@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { COMPETITIONS, competitionByBacktestName } from "./competitions";
 import { binLabel, decimal, percent } from "./format";
+import { LEGAL_COUNTRIES, legalCountry, legalPath, legalSections } from "./legal";
 import { fill, messages } from "./messages";
 import { preferredLocale } from "./negotiate";
 import { PUBLIC_PATHS } from "./site";
@@ -31,6 +32,25 @@ function strings(value: unknown, path = ""): [string, string][] {
 }
 
 describe("textes du site", () => {
+  it("pages légales par pays : version générale, puis dispositions du pays ; sinon la version générale (#97)", () => {
+    expect(LEGAL_COUNTRIES).toEqual(["CI", "SN", "CM"]);
+    expect(Object.keys(messages.en.legal.countries.byCountry)).toEqual(LEGAL_COUNTRIES);
+    expect(legalCountry("sn")).toBe("SN");
+    expect(legalCountry("FR")).toBeNull();
+    expect(legalCountry(undefined)).toBeNull();
+    for (const doc of ["notice", "privacy", "terms"] as const) {
+      const general = messages.fr.legal[doc].sections;
+      expect(legalSections("fr", doc, "FR")).toEqual(general);
+      expect(legalSections("fr", doc)).toEqual(general);
+      const sn = legalSections("fr", doc, "SN");
+      expect(sn.slice(0, general.length)).toEqual(general);
+      expect(sn.at(-1)?.title).toBe("Dispositions propres au pays : Sénégal");
+      expect(legalSections("en", doc, "CM").at(-1)?.title).toBe("Country-specific provisions: Cameroon");
+    }
+    expect(legalPath("fr", "privacy", "CI")).toBe("/fr/legal/privacy/ci");
+    expect(PUBLIC_PATHS).toContain("/legal/terms/sn");
+  });
+
   it("politique de confidentialité : la durée de conservation des avis est celle du serveur (#100)", () => {
     const settings = readFileSync(new URL("../../../../packages/py/core/src/statpulse_core/settings.py", import.meta.url), "utf8");
     const months = Number(/feedback_retention_months: int = Field\(default=(\d+)/.exec(settings)?.[1]);

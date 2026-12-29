@@ -48,7 +48,9 @@ Notes de version Google : `changelogs/default.txt` sert à toutes les versions ;
 4. **Classification d'âge Apple** : « Gambling : Oui » (recommandé, 18+) ou « Non » avec
    l'option « 18+ » imposée ; le choix est expliqué dans `questionnaires.md`.
 5. **Pages légales** : conditions d'utilisation et politique de confidentialité sont encore des
-   brouillons (« [À COMPLÉTER] ») ; elles doivent être finalisées avant la première soumission.
+   brouillons (« [À COMPLÉTER] ») ; elles doivent être finalisées avant la première soumission,
+   avec les dispositions propres à chaque pays de lancement (site `/legal/<doc>/<pays>` et app,
+   #97). Un pays de lancement sans dispositions propres suit la version générale.
 6. **Icône** : celle du modèle Expo est encore en place ; cahier des charges dans `captures.md`.
 7. **Page d'assistance** : `https://[DOMAINE]/<fr|en>/support` (obligatoire chez Apple) reste à
    créer sur le site.
