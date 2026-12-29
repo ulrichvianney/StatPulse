@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import admin_accounts, demo, reference
-from statpulse_core.clock import Mode, SystemClock, set_clock
+from statpulse_core.clock import Mode, SystemClock, set_clock, shift_real_time
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
 from statpulse_engine import backtest, demo_ops, ledger, service
@@ -89,9 +89,13 @@ def _run[T](
                     except demo.DemoNotStarted as exc:
                         typer.echo(str(exc), err=True)
                         raise typer.Exit(2) from exc
+            elif chosen != "demo":
+                # ingestion : heure réelle (pilotée pendant la répétition locale seulement)
+                demo.install_production_clock(settings)
             return await job(sessions)
         finally:
             set_clock(SystemClock())
+            shift_real_time(None)
             await engine.dispose()
 
     return asyncio.run(main())

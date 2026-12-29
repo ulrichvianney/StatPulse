@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -10,24 +11,38 @@ import pytest
 from statpulse_core import clock, demo
 from statpulse_core.settings import Settings
 
-PILOTED = "2027-01-09T17:00:00Z,2026-12-29T21:30:00+00:00,60"
+ENV = (
+    "STATPULSE_REHEARSAL",
+    "STATPULSE_REHEARSAL_CLOCK",
+    "STATPULSE_MODE",
+    "API_SPORTS_BASE_URL",
+    "API_SPORTS_MEDIA_URL",
+    "LEDGER_PUBLISH_API_URL",
+)
+
+
+def _piloted(days_ahead: int = 10, speed: int = 60) -> str:
+    """Ancrage sur l'instant réel, heure simulée en avance : jamais dépendant de la date du jour."""
+    real = clock.real_now()
+    return f"{(real + timedelta(days=days_ahead)).isoformat()},{real.isoformat()},{speed}"
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
-    for name in ("STATPULSE_REHEARSAL", "STATPULSE_REHEARSAL_CLOCK", "STATPULSE_MODE"):
+def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    for name in ENV:
         monkeypatch.delenv(name, raising=False)
     yield
     clock.set_clock(clock.SystemClock())
+    clock.shift_real_time(None)
 
 
 def test_parse_and_advance(monkeypatch: pytest.MonkeyPatch) -> None:
-    piloted = clock.parse_piloted(PILOTED)
+    piloted = clock.parse_piloted("2027-01-09T17:00:00Z,2026-12-29T21:30:00+00:00,60")
     assert piloted.mode == "normal" and piloted.speed == 60
-    real = datetime(2026, 12, 29, 21, 31, tzinfo=UTC)  # une minute réelle plus tard
-    monkeypatch.setattr(clock, "real_now", lambda: real)
+    wall = datetime(2026, 12, 29, 21, 31, tzinfo=UTC)  # une minute réelle plus tard
+    monkeypatch.setattr(clock, "_wall_now", lambda: wall)
     assert piloted.now() == datetime(2027, 1, 9, 18, 0, tzinfo=UTC)  # une heure simulée
-    monkeypatch.setattr(clock, "real_now", lambda: real - timedelta(hours=1))
+    monkeypatch.setattr(clock, "_wall_now", lambda: wall - timedelta(hours=1))
     assert piloted.now() == piloted.sim_anchor  # jamais avant l'ancrage
     assert clock.parse_piloted("2027-01-09T17:00:00Z,2026-12-29T21:30:00Z").speed == 1.0
 
@@ -38,7 +53,8 @@ def test_parse_and_advance(monkeypatch: pytest.MonkeyPatch) -> None:
         "2027-01-09T17:00:00Z",
         "2027-01-09T17:00:00,2026-12-29T21:30:00Z",  # sans fuseau
         "2027-01-09T17:00:00Z,2026-12-29T21:30:00Z,-1",
-        "2027-01-09T17:00:00Z,2026-12-29T21:30:00Z,5000",
+        "2027-01-09T17:00:00Z,2026-12-29T21:30:00Z,61",  # au-delà, Beat fond des échéances
+        "2026-12-28T17:00:00Z,2026-12-29T21:30:00Z,1",  # heure simulée dans le passé
         "demain,maintenant,1",
     ],
 )
@@ -49,7 +65,7 @@ def test_invalid_values_are_refused(text: str) -> None:
 
 def test_only_for_the_rehearsal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STATPULSE_MODE", "production")
-    monkeypatch.setenv("STATPULSE_REHEARSAL_CLOCK", PILOTED)
+    monkeypatch.setenv("STATPULSE_REHEARSAL_CLOCK", _piloted())
     with pytest.raises(ValueError, match="réservée à la répétition"):
         Settings(_env_file=None)  # type: ignore[call-arg]
     monkeypatch.setenv("STATPULSE_REHEARSAL", "true")
@@ -66,16 +82,19 @@ def test_only_for_the_rehearsal(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings(_env_file=None).piloted_clock is None  # type: ignore[call-arg]
 
 
-def test_load_clock_installs_the_piloted_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_production_clock_shifts_the_whole_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Worker et CLI : heure de l'application ET heure « réelle » (ingestion, quota, fenêtres)
+    sur l'heure pilotée, comme le simulateur d'API-Sports ; rien ne change sans la variable."""
     monkeypatch.setenv("STATPULSE_MODE", "production")
     monkeypatch.setenv("STATPULSE_REHEARSAL", "true")
-    monkeypatch.setenv("STATPULSE_REHEARSAL_CLOCK", PILOTED)
+    monkeypatch.setenv("STATPULSE_REHEARSAL_CLOCK", _piloted(days_ahead=10))
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    wall = datetime.now(UTC)
     installed = asyncio.run(demo.load_clock(None, settings))  # type: ignore[arg-type]
     assert isinstance(installed, clock.PilotedClock) and clock.get_clock() is installed
-    assert clock.now() >= datetime(2027, 1, 9, 17, tzinfo=UTC)
-    # ingestion, quota et comptes : toujours l'heure réelle
-    assert clock.now() - clock.real_now() > timedelta(days=1)
+    for current in (clock.now(), clock.real_now()):
+        assert current - wall > timedelta(days=9)
     monkeypatch.delenv("STATPULSE_REHEARSAL_CLOCK")
-    plain = asyncio.run(demo.load_clock(None, Settings(_env_file=None)))  # type: ignore[arg-type, call-arg]
+    plain = demo.install_production_clock(Settings(_env_file=None))  # type: ignore[call-arg]
     assert isinstance(plain, clock.SystemClock)
+    assert abs((clock.real_now() - datetime.now(UTC)).total_seconds()) < 5

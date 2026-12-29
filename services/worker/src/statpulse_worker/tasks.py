@@ -11,7 +11,6 @@ from celery.signals import worker_ready
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from statpulse_core import demo
-from statpulse_core.clock import SystemClock, set_clock
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
 from statpulse_engine import demo_ops, service
@@ -83,6 +82,7 @@ def run[T](
     quick: bool = False,
 ) -> T:
     async def main() -> T:
+        demo.install_production_clock()  # jamais l'horloge démo d'une tâche précédente
         async with runtime(quick=quick) as (sessions, provider):
             return await job(sessions, provider)
 
@@ -147,7 +147,7 @@ def predict_upcoming(day: str) -> dict[str, Any]:
                 await demo.load_clock(session)
             return await predict_upcoming_job(sessions, date.fromisoformat(day), None)
         finally:
-            set_clock(SystemClock())
+            demo.install_production_clock()
             await engine.dispose()
 
     return asyncio.run(main())
@@ -184,7 +184,7 @@ def run_scheduled[T](
     """Tâche planifiée du moteur : chaîne de production, horloge réelle."""
 
     async def main() -> T:
-        set_clock(SystemClock())  # production : jamais l'horloge démo d'une tâche précédente
+        demo.install_production_clock()  # jamais l'horloge démo d'une tâche précédente
         engine = create_engine(mode="normal")
         try:
             return await job(create_session_factory(engine))
@@ -221,7 +221,7 @@ def near_kickoff() -> dict[str, Any]:
     """
     if not has_api_key(get_settings()):
         return run_scheduled(scheduled.near_kickoff)
-    set_clock(SystemClock())  # production : jamais l'horloge démo d'une tâche précédente
+    demo.install_production_clock()  # jamais l'horloge démo d'une tâche précédente
     return run(lambda s, p: scheduled.near_kickoff(s, p, refresh_plan=True), quick=True)
 
 
@@ -300,7 +300,7 @@ def send_notifications() -> dict[str, Any]:
         finally:
             if client is not None:
                 await client.aclose()
-            set_clock(SystemClock())
+            demo.install_production_clock()
             await engine.dispose()
 
     return asyncio.run(main())
@@ -329,7 +329,7 @@ def catch_up() -> dict[str, Any]:
     """
     if not has_api_key(get_settings()):
         return run_scheduled(lambda s: scheduled.catch_up(s, None))
-    set_clock(SystemClock())
+    demo.install_production_clock()
     return run(lambda s, p: scheduled.catch_up(s, p), quick=True)
 
 
