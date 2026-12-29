@@ -22,13 +22,15 @@ ADR 0006).
    | `statpulse.settle` | toutes les 15 min | règlement 3 h après le coup d'envoi ; resynchronise d'abord le jour si le résultat d'un match pronostiqué manque (au plus une fois par 3 h et par jour, jamais un statut figé : reporté, suspendu, interrompu ; 180 s au plus) |
    | `statpulse.seal` | 00:05 | hash du ou des jours écoulés |
    | `statpulse.weekly_retrain` | lundi 04:00 | préparé, désactivé |
+   | `statpulse.purge_feedback` | 02:30 | avis de l'app plus vieux que la durée de conservation (ADR 0017) |
 
 2. **Activation par configuration** : Beat est intégré au conteneur worker (`celery worker -B`),
    mais la planification reste vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai. Seule
    exception : sur le serveur de production (`STATPULSE_MODE=production`), la surveillance
-   (`statpulse.watchdog`, ADR 0015) est planifiée même sans les autres tâches. En mode
-   démo, seuls `statpulse.demo_tick` et l'envoi des notifications sont planifiés (chaque
-   minute) : jamais les tâches de production. La vitesse est lue en base
+   (`statpulse.watchdog`, ADR 0015) et la purge des avis (`statpulse.purge_feedback`) sont
+   planifiées même sans les autres tâches. En mode démo, seuls `statpulse.demo_tick` et l'envoi
+   des notifications sont planifiés (chaque minute), plus la purge des avis à heure réelle (la
+   table est commune aux deux modes) : jamais les tâches de production. La vitesse est lue en base
    (`demo start --speed`) ; le tick ne fait rien, sans erreur, si la démo n'est pas démarrée
    ou si sa vitesse est nulle. Il prend le verrou des avances sans attendre : pendant un
    `demo advance`, il s'efface au lieu de faire la queue.
