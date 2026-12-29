@@ -1,6 +1,7 @@
 // Profils EAS (eas.json) et configuration dynamique (app.config.ts) : variante, environnement EAS,
-// version de pnpm, identifiants et schémas cohérents. Une erreur ici ne se verrait qu'au build,
-// sur les serveurs EAS. eas.json est lu tel quel : pas d'`extends` entre profils.
+// version de pnpm, identifiants et schémas cohérents, couleurs de fond natives (app.json) égales au
+// fond du thème. Une erreur ici ne se verrait qu'au build, sur les serveurs EAS. eas.json est lu
+// tel quel : pas d'`extends` entre profils.
 import { colors } from "@statpulse/ui-tokens";
 import type { ExpoConfig } from "expo/config";
 
@@ -51,15 +52,43 @@ function resolve(profile: string, variables: Record<string, string> = {}): ExpoC
   }
 }
 
-describe("app.json", () => {
-  it("peint l'écran de démarrage et le fond de l'icône adaptative avec le fond du thème", () => {
-    const plugins: unknown[] = app.expo.plugins;
-    const splash = plugins.find(
-      (plugin): plugin is [string, { backgroundColor?: string }] =>
-        Array.isArray(plugin) && plugin[0] === "expo-splash-screen",
-    );
-    const used = [splash?.[1].backgroundColor, app.expo.android.adaptiveIcon.backgroundColor];
-    expect(used.map((color) => color?.toLowerCase())).toEqual([colors.background, colors.background]);
+type Background = { backgroundColor?: string };
+type SplashOptions = Background & { android?: Background; ios?: Background; dark?: Background };
+
+/** Couleurs de fond natives : celles qui doivent exister, et les surcharges éventuelles. */
+function backgrounds(config: ExpoConfig) {
+  const plugins: unknown[] = config.plugins ?? [];
+  const splash = plugins.find(
+    (plugin): plugin is [string, SplashOptions | undefined] =>
+      Array.isArray(plugin) && plugin[0] === "expo-splash-screen",
+  );
+  const options = splash?.[1];
+  const lower = (color: string | undefined) => color?.toLowerCase();
+  return {
+    required: {
+      root: lower(config.backgroundColor),
+      splash: lower(options?.backgroundColor),
+      adaptiveIcon: lower(config.android?.adaptiveIcon?.backgroundColor),
+    },
+    overrides: [
+      config.ios?.backgroundColor,
+      config.android?.backgroundColor,
+      options?.ios?.backgroundColor,
+      options?.android?.backgroundColor,
+      options?.dark?.backgroundColor,
+    ].flatMap((color) => (color === undefined ? [] : [color.toLowerCase()])),
+  };
+}
+
+describe("couleurs de fond natives", () => {
+  it("peignent la vue racine, l'écran de démarrage et l'icône adaptative avec le fond du thème", () => {
+    const store = { APP_BUNDLE_ID: "org.example.app", EXPO_PUBLIC_API_URL: "https://api.example.org" };
+    for (const name of Object.keys(profiles)) {
+      const { required, overrides } = backgrounds(resolve(name, store));
+      const background = colors.background;
+      expect({ name, ...required }).toEqual({ name, root: background, splash: background, adaptiveIcon: background });
+      expect(overrides).toEqual(overrides.map(() => background));
+    }
   });
 });
 
