@@ -247,6 +247,14 @@ def seal() -> dict[str, Any]:
     return run_scheduled(scheduled.seal)
 
 
+@app.task(name="statpulse.purge_feedback", soft_time_limit=120, time_limit=160)
+def purge_feedback() -> dict[str, Any]:
+    """Avis de l'app : conservés FEEDBACK_RETENTION_MONTHS mois après réception (ADR 0017).
+    Horloge réelle (comme `created_at`), même sur un serveur en mode démo."""
+    months = get_settings().feedback_retention_months
+    return run_scheduled(lambda s: scheduled.purge_feedback(s, months=months))
+
+
 @app.task(name="statpulse.weekly_retrain", soft_time_limit=1800, time_limit=1860)
 def weekly_retrain() -> dict[str, Any]:
     enabled = get_settings().statpulse_retrain_enabled

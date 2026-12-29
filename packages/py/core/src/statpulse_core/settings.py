@@ -8,7 +8,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Any, Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     site_url: str = ""
     email_hash_key: SecretStr | None = None
     email_link_minutes: int = 60
+    # Avis de l'app (docs/adr/0017) : supprimés, capture comprise, N mois après réception
+    # (tâche `statpulse.purge_feedback` du worker, chaque nuit).
+    feedback_retention_months: int = Field(default=12, ge=1, le=120)
     # Back-office (docs/adr/0013) : clé de chiffrement des secrets TOTP (32 caractères
     # minimum ; sans elle, /v1/admin répond 503), sessions courtes (inactivité, durée
     # maximale), essais de connexion par minute et IP, verrouillage du compte après N échecs,

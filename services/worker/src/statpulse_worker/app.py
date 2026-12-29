@@ -25,6 +25,12 @@ WATCHDOG_SCHEDULE: dict[str, dict[str, Any]] = {
         "options": {"expires": 280},
     },
 }
+# Confidentialité (docs/adr/0017) : les avis de l'app sont supprimés après la durée de
+# conservation, chaque nuit, dès qu'un Beat tourne (production, surveillance seule ou démo) : la
+# table est commune aux deux modes et l'horloge est toujours réelle.
+RETENTION_SCHEDULE: dict[str, dict[str, Any]] = {
+    "purge-feedback": {"task": "statpulse.purge_feedback", "schedule": crontab(hour=2, minute=30)},
+}
 # Planification de production (heures UTC). Chaque tâche est idempotente et prend un verrou : deux
 # déclenchements ne produisent jamais deux effets. Au démarrage du worker, `statpulse.catch_up`
 # rattrape règlement et scellement (ADR 0011) ; un J-1 manqué part au recalcul H-45 (en retard).
@@ -51,10 +57,12 @@ PRODUCTION_SCHEDULE: dict[str, dict[str, Any]] = {
         "schedule": crontab(day_of_week=1, hour=4, minute=0),
     },
     **WATCHDOG_SCHEDULE,
+    **RETENTION_SCHEDULE,
 }
 # Mode démo : un tick par minute ; sans effet tant que la vitesse en base est nulle ou que la
-# démo n'est pas démarrée. Aucune tâche de production.
+# démo n'est pas démarrée. Aucune tâche de production, sauf la purge des avis (heure réelle).
 DEMO_SCHEDULE: dict[str, dict[str, Any]] = {
+    **RETENTION_SCHEDULE,
     "demo-tick": {"task": "statpulse.demo_tick", "schedule": 60.0, "options": {"expires": 55}},
     "demo-notifications": {
         "task": "statpulse.send_notifications",
@@ -69,9 +77,10 @@ EXAMPLE_BEAT_SCHEDULE = {
 
 def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
     """Vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai (activable par configuration), sauf
-    la surveillance sur le serveur de production (`STATPULSE_MODE=production`)."""
+    la surveillance et la purge des avis sur le serveur de production
+    (`STATPULSE_MODE=production`)."""
     if not settings.statpulse_beat_enabled:
-        return dict(WATCHDOG_SCHEDULE) if settings.statpulse_production else {}
+        return {**WATCHDOG_SCHEDULE, **RETENTION_SCHEDULE} if settings.statpulse_production else {}
     if settings.statpulse_mode == "demo":
         return DEMO_SCHEDULE  # la vitesse réelle est en base (statpulse demo start --speed)
     return PRODUCTION_SCHEDULE

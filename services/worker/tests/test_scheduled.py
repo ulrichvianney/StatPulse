@@ -34,6 +34,7 @@ from statpulse_worker import scheduled
 from statpulse_worker.app import (
     DEMO_SCHEDULE,
     PRODUCTION_SCHEDULE,
+    RETENTION_SCHEDULE,
     WATCHDOG_SCHEDULE,
     beat_schedule,
 )
@@ -59,16 +60,22 @@ def test_beat_is_enabled_only_by_configuration() -> None:
         "statpulse.send_notifications",
         "statpulse.weekly_retrain",
         "statpulse.watchdog",
+        "statpulse.purge_feedback",
     }
     demo = _settings(statpulse_beat_enabled=True, statpulse_mode="demo", statpulse_demo_speed=24)
     assert beat_schedule(demo) == DEMO_SCHEDULE
     manual = _settings(statpulse_beat_enabled=True, statpulse_mode="demo")
     assert beat_schedule(manual) == DEMO_SCHEDULE  # la vitesse réelle est lue en base
-    # serveur de production avant la reprise de l'historique : la surveillance seule
-    assert beat_schedule(_settings(statpulse_mode="production")) == WATCHDOG_SCHEDULE
+    # serveur de production avant la reprise de l'historique : surveillance et purge des avis
+    assert beat_schedule(_settings(statpulse_mode="production")) == {
+        **WATCHDOG_SCHEDULE,
+        **RETENTION_SCHEDULE,
+    }
     production = _settings(statpulse_mode="production", statpulse_beat_enabled=True)
     assert beat_schedule(production) == PRODUCTION_SCHEDULE
     assert WATCHDOG_SCHEDULE.items() <= PRODUCTION_SCHEDULE.items()
+    for schedule_ in (PRODUCTION_SCHEDULE, DEMO_SCHEDULE):  # table commune aux deux modes
+        assert RETENTION_SCHEDULE.items() <= schedule_.items()
 
 
 def test_tasks_are_registered() -> None:

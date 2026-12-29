@@ -18,6 +18,7 @@ plan Pro), relevé des cotes toutes les 15 min (plan Pro, CLV interne), règleme
 from __future__ import annotations
 
 import asyncio
+import calendar
 import hashlib
 import logging
 from collections import Counter
@@ -27,11 +28,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, literal, or_, select, text
+from sqlalchemy import and_, delete, func, literal, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from statpulse_core import clock
-from statpulse_core.models import Fixture, JobRun, Lineup, OddsSnapshot, Prediction
+from statpulse_core.models import Feedback, Fixture, JobRun, Lineup, OddsSnapshot, Prediction
 from statpulse_engine import ledger, schedule, settlement
 from statpulse_ingest import ledger_publication, logos, sync
 from statpulse_ingest.jobs import track_job
@@ -457,6 +458,34 @@ async def publish_hashes(
             info["error"] = str(exc)
 
     return await locked(sessions, "publish_hashes", body)
+
+
+# --------------------------------------------------------------------------- confidentialité
+
+
+def months_before(moment: datetime, months: int) -> datetime:
+    """Même jour et même heure `months` mois plus tôt (dernier jour du mois s'il n'existe pas)."""
+    year, month = divmod(moment.year * 12 + moment.month - 1 - months, 12)
+    day = min(moment.day, calendar.monthrange(year, month + 1)[1])
+    return moment.replace(year=year, month=month + 1, day=day)
+
+
+async def purge_feedback(
+    sessions: Sessions, *, months: int, now: datetime | None = None
+) -> dict[str, Any]:
+    """02:30 UTC : supprime les avis reçus il y a plus de `months` mois, capture comprise
+    (même ligne). Idempotente : une seconde exécution ne trouve plus rien."""
+    before = months_before(now or clock.now(), months)
+
+    async def body(info: dict[str, Any]) -> None:
+        async with sessions() as session, session.begin():
+            gone = await session.scalars(
+                delete(Feedback).where(Feedback.created_at < before).returning(Feedback.id)
+            )
+            info["deleted"] = len(gone.all())
+        info["before"] = before.isoformat()
+
+    return await locked(sessions, "purge_feedback", body)
 
 
 # --------------------------------------------------------------------------- cotes
