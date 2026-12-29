@@ -43,3 +43,24 @@ def test_launch_countries_are_validated_and_normalized() -> None:
     assert parse_countries("") == ()
     assert country_allowed("FR", ()) and country_allowed("sn", ("CI", "SN"))
     assert not country_allowed("FR", ("CI", "SN"))
+
+
+def test_replaced_provider_hosts_are_refused_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La clé API-Sports ne part en production que vers les vrais hôtes, sauf répétition locale
+    déclarée (STATPULSE_REHEARSAL)."""
+    for name in ("STATPULSE_REHEARSAL", "API_SPORTS_BASE_URL", "API_SPORTS_MEDIA_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("STATPULSE_MODE", "production")
+    assert Settings(_env_file=None).statpulse_production  # type: ignore[call-arg]
+    for name in ("API_SPORTS_BASE_URL", "API_SPORTS_MEDIA_URL"):
+        monkeypatch.setenv(name, "http://mock-api-sports:8080")
+        with pytest.raises(ValueError, match="interdits en production"):
+            Settings(_env_file=None)  # type: ignore[call-arg]
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("API_SPORTS_BASE_URL", "http://mock-api-sports:8080")
+    monkeypatch.setenv("STATPULSE_REHEARSAL", "true")
+    rehearsal = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert rehearsal.api_sports_base_url == "http://mock-api-sports:8080"
+    monkeypatch.setenv("STATPULSE_MODE", "normal")
+    monkeypatch.delenv("STATPULSE_REHEARSAL")
+    assert Settings(_env_file=None).api_sports_base_url  # type: ignore[call-arg]

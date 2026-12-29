@@ -52,7 +52,7 @@ python_version = "3.12"
 strict = true
 exclude = ["research/", "/alembic/versions/"]
 explicit_package_bases = true
-mypy_path = "packages/py/core/src:packages/py/engine/src:packages/py/ingest/src:packages/py/providers/src:services/api/src:services/worker/src:packages/py/engine/tests"
+mypy_path = "packages/py/core/src:packages/py/engine/src:packages/py/ingest/src:packages/py/providers/src:services/api/src:services/worker/src:packages/py/engine/tests:tools/mock-api-sports"
 
 [[tool.mypy.overrides]]
 module = ["pandas.*", "scipy.*", "sklearn.*"]
@@ -62,11 +62,11 @@ ignore_missing_imports = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib"
-pythonpath = ["packages/py/engine/tests"]
-testpaths = ["packages", "services"]
+pythonpath = ["packages/py/engine/tests", "tools/mock-api-sports"]
+testpaths = ["packages", "services", "tools"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["statpulse_api", "statpulse_core", "statpulse_engine", "statpulse_ingest", "statpulse_providers", "statpulse_worker"]
+known-first-party = ["mock_api_sports", "statpulse_api", "statpulse_core", "statpulse_engine", "statpulse_ingest", "statpulse_providers", "statpulse_worker"]
 
 [[tool.mypy.overrides]]
 module = ["celery", "celery.*"]
