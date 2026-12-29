@@ -54,9 +54,12 @@ L'icône actuelle est celle du modèle Expo (`assets/images/icon.png`, `assets/e
 adaptatives Android) : elle doit être remplacée avant toute soumission, l'App Review refusant les
 icônes provisoires. Cahier des charges proposé, d'après DESIGN.md :
 
-- fond `#0B1020` (couleur `background` des tokens ; `app.json` utilise encore `#0b1220` pour
-  l'écran de démarrage et le fond de l'icône adaptative, à aligner avec l'icône définitive),
-  motif à l'accent unique `#C8F169` (par exemple un pouls ou trois barres de probabilités),
+- fond `#0B1020`, la couleur `background` des tokens. `app.json` l'utilise déjà pour la vue
+  racine, l'écran de démarrage et le fond de l'icône adaptative (vérifié par
+  `src/build-config.test.ts`). Pour que cette couleur s'applique derrière l'icône adaptative,
+  retirer `backgroundImage` ou livrer une image de fond `#0B1020` avec l'icône définitive :
+  tant que l'image bleu clair du modèle reste déclarée, c'est elle qui s'affiche ;
+- motif à l'accent unique `#C8F169` (par exemple un pouls ou trois barres de probabilités),
   lisible à 48 px, sans texte, sans ballon trompe-l'œil ni symbole de jeu d'argent ;
 - livrables :
   - iOS : `assets/expo.icon` est un document Icon Composer, en calques (fond, motif) avec ses
