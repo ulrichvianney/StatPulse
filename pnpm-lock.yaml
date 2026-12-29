@@ -163,8 +163,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@expo/fingerprint>minimatch': ^11.0.8
   react-native-svg>css-select: ^7.0.0
+  css-select>css-what: ^8.1.0
+  css-select>domutils: ^4.1.0
   glob@>=9.0.0 <14.0.6: ^14.0.6
   minimatch@>=7.0.0 <11.0.8: ^11.0.8
 
