@@ -1,20 +1,23 @@
 // Pages d'information : méthodologie, conditions, confidentialité, mentions légales. Les textes
 // juridiques sont à compléter (`[À COMPLÉTER]`) avant toute publication sur les stores.
+import { getLocales } from "expo-localization";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable, Text } from "react-native";
 import { BackIcon } from "@/components/icons";
 import { Screen } from "@/components/screen";
 import { EmptyState } from "@/components/states";
+import { countryProvisions, LEGAL_PAGES, legalCountryOf, type LegalPage } from "@/lib/legal";
+import { useSessionStore } from "@/lib/session";
 import { useMessages } from "@/stores/locale";
 
-const PAGES = ["methodology", "terms", "privacy", "legal"] as const;
-type Page = (typeof PAGES)[number];
 
 export default function InfoScreen() {
   const t = useMessages();
   const { page } = useLocalSearchParams<{ page: string }>();
-  const known = (PAGES as readonly string[]).includes(page) ? (page as Page) : null;
+  const known = (LEGAL_PAGES as readonly string[]).includes(page) ? (page as LegalPage) : null;
   const content = known ? t.legal[known] : null;
+  const account = useSessionStore((s) => s.me?.country);
+  const local = known ? countryProvisions(t, known, legalCountryOf(account, getLocales()[0]?.regionCode)) : null;
   return (
     <Screen>
       <Pressable
@@ -35,6 +38,14 @@ export default function InfoScreen() {
               {paragraph}
             </Text>
           ))}
+          {local ? (
+            <>
+              <Text accessibilityRole="header" className="font-display text-xl text-foreground" testID="legal-country">
+                {local.title}
+              </Text>
+              <Text className="font-body text-base text-soft">{local.body}</Text>
+            </>
+          ) : null}
         </>
       ) : (
         <EmptyState message={t.match.notFound} />
