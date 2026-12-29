@@ -7,11 +7,15 @@ import { AuthForm, NotificationSettings, ResponsibleGaming } from "@/app/(tabs)/
 import { api } from "@/lib/api";
 import { messages } from "@/lib/messages";
 import { enablePush } from "@/lib/notifications";
-import { useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
+import { useAppConfig, useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
 import { queryClient } from "@/lib/query";
 
 jest.mock("expo-router", () => ({ Link: ({ children }: { children: React.ReactNode }) => children }));
-jest.mock("@/lib/queries", () => ({ useNotificationPreferences: jest.fn(), useResponsibleGaming: jest.fn() }));
+jest.mock("@/lib/queries", () => ({
+  useAppConfig: jest.fn(() => ({ data: undefined })),
+  useNotificationPreferences: jest.fn(),
+  useResponsibleGaming: jest.fn(),
+}));
 jest.mock("@/lib/notifications", () => ({ enablePush: jest.fn(), unregisterDevice: jest.fn() }));
 
 const n = messages.fr.account.notifications;
@@ -118,5 +122,39 @@ describe("connexion", () => {
       post.mockRestore();
       errors.mockRestore();
     }
+  });
+
+  it("pays de lancement CI, SN, CM : seuls proposés, sans saisie libre ; refus du serveur traduit", async () => {
+    jest.mocked(useAppConfig).mockReturnValue({ data: { data: { launch_countries: ["CI", "SN", "CM"] } } } as never);
+    const post = jest.spyOn(api, "POST").mockResolvedValue({
+      error: { detail: { code: "country_not_available", message: "pas encore ouvert", launch_countries: ["CI"] } },
+      response: { status: 422 },
+    } as never);
+    try {
+      await render(<AuthForm />);
+      expect(screen.getAllByRole("radio")).toHaveLength(3);
+      for (const code of ["CI", "SN", "CM"]) expect(screen.getByText(code)).toBeTruthy();
+      expect(screen.queryByText("FR")).toBeNull();
+      expect(screen.queryByLabelText(messages.fr.account.countryOther)).toBeNull();
+      await fireEvent.changeText(screen.getByTestId("email"), "lecteur@example.com");
+      await fireEvent.changeText(screen.getByTestId("password"), "un-mot-de-passe-long");
+      await fireEvent.changeText(screen.getByTestId("birth-date"), "31/12/1990");
+      await fireEvent.press(screen.getByTestId("auth-submit")); // « FR » par défaut, hors liste : refusé ici
+      expect(await screen.findByTestId("auth-error")).toHaveTextContent(messages.fr.account.errors.country);
+      expect(post).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText("SN"));
+      await fireEvent.press(screen.getByTestId("auth-submit"));
+      await waitFor(() => expect(screen.getByTestId("auth-error")).toHaveTextContent(messages.fr.account.errors.countryUnavailable));
+      expect(post).toHaveBeenCalledWith("/v1/auth/register", { body: expect.objectContaining({ country: "SN" }) });
+    } finally {
+      post.mockRestore();
+      jest.mocked(useAppConfig).mockReturnValue({ data: undefined } as never);
+    }
+  });
+
+  it("sans pays de lancement : liste courante et saisie libre", async () => {
+    await render(<AuthForm />);
+    expect(screen.getByText("FR")).toBeTruthy();
+    expect(screen.getByLabelText(messages.fr.account.countryOther)).toBeTruthy();
   });
 });

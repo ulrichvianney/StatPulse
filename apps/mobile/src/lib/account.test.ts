@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { useViewerStore } from "@/stores/viewer";
-import { authError, isAdult, needsProfile, parseBirthDate, validCountry, validEmail } from "./account";
-import { ApiError } from "./api";
+import { authError, COUNTRIES, countryChoices, isAdult, needsProfile, parseBirthDate, validCountry, validEmail } from "./account";
+import { ApiError, apiError } from "./api";
 import { messages } from "./messages";
 import { fixtureFromData } from "./notifications";
 import { queryClient } from "./query";
@@ -27,6 +27,24 @@ describe("formulaire de compte", () => {
     expect(validEmail("a@b")).toBe(false);
     expect(validCountry("FR")).toBe(true);
     expect(validCountry("fr")).toBe(false);
+  });
+
+  it("propose les pays de lancement, ou la liste courante avec saisie libre si elle est vide", () => {
+    const launch = ["CI", "SN", "CM"];
+    expect(countryChoices(launch)).toEqual({ choices: launch, other: false });
+    expect(validCountry("SN", launch)).toBe(true);
+    expect(validCountry("FR", launch)).toBe(false);
+    for (const empty of [[], undefined]) expect(countryChoices(empty)).toEqual({ choices: COUNTRIES, other: true });
+    expect(validCountry("DE", [])).toBe(true);
+  });
+
+  it("lit le code d'une erreur objet de l'API", () => {
+    const error = apiError(422, { detail: { code: "country_not_available", message: "pas encore ouvert", launch_countries: ["CI"] } });
+    expect(error).toMatchObject({ status: 422, code: "country_not_available", message: "pas encore ouvert" });
+    expect(apiError(422, { detail: "texte" })).toMatchObject({ code: undefined, message: "texte" });
+    expect(apiError(500, undefined).message).toBe("HTTP 500");
+    expect(authError(error, errors, "register")).toBe(errors.countryUnavailable);
+    expect(messages.en.account.errors.countryUnavailable).toMatch(/not available/);
   });
 
   it("traduit les erreurs de l'API", () => {
