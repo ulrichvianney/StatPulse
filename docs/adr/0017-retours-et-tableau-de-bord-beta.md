@@ -67,9 +67,20 @@ galerie peut aussi porter la position et le modèle de l'appareil dans ses méta
 - Les captures sont stockées dans PostgreSQL et entrent dans la sauvegarde nocturne. Le volume
   reste faible pour une bêta : au plus 10 retours par jour et par compte, quelques centaines de
   Ko par capture.
-- Les retours sont conservés tant que le compte existe. La politique de confidentialité les
-  mentionne. Une durée de conservation plus courte reste à fixer avec la version définitive de
-  cette politique.
+- Les retours sont conservés au plus `FEEDBACK_RETENTION_MONTHS` mois après leur réception
+  (12 par défaut, de 1 à 120), et moins si le compte est supprimé avant. Chaque nuit à 02:30 UTC,
+  la tâche `statpulse.purge_feedback` du worker supprime les plus anciens. La capture est dans la
+  même ligne et part avec elle. La purge est planifiée dès qu'un Beat tourne : en production,
+  même en surveillance seule, et en démo, car la table est commune aux deux modes. Elle suit
+  l'heure réelle, comme `created_at`.
+- La purge passe une fois par nuit, donc un retour peut rester jusqu'à un jour de plus que la
+  durée, davantage si le worker est arrêté. L'horloge de la purge est bornée par l'heure réelle :
+  une horloge démo réglée dans le futur ne supprime rien trop tôt.
+- Les sauvegardes chiffrées gardent une copie d'un retour supprimé environ
+  `BACKUP_RETENTION_DAYS` jours (30 par défaut, rotation après une sauvegarde réussie). La valeur
+  0, qui ne supprime jamais les anciennes copies, ne convient pas une fois des retours reçus.
+- La politique de confidentialité (site et app, FR et EN) indique cette durée. Elle est à
+  mettre à jour si la valeur change.
 - Les questionnaires des stores (étape 4) doivent les déclarer : messages et contenu fourni par
   l'utilisateur, photos facultatives, pour l'assistance et le fonctionnement de l'app, liés au
   compte, jamais partagés ni utilisés pour la publicité.
