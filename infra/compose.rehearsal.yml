@@ -1,0 +1,141 @@
+# Répétition générale locale (phase 6 bis, docs/exploitation/repetition.md) : sur le poste de
+# développement seulement, jamais sur un serveur. Piloté par infra/rehearsal/rehearsal.sh, qui
+# tire les secrets hors du dépôt (STATPULSE_REHEARSAL_HOME) et passe --env-file.
+#
+# - vps : Ubuntu 24.04 avec systemd, préparé par infra/server/bootstrap.sh. Il fait tourner la
+#   pile de production (compose.prod.yml et scripts de infra/server, inchangés) dans son propre
+#   Docker, sous /opt/statpulse. PostgreSQL et Redis n'y publient aucun port.
+#   Ports sur 127.0.0.1 seulement : 80/443 (Caddy, https://statpulse.localhost), 2222 (SSH).
+# - remplaçants des services extérieurs, à adresse fixe : les conteneurs de la production, dans
+#   le Docker du VPS, ne résolvent pas les noms de ce réseau, leurs adresses sont donc des IP
+#   (.env du VPS, écrit par rehearsal.sh).
+#     10.89.0.20 mailpit     SMTP (1025) ; boîte de réception : http://127.0.0.1:8025
+#     10.89.0.21 minio       stockage S3 des sauvegardes (9000) ; console : http://127.0.0.1:9001
+#     10.89.0.30 api-sports  simulateur du plan Pro (tools/mock-api-sports) ; pilotage : 8088
+#     10.89.0.31 github      publication des hashes dans un dépôt Git local ; 8090
+#     10.89.0.32 heartbeat   battements de cœur (Healthchecks / UptimeRobot) ; 8091
+name: statpulse-rehearsal
+
+x-standin: &standin
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  vps:
+    build:
+      context: rehearsal
+      dockerfile: vps.Dockerfile
+    image: statpulse-rehearsal-vps:dev
+    hostname: statpulse-vps
+    # systemd et Docker dans le conteneur : privilégié, groupes de contrôle à lui
+    privileged: true
+    cgroup: private
+    tmpfs: [/run, /run/lock]
+    stop_signal: SIGRTMIN+3
+    stop_grace_period: 60s
+    volumes:
+      # données de Docker hors de la couche du conteneur (overlay sur overlay impossible)
+      - vps_docker:/var/lib/docker
+      - vps_containerd:/var/lib/containerd
+    extra_hosts:
+      # registre de production injoignable : deploy.sh met en service les images de la version
+      # chargées dans le VPS (rehearsal.sh images), sans aucun appel à ghcr.io
+      - "ghcr.io:127.0.0.1"
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
+      - "127.0.0.1:2222:22"
+    networks:
+      rehearsal: { ipv4_address: 10.89.0.10 }
+
+  mailpit:
+    <<: *standin
+    image: axllent/mailpit:v1.27.1
+    environment:
+      MP_MAX_MESSAGES: "5000"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports: ["127.0.0.1:8025:8025"]
+    networks:
+      rehearsal: { ipv4_address: 10.89.0.20 }
+
+  minio:
+    <<: *standin
+    # MinIO construit depuis ses sources (les images minio/minio ne sont plus publiques) ; seul
+    # « latest » est diffusé, figé ici par son empreinte (RELEASE.2026-12-21T00-09-29Z)
+    image: chainguard/minio@sha256:e8f093ed06f689c29bc6eb714971b0ccbf9134b564a8dea129df3d7acfad55ab
+    command: [server, /data, --console-address, ":9001"]
+    user: "65532"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?rehearsal.sh up}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?rehearsal.sh up}
+    volumes:
+      - minio_data:/data
+    ports: ["127.0.0.1:9001:9001"]
+    networks:
+      rehearsal: { ipv4_address: 10.89.0.21 }
+
+  api-sports:
+    <<: *standin
+    build:
+      context: ..
+      dockerfile: tools/mock-api-sports/Dockerfile
+    image: statpulse-mock-api-sports:dev
+    environment:
+      # vide : fixtures synthétiques de l'image ; /source : réponses réelles du plan gratuit,
+      # montées en lecture seule depuis le poste (jamais copiées dans le dépôt)
+      MOCK_API_SPORTS_SOURCE: ${MOCK_API_SPORTS_SOURCE:-}
+      MOCK_API_SPORTS_SHIFT_YEARS: ${MOCK_API_SPORTS_SHIFT_YEARS:-auto}
+      MOCK_API_SPORTS_NOW: ${MOCK_API_SPORTS_NOW:-}
+      MOCK_API_SPORTS_SPEED: ${MOCK_API_SPORTS_SPEED:-1}
+    volumes:
+      - ${MOCK_API_SPORTS_SOURCE_DIR:-./rehearsal/no-source}:/source:ro
+    ports: ["127.0.0.1:8088:8080"]
+    networks:
+      rehearsal: { ipv4_address: 10.89.0.30 }
+
+  github:
+    <<: *standin
+    build:
+      context: ..
+      dockerfile: tools/rehearsal-standins/Dockerfile
+    image: statpulse-rehearsal-standins:dev
+    command: [github]
+    volumes:
+      - ledger_repos:/data/ledger
+    ports: ["127.0.0.1:8090:8090"]
+    networks:
+      rehearsal: { ipv4_address: 10.89.0.31 }
+
+  heartbeat:
+    <<: *standin
+    # même image que github, construite une seule fois par ce service-là
+    image: statpulse-rehearsal-standins:dev
+    pull_policy: never
+    command: [heartbeat]
+    environment:
+      HEARTBEAT_SMTP_HOST: 10.89.0.20
+      HEARTBEAT_SMTP_PORT: "1025"
+      HEARTBEAT_ALERT_FROM: surveillance@statpulse.localhost
+      HEARTBEAT_ALERT_TO: alertes@statpulse.localhost
+      # comme sur le service réel : worker muet 15 min, aucune sauvegarde réussie depuis 25 h
+      HEARTBEAT_TIMEOUTS: ${HEARTBEAT_TIMEOUTS:-worker=900,backup=90000}
+    ports: ["127.0.0.1:8091:8091"]
+    depends_on: [mailpit]
+    networks:
+      rehearsal: { ipv4_address: 10.89.0.32 }
+
+networks:
+  rehearsal:
+    ipam:
+      config:
+        - subnet: 10.89.0.0/24
+
+volumes:
+  vps_docker:
+  vps_containerd:
+  minio_data:
+  ledger_repos:

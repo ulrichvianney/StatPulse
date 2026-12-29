@@ -5,6 +5,9 @@ description = "StatPulse : worker Celery"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "celery>=5.7.0",
+    # importé par le transport Redis de kombu 5.7 sans être déclaré : absent de l'image (seul
+    # pytest l'apporte en développement), le worker ne démarrait pas (répétition locale)
+    "packaging>=24.0",
     "redis>=8.2.1",
     "statpulse-core",
     "statpulse-engine",

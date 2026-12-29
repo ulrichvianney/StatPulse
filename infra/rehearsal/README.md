@@ -1,0 +1,72 @@
+# Répétition générale locale
+
+La production complète tourne sur le poste de développement, sans rien acheter ni déployer
+(phase 6 bis). Les scénarios et leurs sorties seront décrits dans
+`docs/exploitation/repetition.md` (issue #113).
+
+## Ce qui est réel, ce qui est remplacé
+
+| Production | Répétition |
+| --- | --- |
+| VPS Ubuntu 24.04 | conteneur `vps` (Ubuntu 24.04, systemd, sshd), préparé par `infra/server/bootstrap.sh` tel quel |
+| `compose.prod.yml`, `Caddyfile`, `infra/server/*.sh` | identiques, déposés par la commande imposée `ssh-gate.sh` |
+| Images construites par la CI, tirées de ghcr.io | mêmes Dockerfiles et mêmes options de build, chargées dans le Docker du VPS (ghcr.io injoignable : `deploy.sh` prend les images locales) |
+| Let's Encrypt | autorité locale de Caddy pour `*.localhost`, racine créée par `rehearsal.sh bootstrap` |
+| API-Sports (plan Pro) | `tools/mock-api-sports` |
+| Dépôt GitHub public des hashes | `tools/rehearsal-standins` (`github`) : un vrai dépôt Git local |
+| Healthchecks.io / UptimeRobot | `tools/rehearsal-standins` (`heartbeat`) : alertes envoyées à Mailpit |
+| SMTP (Brevo, Resend…) | Mailpit |
+| Stockage S3 des sauvegardes | MinIO |
+
+Seules quatre variables du `.env` sont propres à la répétition : `API_SPORTS_BASE_URL`,
+`API_SPORTS_MEDIA_URL` et `LEDGER_PUBLISH_API_URL`, qui pointent vers les remplaçants, et
+`STATPULSE_REHEARSAL=true`, sans laquelle l'application refuse ces hôtes remplacés en
+production. Les adresses des
+remplaçants sont des IP fixes (`10.89.0.0/24`) : les conteneurs qui tournent dans le Docker du
+VPS ne résolvent pas les noms du réseau de la répétition.
+
+## Utilisation
+
+Depuis la racine du dépôt, dans Git Bash (Windows) ou sous Linux, avec Docker démarré :
+
+```bash
+infra/rehearsal/rehearsal.sh up                     # remplaçants et VPS
+infra/rehearsal/rehearsal.sh bootstrap              # bootstrap.sh, puis .env et backup.env
+infra/rehearsal/rehearsal.sh images v0.1.0-rehearsal.1
+infra/rehearsal/rehearsal.sh deploy v0.1.0-rehearsal.1
+infra/rehearsal/rehearsal.sh vps server/compose.sh exec api statpulse ledger verify
+infra/rehearsal/rehearsal.sh status                 # adresses utiles
+infra/rehearsal/rehearsal.sh down                   # arrêt, données gardées
+infra/rehearsal/rehearsal.sh reset --yes            # tout effacer (clés gardées)
+```
+
+Avec les réponses réelles du plan gratuit (jamais dans le dépôt), au moment de `up` :
+
+```bash
+MOCK_API_SPORTS_SOURCE_DIR="C:/Users/<vous>/Downloads/Pronostic/api_cache" infra/rehearsal/rehearsal.sh up
+```
+
+Secrets, clés SSH et clés age privées : `STATPULSE_REHEARSAL_HOME` (par défaut
+`~/.statpulse-rehearsal`). Le script refuse un dossier situé dans le dépôt. Les secrets de
+l'application (`.env`) sont tirés dans le VPS, comme sur le serveur.
+
+Adresses : <https://statpulse.localhost>, <https://api.statpulse.localhost/health>, Mailpit
+<http://127.0.0.1:8025>, console MinIO <http://127.0.0.1:9001>. Pour un navigateur, la racine
+de l'autorité locale est dans `$STATPULSE_REHEARSAL_HOME/caddy-root.crt`. Avec Playwright, un
+profil temporaire et `ignoreHTTPSErrors` suffisent.
+
+## Écarts connus avec la production
+
+- `bootstrap.sh` tourne sans terminal : le compte `deploy` n'a pas de mot de passe sudo, et
+  les commandes d'administration passent par `rehearsal.sh root`. Pas de fichier d'échange
+  (`SWAP_SIZE=0`) ni de redémarrage automatique.
+- L'étape `login` du workflow (jeton ghcr.io) est sautée : le registre n'est pas joignable.
+- Le compte MinIO est celui d'administration ; en production, la clé d'accès S3 n'a pas le
+  droit de créer de bucket.
+- Les remplaçants sont joints en HTTP et en SMTP sans TLS ni authentification
+  (`SMTP_STARTTLS=false`). En production, tout passe en HTTPS et le SMTP utilise STARTTLS.
+- Les clés age sont tirées dans un conteneur jetable sans réseau (`alpine` + `age`), hors du
+  VPS. En production, l'exploitant les tire sur son poste.
+- Le conteneur `vps` est privilégié, ce qu'exigent systemd et Docker. Il a donc accès au noyau
+  de la machine virtuelle de Docker Desktop. Rien ne limite sa mémoire ni son processeur : les
+  ressources sont celles de Docker Desktop, pas celles de l'offre de VPS visée.
