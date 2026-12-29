@@ -13,8 +13,16 @@ RUN apt-get update -q \
     && rm -rf /var/lib/apt/lists/* \
     # l'image ubuntu interdit à apt de démarrer les services qu'il installe : un VPS, non
     && rm -f /usr/sbin/policy-rc.d \
-    # identité de la machine tirée au premier démarrage, comme une image de VPS neuve
-    && : >/etc/machine-id
+    # identité de la machine et clés d'hôte SSH tirées au premier démarrage, comme sur une
+    # image de VPS neuve (jamais les mêmes d'un VPS de répétition à l'autre)
+    && : >/etc/machine-id \
+    && rm -f /etc/ssh/ssh_host_* \
+    && printf '%s\n' '[Unit]' 'Description=Clés d hôte SSH (premier démarrage)' \
+        'Before=ssh.service ssh.socket' 'ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key' \
+        '[Service]' 'Type=oneshot' 'ExecStart=/usr/bin/ssh-keygen -A' \
+        '[Install]' 'WantedBy=multi-user.target' \
+        >/etc/systemd/system/statpulse-ssh-hostkeys.service \
+    && systemctl enable statpulse-ssh-hostkeys.service
 
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

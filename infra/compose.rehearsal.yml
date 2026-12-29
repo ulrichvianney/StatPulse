@@ -99,7 +99,7 @@ services:
 
   github:
     <<: *standin
-    build: &standins
+    build:
       context: ..
       dockerfile: tools/rehearsal-standins/Dockerfile
     image: statpulse-rehearsal-standins:dev
@@ -112,8 +112,9 @@ services:
 
   heartbeat:
     <<: *standin
-    build: *standins
+    # même image que github, construite une seule fois par ce service-là
     image: statpulse-rehearsal-standins:dev
+    pull_policy: never
     command: [heartbeat]
     environment:
       HEARTBEAT_SMTP_HOST: 10.89.0.20

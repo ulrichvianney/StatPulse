@@ -52,6 +52,14 @@ compose() {
 tty_flag() { [[ -t 0 && -t 1 ]] && printf -- '-it' || printf -- '-T'; }
 as_root() { compose exec -T vps "$@"; }
 as_deploy() { compose exec -T -u deploy -w /opt/statpulse vps "$@"; }
+AGE_IMAGE=statpulse-rehearsal-age:dev
+age_tool() { # age dans un conteneur jetable, sans réseau, hors du VPS
+  if ! docker image inspect "$AGE_IMAGE" >/dev/null 2>&1; then
+    printf 'FROM alpine:3.21\nRUN apk add --no-cache age\nUSER 65532\n' |
+      docker build -q -t "$AGE_IMAGE" - >/dev/null
+  fi
+  docker run --rm -i --network none "$AGE_IMAGE" "$@"
+}
 
 wait_vps() {
   local state _
@@ -70,11 +78,14 @@ wait_vps() {
 # ------------------------------------------------------------------------------------------ up
 cmd_up() {
   if [[ ! -f "$STACK_ENV" ]]; then
-    printf 'MINIO_ROOT_USER=statpulse-rehearsal\nMINIO_ROOT_PASSWORD=%s\n' "$(rand 24)" >"$STACK_ENV"
-    chmod 600 "$STACK_ENV" 2>/dev/null || true
+    local password
+    password="$(rand 24)"
+    (umask 077 && printf 'MINIO_ROOT_USER=statpulse-rehearsal\nMINIO_ROOT_PASSWORD=%s\n' "$password" >"$STACK_ENV")
   fi
   if [[ -n "${MOCK_API_SPORTS_SOURCE_DIR:-}" ]]; then
     [[ -d "$MOCK_API_SPORTS_SOURCE_DIR" ]] || die "MOCK_API_SPORTS_SOURCE_DIR introuvable"
+    # chemin absolu : Compose résoudrait un chemin relatif depuis infra/, pas depuis ici
+    MOCK_API_SPORTS_SOURCE_DIR="$(cd "$MOCK_API_SPORTS_SOURCE_DIR" && pwd -P)"
     inside_repo "$MOCK_API_SPORTS_SOURCE_DIR" && die "données du fournisseur interdites dans le dépôt"
     MOCK_API_SPORTS_SOURCE_DIR="$(host_path "$MOCK_API_SPORTS_SOURCE_DIR")"
     export MOCK_API_SPORTS_SOURCE_DIR MOCK_API_SPORTS_SOURCE=/source
@@ -107,8 +118,10 @@ cmd_bootstrap() {
     vps bash /root/infra-server/bootstrap.sh
 
   # empreinte de la clé d'hôte lue sur la machine elle-même (DEPLOY_KNOWN_HOSTS de la CI)
-  printf '[127.0.0.1]:2222 %s\n' "$(as_root cat /etc/ssh/ssh_host_ed25519_key.pub | tr -d '\r')" \
-    >"$HOME_R/known_hosts"
+  local hostkey
+  hostkey="$(as_root cat /etc/ssh/ssh_host_ed25519_key.pub | tr -d '\r')"
+  [[ "$hostkey" == "ssh-ed25519 "* ]] || die "clé d'hôte SSH du VPS illisible"
+  printf '[127.0.0.1]:2222 %s\n' "$hostkey" >"$HOME_R/known_hosts"
 
   step "Autorité de certification locale de Caddy (https://*.localhost)"
   # Caddy émet lui-même les certificats des domaines .localhost (autorité « local ») ; sa racine
@@ -137,14 +150,19 @@ SH
   as_root cat /usr/local/share/ca-certificates/statpulse-rehearsal.crt | tr -d '\r' >"$HOME_R/caddy-root.crt"
 
   step "Clés age (privées sur ce poste, publiques sur le serveur)"
+  # tirées dans un conteneur jetable, jamais sur le « serveur » (comme sur le poste de l'exploitant)
+  local recipients="" public key
   for k in age age-secours; do
-    if [[ ! -s "$HOME_R/keys/$k.key" ]]; then
-      as_root age-keygen 2>/dev/null | tr -d '\r' >"$HOME_R/keys/$k.key"
-      chmod 600 "$HOME_R/keys/$k.key" 2>/dev/null || true
+    key="$HOME_R/keys/$k.key"
+    if [[ ! -s "$key" ]]; then
+      (umask 077 && age_tool age-keygen | tr -d '\r' >"$key.tmp")
+      grep -q '^AGE-SECRET-KEY-' "$key.tmp" || { rm -f "$key.tmp"; die "age-keygen a échoué"; }
+      mv "$key.tmp" "$key"
     fi
+    public="$(age_tool age-keygen -y <"$key" | tr -d '\r')"
+    [[ "$public" == age1* ]] || die "clé publique age illisible ($k)"
+    recipients="${recipients:+$recipients }$public"
   done
-  local recipients
-  recipients="$(as_root age-keygen -y <"$HOME_R/keys/age.key" | tr -d '\r') $(as_root age-keygen -y <"$HOME_R/keys/age-secours.key" | tr -d '\r')"
 
   step ".env et backup.env de répétition (valeurs aléatoires tirées dans le VPS)"
   # shellcheck disable=SC1090
@@ -157,7 +175,8 @@ rand() { openssl rand -hex 32; }
 merge() { # merge FICHIER : NOM=valeur lus sur l'entrée standard, remplacés ou ajoutés
   local file=$1 tmp
   tmp="$(mktemp)"
-  awk 'NR == FNR { i = index($0, "="); v[substr($0, 1, i - 1)] = substr($0, i + 1); next }
+  awk 'NR == FNR && !index($0, "=") { next }
+       NR == FNR { i = index($0, "="); v[substr($0, 1, i - 1)] = substr($0, i + 1); next }
        { i = index($0, "="); k = i ? substr($0, 1, i - 1) : "" }
        k in v { print k "=" v[k]; delete v[k]; next }
        { print }
@@ -308,7 +327,7 @@ main() {
       rm -f "$HOME_R/known_hosts" "$HOME_R/caddy-root.crt"
       echo "pile effacée (clés et stack.env gardés dans $HOME_R)"
       ;;
-    *) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
+    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
   esac
 }
 main "$@"

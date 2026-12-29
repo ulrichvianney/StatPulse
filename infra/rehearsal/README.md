@@ -1,7 +1,8 @@
 # Répétition générale locale
 
 La production complète tourne sur le poste de développement, sans rien acheter ni déployer
-(phase 6 bis). Les scénarios et leurs sorties sont dans `docs/exploitation/repetition.md`.
+(phase 6 bis). Les scénarios et leurs sorties seront décrits dans
+`docs/exploitation/repetition.md` (issue #113).
 
 ## Ce qui est réel, ce qui est remplacé
 
@@ -62,3 +63,10 @@ profil temporaire et `ignoreHTTPSErrors` suffisent.
 - L'étape `login` du workflow (jeton ghcr.io) est sautée : le registre n'est pas joignable.
 - Le compte MinIO est celui d'administration ; en production, la clé d'accès S3 n'a pas le
   droit de créer de bucket.
+- Les remplaçants sont joints en HTTP et en SMTP sans TLS ni authentification
+  (`SMTP_STARTTLS=false`). En production, tout passe en HTTPS et le SMTP utilise STARTTLS.
+- Les clés age sont tirées dans un conteneur jetable sans réseau (`alpine` + `age`), hors du
+  VPS. En production, l'exploitant les tire sur son poste.
+- Le conteneur `vps` est privilégié, ce qu'exigent systemd et Docker. Il a donc accès au noyau
+  de la machine virtuelle de Docker Desktop. Rien ne limite sa mémoire ni son processeur : les
+  ressources sont celles de Docker Desktop, pas celles de l'offre de VPS visée.

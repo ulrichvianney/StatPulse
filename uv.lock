@@ -1184,7 +1184,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "celery", specifier = ">=5.7.0" },
-    { name = "packaging", specifier = ">=26.4" },
+    { name = "packaging", specifier = ">=24.0" },
     { name = "redis", specifier = ">=8.2.1" },
     { name = "statpulse-core", editable = "packages/py/core" },
     { name = "statpulse-engine", editable = "packages/py/engine" },
