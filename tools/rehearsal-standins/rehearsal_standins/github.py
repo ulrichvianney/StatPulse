@@ -198,7 +198,10 @@ def make_handler(repos: LedgerRepos) -> type[BaseHTTPRequestHandler]:
         def do_PUT(self) -> None:  # noqa: N802
             # corps lu d'abord : une réponse d'erreur laisse la connexion propre pour la suite
             try:
-                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:  # rfile.read(-1) attendrait la fin du flux
+                    raise ValueError(length)
+                raw = self.rfile.read(length)
             except ValueError:
                 self.close_connection = True
                 self._json(400, {"message": "Problems parsing JSON"})

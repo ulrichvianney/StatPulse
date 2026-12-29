@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import shutil
 import subprocess
 import threading
@@ -92,6 +93,27 @@ def test_owner_and_repository_cannot_escape_the_root(standin: tuple[str, Path]) 
     assert not (root.parent / "evil").exists()
     log = httpx.get(base + "/__standin/log", params={"repo": "../.."})
     assert log.json() == []
+    # httpx normalise « .. » : la défense elle-même est vérifiée sans client HTTP
+    repos = LedgerRepos(root)
+    for owner, name in (("..", "evil"), ("o", ".."), (".", "x"), ("o", "r/../..")):
+        with pytest.raises(ValueError):
+            repos.repo(owner, name, create=True)
+        with pytest.raises(ValueError):
+            repos.read(owner, name, "a.json")
+    assert not (root.parent / "evil").exists()
+    # chemin brut, sans normalisation, jusqu'au serveur
+    host, port = base.removeprefix("http://").split(":")
+    conn = http.client.HTTPConnection(host, int(port), timeout=5)
+    conn.request("PUT", "/repos/o/r/contents/../../../x", body=b"{}", headers=auth)
+    assert conn.getresponse().status in (404, 422)
+    conn.close()
+    conn = http.client.HTTPConnection(host, int(port), timeout=5)
+    conn.putrequest("PUT", "/repos/o/r/contents/a.json")
+    conn.putheader("Authorization", "Bearer x")
+    conn.putheader("Content-Length", "-1")
+    conn.endheaders()
+    assert conn.getresponse().status == 400  # refusé, sans bloquer le fil
+    conn.close()
 
 
 def test_failed_commit_leaves_no_file_and_bad_bodies_answer(standin: tuple[str, Path]) -> None:
