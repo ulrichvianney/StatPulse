@@ -49,8 +49,11 @@ télécharger depuis la page de la build). Une build Release locale sous Windows
 la compilation C++ dépasse la limite de 260 caractères des chemins (ninja 1.10 du SDK Android)
 avec les dossiers de pnpm, même raccourcis.
 
-`eas credentials` lit la configuration sur le poste sans charger les variables d'EAS : pour les
-variantes preview et production, définir d'abord `EXPO_PUBLIC_API_URL` (https) dans le terminal.
+`eas credentials` lit la configuration sur le poste avec l'`env` du profil, mais sans les
+variables de l'environnement EAS (onglet « Environment variables ») : pour les variantes preview
+et production, définir d'abord `EXPO_PUBLIC_API_URL` dans le terminal (PowerShell :
+`$env:EXPO_PUBLIC_API_URL = "https://…"`). Toute URL https convient : elle n'entre pas dans les
+identifiants.
 Les profils n'ont pas de `channel` : le projet n'utilise pas EAS Update (`expo-updates`), chaque
 version passe par une build et par les stores. Si `eas build` propose d'installer
 `expo-updates`, répondre non.
