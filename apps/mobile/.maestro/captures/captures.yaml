@@ -3,8 +3,8 @@
 # example.org, pays SN) est créé pour l'écran Compte, puis supprimé.
 # Variables : APP_ID ; DEV_SERVER (client de développement) ; DAY, jour avec des pronostics
 # publiés (AAAA-MM-JJ, choisi dans le calendrier) ; LANG, langue des captures (FR ou EN) ; SHOTS,
-# chemin des fichiers sans extension, hors du dépôt (par exemple C:/captures/fr), complété par
-# « -1-matchs.png »… Lancement : README de ce dossier.
+# début du nom des fichiers (fr ou en), complété par « -1-matchs.png »…, écrits dans le dossier
+# --test-output-dir de Maestro. Lancement : captures/run.sh (voir le README des parcours).
 appId: ${APP_ID}
 name: Captures des stores
 ---
@@ -13,17 +13,21 @@ name: Captures des stores
 - runFlow: ../common/launch.yaml
 - tapOn:
     id: onboarding-skip
-# langue des captures : le bouton affiche l'autre langue (« EN » quand l'app est en français)
+# langue des captures : le bouton affiche l'autre langue (« EN » quand l'app est en français) ;
+# son libellé d'accessibilité masque ce texte, d'où la recherche par texte seul (formulaire de
+# connexion fermé : aucun autre « FR » ni « EN » à l'écran)
 - tapOn:
     id: tab-account
+- scrollUntilVisible:
+    element:
+      id: language-toggle
+    direction: DOWN
+    centerElement: true
 - runFlow:
     when:
-      visible:
-        id: language-toggle
-        text: ${LANG}
+      visible: ${LANG}
     commands:
-      - tapOn:
-          id: language-toggle
+      - tapOn: ${LANG}
 # 1. matchs du jour choisi
 - tapOn:
     id: tab-matches
@@ -33,6 +37,14 @@ name: Captures des stores
     visible:
       id: calendar
     timeout: 10000
+# jour du mois suivant (calendrier ouvert sur le mois en cours)
+- runFlow:
+    when:
+      notVisible:
+        id: calendar-${DAY}
+    commands:
+      - tapOn:
+          id: calendar-next
 - tapOn:
     id: calendar-${DAY}
 - extendedWaitUntil:
@@ -43,34 +55,34 @@ name: Captures des stores
     id: demo-banner
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOTS}-1-matchs
-# 2 à 4. fiche d'un match à l'analyse gratuite (complète sans compte)
+# 2 à 4. fiche d'un match à l'analyse gratuite (complète sans compte) ; le score le plus
+# probable n'est affiché qu'avant le match (après : le score final)
 - tapOn:
     id: access-discovery
 - extendedWaitUntil:
     visible:
-      id: most-likely-score
+      id: probabilities
     timeout: 20000
 - assertNotVisible:
     id: demo-banner
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOTS}-2-probabilites
-- scrollUntilVisible:
-    element:
+- tapOn:
+    id: tab-why
+- extendedWaitUntil:
+    visible:
       id: factors
-    direction: DOWN
-    centerElement: true
+    timeout: 10000
+- waitForAnimationToEnd
 - takeScreenshot: ${SHOTS}-3-pourquoi
-- runFlow:
-    when:
-      visible:
-        id: absences
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: absences
-          direction: DOWN
-          centerElement: true
-      - takeScreenshot: ${SHOTS}-4-absences
+- tapOn:
+    id: tab-absences
+- extendedWaitUntil:
+    visible:
+      id: absences
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ${SHOTS}-4-absences
 - back
 # 5. track record (message de volume insuffisant gardé tel quel avant 200 matchs réglés)
 - tapOn:
@@ -98,6 +110,11 @@ name: Captures des stores
 # 7. compte d'un utilisateur inscrit (compte jetable) : réglages des notifications
 - tapOn:
     id: tab-account
+# l'écran est resté en bas depuis le choix de la langue
+- scrollUntilVisible:
+    element:
+      id: auth-register
+    direction: UP
 - tapOn:
     id: auth-register
 - tapOn:
@@ -106,10 +123,19 @@ name: Captures des stores
 - tapOn:
     id: password
 - inputText: ${output.password}
+# écran de 1920 px : le clavier couvre la date de naissance
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: birth-date
+    direction: DOWN
 - tapOn:
     id: birth-date
 - inputText: "15/06/1990"
 - hideKeyboard
+- scrollUntilVisible:
+    element: "SN"
+    direction: DOWN
 - tapOn: "SN"
 - scrollUntilVisible:
     element:
@@ -118,10 +144,12 @@ name: Captures des stores
 - tapOn:
     id: auth-submit
 - runFlow: ../common/dismiss-password-prompt.yaml
-- extendedWaitUntil:
-    visible:
+# compte créé : l'écran reste défilé vers le bas, le profil est plus haut
+- scrollUntilVisible:
+    element:
       id: profile
-    timeout: 20000
+    direction: UP
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: notification-settings
@@ -137,7 +165,9 @@ name: Captures des stores
     id: delete-start
 - tapOn:
     id: delete-confirm
-- extendedWaitUntil:
-    visible:
-      id: auth-submit
-    timeout: 20000
+# formulaire d'inscription de retour, l'écran défilé selon la langue : on remonte à ses onglets
+- scrollUntilVisible:
+    element:
+      id: auth-register
+    direction: UP
+    timeout: 30000

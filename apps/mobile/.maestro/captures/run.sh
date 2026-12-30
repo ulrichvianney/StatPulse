@@ -25,8 +25,12 @@ mkdir -p "$OUT"
 case "$(cd "$OUT" && pwd)/" in
   "$REPO"/*) echo "le dossier des captures doit être hors du dépôt" >&2; exit 2 ;;
 esac
-# chemin Windows (D:/…) sous Git Bash, pour Maestro et Node
+# chemin Windows (D:/…) sous Git Bash, pour Maestro et Node ; le lanceur de Maestro sous Windows
+# coupe les arguments aux espaces
 OUT=$(cd "$OUT" && (pwd -W 2> /dev/null || pwd))
+case "$OUT" in
+  *" "*) echo "le chemin du dossier des captures ne doit pas contenir d'espace (Maestro) : $OUT" >&2; exit 2 ;;
+esac
 
 restore() {
   adb shell wm size reset || true
@@ -50,11 +54,15 @@ demo notifications -e visible false
 
 for LANG_CODE in FR EN; do
   lower=$(echo "$LANG_CODE" | tr '[:upper:]' '[:lower:]')
-  "$MAESTRO" test \
+  # Maestro écrit les captures dans <dossier de sortie>/<nom du parcours>/takeScreenshot/ :
+  # noms relatifs (fr-…, en-…), copiés ensuite à la racine du dossier
+  "$MAESTRO" test --test-output-dir "$OUT/maestro" --debug-output "$OUT/maestro" \
     -e APP_ID="$APP_ID" -e DEV_SERVER=http://localhost:8081 \
-    -e DAY="$DAY" -e LANG="$LANG_CODE" -e SHOTS="$OUT/$lower" \
+    -e DAY="$DAY" -e LANG="$LANG_CODE" -e SHOTS="$lower" \
     "$HERE/captures.yaml"
 done
+
+find "$OUT/maestro" -path "*/takeScreenshot/*.png" -exec cp {} "$OUT/" \;
 
 cd "$REPO"
 pnpm store:prereview --captures "$OUT"
