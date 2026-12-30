@@ -2,7 +2,7 @@
 import { deflateRawSync, deflateSync, inflateSync } from "node:zlib";
 
 import { BETTING_WORDS, STORE_WORDS, withoutClubNames } from "../test/forbidden-words.ts";
-import { type Apk, checkApk, unzip } from "./android.ts";
+import { type Apk, bundleHosts, checkApk, unzip } from "./android.ts";
 import { checkCaptures, playFormat, pngInfo, toRgb } from "./captures.ts";
 import { renderReport, summary, type Finding } from "./findings.ts";
 import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
@@ -253,6 +253,18 @@ describe("build Android", () => {
     expect(f.list.filter((x) => x.level === "warning").map((x) => x.message)).toEqual([
       "aucune clé SDK RevenueCat Android (goog_…) dans le bundle : la build n'aura pas d'achats",
     ]);
+  });
+
+  it("relève les hôtes HTTPS du bundle et refuse un service de suivi non déclaré", () => {
+    const bundle = `${good.bundle};a="https://API.RevenueCat.com/v1";b='https://reactnative.dev/docs';c=\`https://www.google-analytics.com/g/collect\`;d="https://o1.ingest.sentry.io:443/api"`;
+    expect(bundleHosts(bundle)).toEqual(["api.revenuecat.com", "api.statpulse.example", "o1.ingest.sentry.io", "reactnative.dev", "www.google-analytics.com"]);
+    const f = checkApk({ ...good, bundle }, { package: pkg });
+    expect(errors(f.list)).toEqual([
+      "service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : o1.ingest.sentry.io, www.google-analytics.com",
+    ]);
+    const clean = checkApk(good, { package: pkg }).list.map((x) => x.message);
+    expect(clean).toContain("aucun service de statistiques, de publicité ni de rapports de plantage parmi les 1 hôte(s) HTTPS du bundle");
+    expect(clean).toContain("hôtes HTTPS cités par le bundle : api.statpulse.example");
   });
 });
 

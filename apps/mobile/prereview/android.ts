@@ -60,6 +60,16 @@ export type Apk = {
   appConfig: { extra?: { variant?: string } } | null;
 };
 
+/** Statistiques, publicité, attribution, rapports de plantage : déclarés absents (questionnaires.md). */
+const TRACKING_HOSTS =
+  /(?:^|\.)(?:google-analytics\.com|app-measurement\.com|firebase-settings\.crashlytics\.com|crashlytics\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|admob\.com|sentry\.io|bugsnag\.com|amplitude\.com|segment\.(?:io|com)|mixpanel\.com|appsflyer\.com|adjust\.com|branch\.io|graph\.facebook\.com|connect\.facebook\.net|onesignal\.com|braze\.com|clevertap\.com|datadoghq\.com|newrelic\.com|hotjar\.com)$/;
+const HTTPS_HOST = /\bhttps:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(?=[/:"'`\s]|$)/gi;
+
+/** Hôtes HTTPS cités par le bundle JavaScript (l'API, RevenueCat, Expo, liens de documentation…). */
+export function bundleHosts(bundle: string): string[] {
+  return [...new Set([...bundle.matchAll(HTTPS_HOST)].map((m) => m[1].toLowerCase()))].sort();
+}
+
 const DEV_URL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(?::\d+)?[^\s"'\\]*/g;
 const TEST_KEYS = /\b(?:test_[A-Za-z0-9]{16,}|sk_[A-Za-z0-9]{16,}|strp_[A-Za-z0-9]{16,})\b/g;
 
@@ -85,6 +95,15 @@ export function checkApk(apk: Apk, expected: { package: string }): Findings {
   f.check(devUrls.length === 0, `aucune URL de développement dans le bundle${devUrls.length ? ` : ${devUrls.join(", ")}` : ""}`);
   const keys = [...new Set(apk.bundle.match(TEST_KEYS) ?? [])];
   f.check(keys.length === 0, `aucune clé de test ou secrète dans le bundle${keys.length ? ` : ${keys.length} trouvée(s)` : ""}`);
+  const hosts = bundleHosts(apk.bundle);
+  const tracking = hosts.filter((h) => TRACKING_HOSTS.test(h));
+  f.check(
+    tracking.length === 0,
+    tracking.length
+      ? `service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : ${tracking.join(", ")}`
+      : `aucun service de statistiques, de publicité ni de rapports de plantage parmi les ${hosts.length} hôte(s) HTTPS du bundle`,
+  );
+  if (hosts.length) f.ok(`hôtes HTTPS cités par le bundle : ${hosts.join(", ")}`);
   if (!/\bgoog_[A-Za-z0-9]{10,}/.test(apk.bundle)) {
     f.warn("aucune clé SDK RevenueCat Android (goog_…) dans le bundle : la build n'aura pas d'achats");
   }
