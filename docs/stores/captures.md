@@ -35,6 +35,15 @@ Règles : pas de texte ajouté qui promette un résultat ; pas de cote, de logo 
 d'opérateur de paris ; pas d'emoji. Une légende courte par capture est possible (« Comprendre
 chaque match », « Un historique vérifiable »…), dans la même règle de vocabulaire que les fiches.
 
+## Générer les captures Android
+
+`apps/mobile/.maestro/captures/run.sh <dossier hors du dépôt> <jour>` fait les captures 1 à 7 sur
+l'émulateur, en français puis en anglais, contre l'API de la répétition en mode production. Il
+prépare aussi l'appareil comme décrit ci-dessous, puis lance `pnpm store:prereview --captures`,
+qui vérifie les formats de Google Play et copie les captures en PNG 24 bits (sans couche alpha)
+dans `<dossier>/play`. Prérequis et commandes : `apps/mobile/.maestro/README.md`. La capture VIP
+demande un build relié au store (formules et prix réels) : elle se refait avec le build de test.
+
 ## Préparer l'appareil
 
 - Android : barre d'état propre avec le mode démo du système
