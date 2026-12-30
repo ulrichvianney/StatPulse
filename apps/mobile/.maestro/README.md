@@ -10,6 +10,7 @@ locale en mode démo.
 | `03-avis.yaml` | Inscription, Compte → Donner un avis : message vide refusé, envoi confirmé, suppression du compte jetable. |
 | `04-jours-calendrier.yaml` | Barre des jours (demain, retour à aujourd'hui), calendrier (jours avec matchs marqués, changement de mois, jour choisi, fermeture), logo ou initiales des clubs. |
 | `achats/achats-faux-sdk.yaml` | Achat annulé, paiement en attente, achat annuel (VIP accordé par le serveur), résiliation (VIP gardé), expiration (plus de VIP), rien à restaurer, achat mensuel, restauration sur un second compte (transfert). |
+| `captures/captures.yaml` | Captures des stores (`docs/stores/captures.md`) contre l'API de la répétition : matchs d'un jour, fiche (probabilités, pourquoi, absences), track record, VIP si le store affiche les formules, compte jetable (notifications), supprimé ensuite. Lancé par `captures/run.sh`. |
 | `pays-de-lancement/pays-pages-legales-absences.yaml` | Motifs d'absence traduits, motif inconnu gardé tel quel ; inscription limitée aux pays de lancement CI, SN, CM (sans saisie libre) ; confidentialité avec les dispositions du Sénégal ; suppression du compte jetable. |
 
 ## Lancer (PowerShell)
@@ -77,6 +78,26 @@ npx expo start --dev-client
 maestro test -e APP_ID=app.statpulseafro.mobile.dev -e DEV_SERVER=http://localhost:8081 `
   -e STANDIN=http://localhost:8092 .maestro/achats/achats-faux-sdk.yaml
 ```
+
+Le parcours `captures/` se lance par son script (Git Bash), en français puis en anglais, contre
+l'API de la répétition en mode production : pas de bandeau « Démo », données de la répétition.
+Le relais `infra/rehearsal/api-relay.cjs` expose cette API en HTTP sur le port 8096 de la boucle
+locale (l'émulateur ne connaît ni `api.statpulse.localhost` ni l'autorité de Caddy). Le script
+règle l'écran à 1080 × 1920 (format accepté par Google Play) et la barre d'état (mode démo du
+système), puis rétablit l'émulateur et lance `pnpm store:prereview --captures`, qui contrôle les
+formats et copie les captures en PNG 24 bits dans `<dossier>/play`. Le dossier doit être hors du
+dépôt, et son chemin sans espace (le lanceur de Maestro sous Windows coupe les arguments aux
+espaces). Si le parcours s'arrête entre l'inscription et la suppression, le compte jetable
+(`e2e-…@example.org`) reste dans la base de la répétition : le supprimer depuis l'app.
+
+```bash
+node infra/rehearsal/api-relay.cjs &                      # relais, port 8096
+(cd apps/mobile && EXPO_PUBLIC_API_URL=http://localhost:8096 npx expo start --dev-client) &
+apps/mobile/.maestro/captures/run.sh D:/statpulse-captures 2027-01-03   # chemin sans espace, jour avec des pronostics publiés
+```
+
+Sans clé RevenueCat, l'écran VIP n'affiche pas les formules : sa capture est sautée, et la
+pré-revue le signale. Elle se refait avec le build de test et un compte testeur de Google Play.
 
 Prérequis et limites :
 

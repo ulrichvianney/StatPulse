@@ -1,0 +1,9 @@
+{
+  // Pré-revue des stores, lancée par Node : types de Node (et de Jest pour ses tests), sans ceux
+  // de l'app (DOM, React Native).
+  "extends": "../tsconfig.json",
+  // erasableSyntaxOnly : Node ne sait que retirer les types (ni enum ni propriété de paramètre)
+  "compilerOptions": { "types": ["node", "jest"], "lib": ["ESNext"], "erasableSyntaxOnly": true },
+  "include": ["*.ts"],
+  "exclude": []
+}

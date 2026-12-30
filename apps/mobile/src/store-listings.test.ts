@@ -3,7 +3,7 @@
 // la mention 18+ et « sans garantie » sont toujours présentes.
 // L'app n'a pas les types de Node (et ne doit pas les avoir : ses globales diffèrent) : fs est
 // chargé par require sous un type minimal, __dirname est fourni par Jest.
-import { BETTING_WORDS, word } from "../test/forbidden-words";
+import { BETTING_WORDS, STORE_WORDS, withoutClubNames, word } from "../test/forbidden-words";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { readFileSync, readdirSync } = require("fs") as {
@@ -21,22 +21,7 @@ const GOOGLE = { title: 30, short_description: 80, full_description: 4000, "chan
 const APPLE_URLS = ["support_url", "privacy_url"] as const;
 const KEYWORDS_BYTES = 100;
 
-// interdits propres aux fiches, en plus du vocabulaire de pari commun à l'app
-const STORE_ONLY = [
-  word("paris?"), // « Paris Saint-Germain » est retiré avant le contrôle
-  word("gagnant(?:e|s|es)?"),
-  word("jeux d'argent"),
-  word("tips?"),
-  word("picks?"),
-  word("gambl(?:e|ing)"),
-  word("wager(?:s|ing)?"),
-  word("value bets?"),
-  word("pronos?"),
-  /(?<!sans )garanti/iu, // seule « sans garantie de résultat » est admise
-  /(?<!no )guarantee/iu, // seule « no guaranteed outcome » est admise
-];
-const FORBIDDEN = [...BETTING_WORDS, ...STORE_ONLY];
-const withoutClubNames = (text: string) => text.replace(/Paris Saint-Germain/g, "");
+const FORBIDDEN = [...BETTING_WORDS, ...STORE_WORDS];
 
 function read(store: "apple" | "google", locale: string, field: string): string {
   return readFileSync(`${ROOT}/${store}/${locale}/${field}.txt`, "utf8").trim();

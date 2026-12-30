@@ -73,6 +73,12 @@ Adresses : <https://statpulse.localhost>, <https://api.statpulse.localhost/healt
 de l'autorité locale est dans `$STATPULSE_REHEARSAL_HOME/caddy-root.crt`. Avec Playwright, un
 profil temporaire et `ignoreHTTPSErrors` suffisent.
 
+Appareil Android (émulateur, ou téléphone en USB) : il ne connaît ni ces noms ni l'autorité
+locale. `node infra/rehearsal/api-relay.cjs` relaie l'API en HTTP sur `127.0.0.1:8096`, que
+l'appareil joint par `adb reverse tcp:8096 tcp:8096` ; le client de développement y pointe avec
+`EXPO_PUBLIC_API_URL=http://localhost:8096` (seule la variante development accepte le HTTP).
+C'est ainsi que se font les captures des stores (`apps/mobile/.maestro/captures/run.sh`).
+
 ## Écarts connus avec la production
 
 - `bootstrap.sh` tourne sans terminal : le compte `deploy` n'a pas de mot de passe sudo, et

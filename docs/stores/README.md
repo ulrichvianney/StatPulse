@@ -7,6 +7,51 @@
 | Captures d'écran à produire et icône définitive | [`captures.md`](captures.md) |
 | Revue d'accessibilité (lecteurs d'écran, texte agrandi) | [`accessibilite.md`](accessibilite.md) |
 
+## Pré-revue automatique
+
+```bash
+pnpm store:prereview                                   # depuis la racine du dépôt
+NODE_EXTRA_CA_CERTS=~/.statpulse-rehearsal/caddy-root.crt \
+  pnpm store:prereview --site https://statpulse.localhost   # avec le site de la répétition
+pnpm store:prereview --apk <fichier .apk>              # avec une build Android preview ou production
+pnpm store:prereview --captures <dossier>              # avec les captures (.maestro/captures/run.sh)
+```
+
+Elle vérifie, sans compte ni build dans le cloud, ce que Google et Apple contrôlent, et écrit
+un rapport Markdown hors du dépôt (dossier temporaire, ou `--out <dossier>`). Elle sort avec le
+code 1 s'il reste une erreur bloquante :
+
+- **Textes** : app, site, fiches et notifications du worker, sans vocabulaire de pari (liste
+  commune `apps/mobile/test/forbidden-words.ts`).
+- **Obligations** : suppression du compte dans l'app et sur le site, 18+, pages légales, URL
+  d'assistance et de confidentialité des fiches Apple.
+- **Paywall** : formules, prix donné par le store, restauration, renouvellement automatique,
+  liens des conditions et de la confidentialité.
+- **iOS** : configuration de la variante production résolue par `expo config --type introspect`.
+  Elle contrôle l'identifiant, HTTPS seul, Sign in with Apple, l'APNs de production, le
+  chiffrement à l'export, et chaque texte d'autorisation (bibliothèque qui l'exige, traductions).
+- **Questionnaires** : les tables du serveur qui contiennent des données d'un utilisateur
+  (`services/api/scripts/store_prereview_facts.py`) et les dépendances de l'app sont comparées
+  à `questionnaires.md`. Une nouvelle dépendance doit être classée dans
+  `apps/mobile/prereview/questionnaires.ts` (collecte ou non).
+- **Build Android** (avec `--apk`, `ANDROID_HOME` défini pour `aapt2`) : identifiant de la
+  variante, build non débogable, pas de HTTP en clair, permissions comparées à la liste justifiée
+  de `apps/mobile/prereview/android.ts` (toute autre est une erreur), pas d'URL de développement
+  ni de clé de test dans le bundle JavaScript. Les hôtes HTTPS cités par le bundle sont listés ;
+  un service de statistiques, de publicité ou de rapports de plantage est une erreur, ces
+  services étant déclarés absents dans `questionnaires.md`.
+- **Site en ligne** (avec `--site`) : pages ouvertes par les stores et les équipes de revue.
+- **Captures** (avec `--captures`) : écrans prévus par `captures.md`, formats de Google Play ;
+  copie en PNG 24 bits dans `<dossier>/play`.
+
+La build Android vient d'EAS (`eas build --profile preview --platform android`, APK à
+télécharger depuis la page de la build). Une build Release locale sous Windows n'aboutit pas :
+la compilation C++ dépasse la limite de 260 caractères des chemins (ninja 1.10 du SDK Android)
+avec les dossiers de pnpm, même raccourcis.
+
+Les décisions qui vous reviennent (textes juridiques, numéro d'aide par pays, domaine) sortent
+en « à vérifier », pas en erreur.
+
 ## Fiches
 
 Un fichier par champ, au format de fastlane (`deliver` pour Apple, `supply` pour Google) : on

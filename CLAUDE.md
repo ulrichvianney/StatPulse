@@ -96,6 +96,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   Remplaçants : Mailpit, MinIO, simulateur, faux GitHub, battements de cœur ; `clock` pilote l'heure
   de production (worker, CLI, simulateur). Secrets hors du dépôt
   (`STATPULSE_REHEARSAL_HOME`) ; voir `infra/rehearsal/README.md` et `docs/exploitation/repetition.md`
+- `pnpm store:prereview [--apk <fichier>] [--site https://…] [--captures <dossier>] [--out <dossier>]` :
+  pré-revue des stores (textes, obligations, paywall, build Android, configuration iOS de
+  production, questionnaires comparés au code, site, captures), rapport hors du dépôt
+  (`docs/stores/README.md`) ; captures par `apps/mobile/.maestro/captures/run.sh`
 - `uv run statpulse backtest [--from 2023-07-01 --to 2026-06-30] [--json]` : backtest
   d'acceptation, le moteur de production rejoué chaque lundi sur la base (lecture seule) et
   comparé à `data/reference/backtest_reference.json` (`research/acceptation-plan-pro/`)

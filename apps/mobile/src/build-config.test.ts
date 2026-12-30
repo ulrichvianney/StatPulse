@@ -184,4 +184,18 @@ describe("app.config.ts selon le profil", () => {
       expect(() => resolve(name, { ...https, ...standin })).toThrow("EXPO_PUBLIC_PURCHASES_STANDIN_URL");
     }
   });
+
+  it("hors développement : HTTPS seul sur iOS et APNs de production", () => {
+    const notifications = (config: ExpoConfig) =>
+      (config.plugins ?? []).find((p) => (Array.isArray(p) ? p[0] : p) === "expo-notifications");
+    const dev = resolve("development");
+    expect(dev.ios?.infoPlist?.NSAppTransportSecurity).toBeUndefined();
+    expect(notifications(dev)).toBe("expo-notifications");
+    for (const profile of ["preview", "production"]) {
+      const config = resolve(profile, { EXPO_PUBLIC_API_URL: "https://api.example.org" });
+      expect(config.ios?.infoPlist?.NSAppTransportSecurity).toEqual({ NSAllowsArbitraryLoads: false });
+      expect(config.ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
+      expect(notifications(config)).toEqual(["expo-notifications", { mode: "production" }]);
+    }
+  });
 });

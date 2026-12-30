@@ -403,7 +403,7 @@ export function NotificationSettings() {
   };
 
   return (
-    <View className="gap-3 rounded-card border border-border bg-surface p-4">
+    <View className="gap-3 rounded-card border border-border bg-surface p-4" testID="notification-settings">
       <Text accessibilityRole="header" className="font-body-semibold text-base text-foreground">
         {t.account.notifications.title}
       </Text>
@@ -585,6 +585,7 @@ function Language() {
       <Text className="font-body-semibold text-base text-foreground">{t.account.language}</Text>
       <Pressable
         onPress={toggle}
+        testID="language-toggle"
         accessibilityRole="button"
         accessibilityLabel={t.account.switchLanguage}
         className="min-h-11 min-w-11 items-center justify-center rounded-md border border-border px-3 active:bg-raised"
