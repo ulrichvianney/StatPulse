@@ -213,6 +213,7 @@ SMTP_HOST=10.89.0.20
 SMTP_PORT=1025
 SMTP_STARTTLS=false
 EMAIL_FROM=StatPulse <no-reply@statpulse.localhost>
+SUPPORT_EMAIL=support@statpulse.localhost
 EMAIL_HASH_KEY=$(rand)
 ALERT_EMAIL_TO=alertes@statpulse.localhost
 MONITOR_HEARTBEAT_URL=http://10.89.0.32:8091/ping/worker
