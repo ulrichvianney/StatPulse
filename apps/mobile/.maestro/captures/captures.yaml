@@ -1,0 +1,143 @@
+# Captures des stores (docs/stores/captures.md) contre l'API de la répétition, en mode production :
+# jamais de bandeau « Démo » (vérifié sur les écrans de matchs). Un compte jetable (domaine
+# example.org, pays SN) est créé pour l'écran Compte, puis supprimé.
+# Variables : APP_ID ; DEV_SERVER (client de développement) ; DAY, jour avec des pronostics
+# publiés (AAAA-MM-JJ, choisi dans le calendrier) ; LANG, langue des captures (FR ou EN) ; SHOTS,
+# chemin des fichiers sans extension, hors du dépôt (par exemple C:/captures/fr), complété par
+# « -1-matchs.png »… Lancement : README de ce dossier.
+appId: ${APP_ID}
+name: Captures des stores
+---
+- runScript:
+    file: ../scripts/account.js
+- runFlow: ../common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+# langue des captures : le bouton affiche l'autre langue (« EN » quand l'app est en français)
+- tapOn:
+    id: tab-account
+- runFlow:
+    when:
+      visible:
+        id: language-toggle
+        text: ${LANG}
+    commands:
+      - tapOn:
+          id: language-toggle
+# 1. matchs du jour choisi
+- tapOn:
+    id: tab-matches
+- tapOn:
+    id: open-calendar
+- extendedWaitUntil:
+    visible:
+      id: calendar
+    timeout: 10000
+- tapOn:
+    id: calendar-${DAY}
+- extendedWaitUntil:
+    visible:
+      id: access-discovery
+    timeout: 30000
+- assertNotVisible:
+    id: demo-banner
+- waitForAnimationToEnd
+- takeScreenshot: ${SHOTS}-1-matchs
+# 2 à 4. fiche d'un match à l'analyse gratuite (complète sans compte)
+- tapOn:
+    id: access-discovery
+- extendedWaitUntil:
+    visible:
+      id: most-likely-score
+    timeout: 20000
+- assertNotVisible:
+    id: demo-banner
+- waitForAnimationToEnd
+- takeScreenshot: ${SHOTS}-2-probabilites
+- scrollUntilVisible:
+    element:
+      id: factors
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: ${SHOTS}-3-pourquoi
+- runFlow:
+    when:
+      visible:
+        id: absences
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: absences
+          direction: DOWN
+          centerElement: true
+      - takeScreenshot: ${SHOTS}-4-absences
+- back
+# 5. track record (message de volume insuffisant gardé tel quel avant 200 matchs réglés)
+- tapOn:
+    id: tab-track-record
+- extendedWaitUntil:
+    visible:
+      id: track-live
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ${SHOTS}-5-track-record
+# 6. abonnement VIP : seulement si le store affiche les formules (pas sans clé RevenueCat)
+- tapOn:
+    id: tab-matches
+- tapOn:
+    id: vip-cta
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: vip-unavailable
+    commands:
+      - takeScreenshot: ${SHOTS}-6-vip
+- tapOn:
+    id: vip-close
+# 7. compte d'un utilisateur inscrit (compte jetable) : réglages des notifications
+- tapOn:
+    id: tab-account
+- tapOn:
+    id: auth-register
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- tapOn:
+    id: birth-date
+- inputText: "15/06/1990"
+- hideKeyboard
+- tapOn: "SN"
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- runFlow: ../common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: notification-settings
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: ${SHOTS}-7-compte
+# suppression du compte jetable
+- scrollUntilVisible:
+    element:
+      id: delete-start
+    direction: UP
+- tapOn:
+    id: delete-start
+- tapOn:
+    id: delete-confirm
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
