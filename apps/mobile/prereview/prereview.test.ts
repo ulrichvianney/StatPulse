@@ -266,12 +266,14 @@ describe("build Android", () => {
       "g='http://172.32.0.1'",
       "h='fontWeighttp://localhost:8081'",
       "i='anon_0__relativeKeyboardHeighttp://localhost:8081/assets/__node_modules/x.ttf'",
+      "k='http://localhost:8081/assets/xhttp://localhost:8000/v1'",
+      "l='fontWeighttp://localhost:8000'",
     ].join(";");
     const list = checkApk({ ...good, bundle }, { package: pkg }).list;
     const message = list.find((x) => x.message.startsWith("aucune URL de développement"))?.message;
     expect(list.some((x) => x.message.startsWith("http://localhost:8081/ : valeur de repli de React Native"))).toBe(true);
     expect(message).toBe(
-      "aucune URL de développement dans le bundle : https://api.statpulse.localhost/v1, http://172.17.0.1:8000, exp://192.168.1.20:8081, http://[::1]:8000, https://api.statpulse.test, fontWeighttp://localhost:8081",
+      "aucune URL de développement dans le bundle : https://api.statpulse.localhost/v1, http://172.17.0.1:8000, exp://192.168.1.20:8081, http://[::1]:8000, https://api.statpulse.test, fontWeighttp://localhost:8081, ://localhost:8000/v1, fontWeighttp://localhost:8000",
     );
   });
 
@@ -295,7 +297,7 @@ describe("build Android", () => {
       "service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : o1.ingest.sentry.io, www.google-analytics.com",
     ]);
     const clean = checkApk(good, { package: pkg }).list.map((x) => x.message);
-    expect(clean).toContain("aucun service de statistiques, de publicité ni de rapports de plantage parmi les 1 hôte(s) cités par le bundle");
+    expect(clean).toContain("aucun service de statistiques, de publicité ni de rapports de plantage parmi les 1 hôte(s) cité(s) par le bundle");
     expect(clean).toContain("hôtes des URL citées par le bundle : api.example.com");
   });
 });

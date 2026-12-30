@@ -39,7 +39,8 @@ code 1 s'il reste une erreur bloquante :
   de `apps/mobile/prereview/android.ts` (toute autre est une erreur), pas d'URL de développement
   ni de clé de test dans le bundle JavaScript. Les hôtes des URL citées par le bundle sont listés,
   quel que soit le schéma (Hermes fait chevaucher ses chaînes : « https » n'y est pas toujours
-  entier) ;
+  entier) ; la valeur de repli `http://localhost:8081/` de React Native (getDevServer), présente
+  dans tout bundle, n'est pas comptée comme URL de développement ;
   un service de statistiques, de publicité ou de rapports de plantage est une erreur, ces
   services étant déclarés absents dans `questionnaires.md`.
 - **Site en ligne** (avec `--site`) : pages ouvertes par les stores et les équipes de revue.

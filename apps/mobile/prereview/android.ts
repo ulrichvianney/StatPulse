@@ -76,9 +76,10 @@ export function bundleHosts(bundle: string): string[] {
 }
 
 // boucle locale, réseaux privés, émulateur, noms réservés aux essais (RFC 6761), Expo Go ; schéma
-// facultatif, pour la même raison que URL_HOST
+// facultatif, pour la même raison que URL_HOST ; la fin s'arrête au « :// » suivant, pour qu'une URL
+// collée derrière soit relevée à part (et jamais couverte par l'exemption ci-dessous)
 const DEV_URL =
-  /(?:[a-z][a-z0-9+.-]*)?:\/\/(?:localhost|[\w.-]+\.(?:localhost|invalid|test|local|example)|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)(?![\w.-])(?::\d+)?[^\s"'\\]*/gi;
+  /(?:[a-z][a-z0-9+.-]*)?:\/\/(?:localhost|[\w.-]+\.(?:localhost|invalid|test|local|example)|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)(?![\w.-])(?::\d+)?(?:(?!:\/\/)[^\s"'\\])*/gi;
 // valeur de repli de React Native (Libraries/Core/Devtools/getDevServer.js), présente dans tout
 // bundle et lue seulement en développement ; Metro écoute sur 8081, l'API de dev sur 8000
 const RN_DEV_SERVER_FALLBACK = /^(?:[a-z][a-z0-9+.-]*)?:\/\/localhost:8081\//i;
@@ -116,7 +117,7 @@ export function checkApk(apk: Apk, expected: { package: string }): Findings {
     tracking.length === 0,
     tracking.length
       ? `service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : ${tracking.join(", ")}`
-      : `aucun service de statistiques, de publicité ni de rapports de plantage parmi les ${hosts.length} hôte(s) cités par le bundle`,
+      : `aucun service de statistiques, de publicité ni de rapports de plantage parmi les ${hosts.length} hôte(s) cité(s) par le bundle`,
   );
   if (hosts.length) f.ok(`hôtes des URL citées par le bundle : ${hosts.join(", ")}`);
   if (!/\bgoog_[A-Za-z0-9]{10,}/.test(apk.bundle)) {

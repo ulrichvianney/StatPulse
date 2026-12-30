@@ -214,8 +214,8 @@ Liens : Privacy Policy `https://[DOMAINE]/fr/legal/privacy` (obligatoire) ; Priv
   `cameraPermission` porte maintenant un texte iOS (§ 6) et ne la bloque donc plus.
   Vérifier le manifeste fusionné du premier build : aucune de ces quatre autorisations ne doit y
   figurer, sinon Google exige une déclaration. La pré-revue de la première APK preview a relevé
-  d'autres ajouts, bloqués aussi dans `app.json` : `SYSTEM_ALERT_WINDOW` (modèle Expo, inutile
-  hors développement), `BIND_GET_INSTALL_REFERRER_SERVICE` (bibliothèque Install Referrer
+  d'autres ajouts, bloqués aussi dans `app.json` : `SYSTEM_ALERT_WINDOW` (modèle Expo ; bloquée
+  aussi en développement, où seul le Perf Monitor de React Native s'en sert), `BIND_GET_INSTALL_REFERRER_SERVICE` (bibliothèque Install Referrer
   d'`expo-application`, dont l'app ne lit que la version) et les permissions de pastilles des
   lanceurs (`READ_APP_BADGE`, Samsung, Huawei, Oppo, HTC, Sony…, ajoutées par
   `expo-notifications` ; l'app n'affiche pas de compteur sur son icône). `VIBRATE` et
