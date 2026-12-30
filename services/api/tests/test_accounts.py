@@ -305,7 +305,14 @@ async def test_revenuecat_subscription_lifecycle_is_decided_by_the_server(
     assert await send("CANCELLATION", fortnight, cancel_reason="UNSUBSCRIBE") == "applied"
     assert (await vip())[0] is True
     assert await send("UNCANCELLATION", fortnight) == "applied"
-    assert await send("PRODUCT_CHANGE", year, product_id="statpulse_vip_annual") == "applied"
+    # format de RevenueCat : product_id = ancien produit, new_product_id = nouveau
+    changed = await send(
+        "PRODUCT_CHANGE",
+        year,
+        product_id="statpulse_vip_weekly",
+        new_product_id="statpulse_vip_annual",
+    )
+    assert changed == "applied"
     assert (await vip())[1].startswith(year.date().isoformat())
     # incident de paiement : droit gardé pendant la période de grâce portée par l'événement
     grace = now + timedelta(days=3)

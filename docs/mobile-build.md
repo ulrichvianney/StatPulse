@@ -129,7 +129,12 @@ vérifier à l'ouverture des comptes (`docs/exploitation/lancement.md`) :
 
 - les champs des vrais webhooks, que le faux imite d'après la documentation de RevenueCat :
   `product_id` (ancien produit) et `new_product_id` d'un `PRODUCT_CHANGE`, échéance d'un
-  `BILLING_ISSUE` (fin de la période de grâce), contenu d'un `TRANSFER` ;
+  `BILLING_ISSUE` (fin de la période de grâce), contenu d'un `TRANSFER`. Après un changement de
+  formule, le serveur garde le produit de `product_id` (l'ancien) jusqu'au `RENEWAL` suivant :
+  le VIP n'en dépend pas, seule la formule enregistrée est en retard ;
+- le rachat, par un autre compte, d'une formule déjà active sur le même compte du store : le
+  faux transfère l'achat puis répond « déjà acheté » (l'app relit alors le serveur). Vérifier
+  que RevenueCat envoie bien ce `TRANSFER` ;
 - les produits créés dans Google Play et App Store Connect, rattachés à l'offre courante de
   RevenueCat et affichés avec leur vrai prix dans l'app ;
 - un achat de test : compte testeur de licence Google Play, et bac à sable Apple une fois
