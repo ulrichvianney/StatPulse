@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from mock_api_sports import synth
-from mock_api_sports.sample import TEAMS, write_source
+from mock_api_sports.sample import TEAMS, envelope, fixtures, write_source
 from mock_api_sports.source import load
 from mock_api_sports.world import World, api_season
 
@@ -150,6 +150,28 @@ def test_current_season_player_stats_are_scaled(source_dir: Path) -> None:
         complete = full[item["player"]["id"]]["statistics"][0]["games"]
         assert stat["minutes"] <= complete["minutes"]
     assert w._season_share(9101, 2024) == 4 / 6  # 9101 joue 6 matchs, 4 déjà terminés
+
+
+def test_player_stats_cover_every_competition_played(source_dir: Path) -> None:
+    """Comme le vrai /players?team=&season= : une entrée par compétition suivie jouée dans la
+    saison, coupe d'Europe comprise, même si la source n'a que le championnat ; un club vu
+    seulement en coupe d'Europe a ses joueurs rangés sous cette coupe."""
+    cup = fixtures()[0]
+    cup["fixture"]["id"] = 990001
+    cup["league"] = {**cup["league"], "id": 2, "name": "UEFA Champions League", "country": "World"}
+    cup["teams"]["away"] = {**cup["teams"]["away"], "id": 777, "name": "Cup Only FC"}
+    (source_dir / "fixtures__league-2_season-2024.json").write_text(
+        json.dumps(envelope("fixtures", {"league": "2", "season": "2024"}, [cup])),
+        encoding="utf-8",
+    )
+    w = world(source_dir, KICKOFF + timedelta(days=400))
+    for item in w.players(cup["teams"]["home"]["id"], 2024):
+        by_league = {s["league"]["id"]: s for s in item["statistics"]}
+        assert {39, 2} <= set(by_league)
+        assert by_league[2]["league"]["season"] == 2024
+        assert by_league[2]["games"]["minutes"] <= by_league[39]["games"]["minutes"]
+    cup_only = w.players(777, 2024)
+    assert cup_only and all([s["league"]["id"] for s in i["statistics"]] == [2] for i in cup_only)
 
 
 def test_unknown_team_gets_a_synthetic_squad(source_dir: Path) -> None:

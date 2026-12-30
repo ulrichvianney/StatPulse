@@ -18,7 +18,7 @@ source (matchs à venir compris). C'est sans effet sur le moteur, qui n'utilise 
 from __future__ import annotations
 
 import copy
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -445,8 +445,12 @@ class World:
                 synth.synthetic_player_item(p, team, league, season)
                 for p in self.squad(team_id, season)
             ]
+        played = Counter(
+            self.matches[i].league for i in self.by_team_season.get((team_id, season), [])
+        )
         share = self._season_share(team_id, season)
         for item in items:
+            _cover_competitions(item, team_id, played)
             for stat in item.get("statistics") or []:
                 stat_league = (stat or {}).get("league") or {}
                 stat_league["season"] = season
@@ -455,12 +459,15 @@ class World:
         return sorted(items, key=lambda i: int(i["player"]["id"]))
 
     def _domestic_league(self, team_id: int, season: int) -> Item:
-        for match_id in self.by_team_season.get((team_id, season), []):
-            comp = BY_ID[self.matches[match_id].league]
-            if comp.type == "League":
-                return {"id": comp.id, "name": comp.name, "country": comp.country}
-        comp = COMPETITIONS[0]
-        return {"id": comp.id, "name": comp.name, "country": comp.country}
+        """Championnat suivi de l'équipe ; sinon la compétition où elle joue (club vu seulement en
+        coupe d'Europe) ; sinon la première suivie."""
+        comps = [
+            BY_ID[self.matches[i].league] for i in self.by_team_season.get((team_id, season), [])
+        ]
+        comp = next(
+            (c for c in comps if c.type == "League"), comps[0] if comps else COMPETITIONS[0]
+        )
+        return _league(comp)
 
     def _season_share(self, team_id: int, season: int) -> float:
         ids = self.by_team_season.get((team_id, season), [])
@@ -567,6 +574,35 @@ class World:
 
     def latest_day(self) -> date | None:
         return max(self.by_day) if self.by_day else None
+
+
+def _league(comp: Competition) -> Item:
+    return {"id": comp.id, "name": comp.name, "country": comp.country}
+
+
+def _cover_competitions(item: Item, team_id: int, played: Counter[int]) -> None:
+    """Le vrai `/players?team=&season=` rend une entrée par compétition jouée, coupes d'Europe
+    comprises ; la source du plan gratuit n'a souvent que le championnat. Une compétition suivie
+    que l'équipe joue dans la saison et qui manque est déduite de l'entrée de l'équipe (son
+    championnat de préférence), au prorata des matchs."""
+    stats = [s for s in item.get("statistics") or [] if isinstance(s, dict)]
+    mine = [s for s in stats if int(((s.get("team") or {}).get("id")) or 0) == team_id]
+    if not mine or not played:
+        return
+    base = next((s for s in mine if int((s.get("league") or {}).get("id") or 0) in played), mine[0])
+    base_games = played.get(int((base.get("league") or {}).get("id") or 0)) or max(played.values())
+    have = {int((s.get("league") or {}).get("id") or 0) for s in mine}
+    for comp_id, games in sorted(played.items()):
+        if comp_id in have:
+            continue
+        extra = copy.deepcopy(base)
+        extra["league"] = {
+            **_league(BY_ID[comp_id]),
+            "season": (base.get("league") or {}).get("season"),
+        }
+        _scale(extra, min(1.0, games / base_games))
+        stats.append(extra)
+    item["statistics"] = stats
 
 
 def _scale(stat: Item, share: float) -> None:
