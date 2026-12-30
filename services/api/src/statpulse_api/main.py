@@ -86,7 +86,8 @@ def create_app(
         responses={503: {"model": HealthResponse, "description": "Base de données injoignable"}},
     )
     async def health(response: Response) -> HealthResponse:
-        """Version de l'API, mode (normal ou démo) et état de la connexion à la base.
+        """Version en service (tag déployé, sinon celle du paquet), mode (normal ou démo) et
+        état de la connexion à la base.
 
         503 quand la base est configurée mais injoignable : la surveillance externe et les
         contrôles de santé de Docker voient alors la panne (docs/adr/0015)."""
@@ -99,7 +100,7 @@ def create_app(
         if database == "error":
             response.status_code = 503
         return HealthResponse(
-            version=__version__,
+            version=rt.settings.statpulse_version or __version__,
             status="ok" if database == "ok" else "degraded",
             database=database,
             mode=rt.mode,

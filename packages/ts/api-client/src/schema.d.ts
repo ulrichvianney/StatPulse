@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * Health
-         * @description Version de l'API, mode (normal ou démo) et état de la connexion à la base.
+         * @description Version en service (tag déployé, sinon celle du paquet), mode (normal ou démo) et
+         *     état de la connexion à la base.
          *
          *     503 quand la base est configurée mais injoignable : la surveillance externe et les
          *     contrôles de santé de Docker voient alors la panne (docs/adr/0015).

@@ -18,6 +18,8 @@ x-database: &database
   REDIS_URL: redis://redis:6379/0
   # chaîne de production, démo interdite (docs/adr/0015)
   STATPULSE_MODE: production
+  # version en service (release.env), donnée par /health, retour arrière compris
+  STATPULSE_VERSION: ${IMAGE_TAG}
 
 services:
   caddy:
