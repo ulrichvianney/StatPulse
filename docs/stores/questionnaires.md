@@ -2,7 +2,7 @@
 
 Réponses aux questionnaires de Google Play Console et d'App Store Connect, établies d'après ce
 que l'app et le serveur collectent **vraiment** (inventaire ci-dessous, vérifié dans le code au
-27/12/2026). À reprendre si une fonction ajoute une donnée : un formulaire faux peut valoir un
+27/12/2026). `pnpm store:prereview` le compare aux modèles du serveur et aux dépendances de l'app. À reprendre si une fonction ajoute une donnée : un formulaire faux peut valoir un
 retrait de l'app.
 
 Les libellés des consoles changent souvent : ceux cités ici sont ceux des pages d'aide lues le
@@ -21,6 +21,8 @@ L'app reste utilisable **sans compte** : rien n'est alors envoyé, sauf les requ
 | Identifiants de compte : UUID StatPulse, identifiant Apple ou Google (`subject`) | compte créé | `users`, `auth_identities` | idem |
 | Pays de résidence (déclaré), langue | compte créé | `users` | idem |
 | Date de naissance | inscription | **non conservée** : sert au seul contrôle 18+ | durée de la requête |
+| Sessions : empreinte du jeton de renouvellement (jamais le jeton en clair), famille, échéance (30 jours), révocation | connexion | `refresh_tokens` | jusqu'à la suppression du compte (les sessions échues ou révoquées restent en base, inutilisables) |
+| Liens envoyés par e-mail (mot de passe oublié, suppression sur le site) : empreinte du lien, usage, échéance, date d'utilisation | demande d'un lien | `email_tokens` | un seul par compte et par usage, remplacé à la demande suivante ; effacé avec le compte |
 | Jeton de notification Expo, plateforme, langue, fuseau horaire | notifications activées | `devices` | jusqu'à la désactivation ou la suppression du compte |
 | Matchs suivis, préférences de notification, plafond quotidien, pause | réglages du compte | `followed_fixtures`, `notification_preferences`, `responsible_gaming` | idem |
 | Notifications envoyées (type, match, statut) | envoi | `notifications` | idem |
@@ -40,7 +42,7 @@ SDK tiers présents dans l'app :
   FCM pour acheminer les notifications (prestataires).
 - **Connexion avec Apple** : seule l'adresse e-mail est demandée (pas le nom).
 - **Connexion avec Google** : portées `openid`, `email` et `profile` (valeurs par défaut
-  d'expo-auth-session). Le jeton contient donc aussi le nom et la photo du profil, que le
+  de `expo-auth-session`). Le jeton contient donc aussi le nom et la photo du profil, que le
   serveur ne lit ni ne conserve. Retirer `profile` (changement à part, à décider) simplifierait
   les déclarations ci-dessous.
 - Aucun SDK de statistiques, de publicité ni de rapport de plantage. Aucun identifiant

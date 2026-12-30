@@ -62,7 +62,7 @@ const fr = {
     not: [
       "Ni un conseil, ni une incitation à jouer.",
       "Aucune promesse de résultat : le marché reste plus précis que notre modèle, et nous le publions.",
-      "Aucun lien, logo ni code promotionnel d'opérateur de jeu.",
+      "Aucun lien, logo ni offre promotionnelle d'opérateur de jeu.",
     ],
     previewTitle: "Aperçu de l'app",
     previewNote: "Exemple d'analyse, avec des équipes et des chiffres fictifs.",
@@ -397,7 +397,7 @@ const en: Messages = {
     not: [
       "Neither advice nor an incentive to gamble.",
       "No promise of results: the market remains more accurate than our model, and we publish it.",
-      "No link, logo or promo code from any gambling operator.",
+      "No link, logo or promotional offer from any gambling operator.",
     ],
     previewTitle: "App preview",
     previewNote: "Example analysis, with fictitious teams and figures.",
