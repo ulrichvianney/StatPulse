@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from statpulse_api import main
+from statpulse_api import __version__, main
 from statpulse_api.main import app
 from statpulse_core.settings import Settings
 
@@ -28,7 +28,7 @@ def test_health_gives_the_deployed_version(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(main, "get_settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
     with TestClient(app) as client:
         assert client.get("/health").json()["version"] == "v0.2.0"
-        assert client.get("/openapi.json").json()["info"]["version"] == "0.0.0"
+        assert client.get("/openapi.json").json()["info"]["version"] == __version__
 
 
 def test_health_is_503_when_the_database_is_down() -> None:
