@@ -16,6 +16,11 @@ const { execFileSync } = require("node:child_process");
 const REPO = path.resolve(__dirname, "../../..");
 const args = process.argv.slice(2);
 const headed = args.includes("--headed");
+const unknown = args.filter((a) => a.startsWith("--") && a !== "--headed");
+if (unknown.length) {
+  console.error(`option inconnue : ${unknown.join(" ")} (usage : [--headed] [dossier des captures])`);
+  process.exit(2);
+}
 const outArg = args.find((a) => a !== "--headed");
 const outDir = outArg || fs.mkdtempSync(path.join(os.tmpdir(), "statpulse-liens-"));
 fs.mkdirSync(outDir, { recursive: true });
