@@ -38,6 +38,7 @@ const KEYS = [
   "EAS_OWNER",
   "EXPO_PUBLIC_API_URL",
   "GOOGLE_SERVICES_JSON",
+  "EXPO_PUBLIC_PURCHASES_STANDIN_URL",
 ];
 
 /** Configuration résolue comme sur EAS : `env` du profil, plus les variables de l'environnement EAS. */
@@ -173,5 +174,14 @@ describe("app.config.ts selon le profil", () => {
       ios: { bundleIdentifier: "org.example.app" },
       android: { package: "org.example.app" },
     });
+  });
+
+  it("réserve le faux RevenueCat à la variante development", () => {
+    const standin = { EXPO_PUBLIC_PURCHASES_STANDIN_URL: "http://10.0.2.2:8092" };
+    expect(resolve("development", standin).extra).toMatchObject({ variant: "development" });
+    const https = { EXPO_PUBLIC_API_URL: "https://api.example.org" };
+    for (const name of ["preview", "production"]) {
+      expect(() => resolve(name, { ...https, ...standin })).toThrow("EXPO_PUBLIC_PURCHASES_STANDIN_URL");
+    }
   });
 });

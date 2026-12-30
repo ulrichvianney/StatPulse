@@ -269,6 +269,130 @@ async def test_revenuecat_webhook_is_authenticated_idempotent_and_ordered(
     assert total == 6  # chaque événement reçu est journalisé une fois
 
 
+async def test_revenuecat_subscription_lifecycle_is_decided_by_the_server(
+    api: tuple[httpx.AsyncClient, Any],
+) -> None:
+    """Parcours complet rejoué (#124) : achat, renouvellement, résiliation qui garde le VIP
+    jusqu'à l'échéance, réactivation, changement de formule, incident de paiement en période
+    de grâce, expiration, remboursement, restauration sur un autre compte (TRANSFER). L'app
+    ne fait que relire /v1/me (règle 4)."""
+    client, _ = api
+    tokens = await _register(client, "cycle@example.com")
+    user = (await client.get("/v1/me", headers=_bearer(tokens))).json()["id"]
+    start = datetime.now(UTC) - timedelta(minutes=30)  # événements déjà survenus, dans l'ordre
+    step = iter(range(1, 100))
+
+    def at() -> datetime:
+        return start + timedelta(seconds=next(step))
+
+    async def send(kind: str, expires: datetime | None, who: str = user, **extra: Any) -> str:
+        r = await _hook(client, _event(who, kind, at(), expires, **extra))
+        assert r.status_code == 200
+        return str(r.json()["status"])
+
+    async def vip(t: dict[str, Any] = tokens) -> tuple[bool, str]:
+        me = (await client.get("/v1/me", headers=_bearer(t))).json()
+        expires = me["entitlements"][0]["expires_at"] if me["entitlements"] else None
+        return me["vip"], expires or ""
+
+    now = datetime.now(UTC)
+    week, fortnight, year = (now + timedelta(days=d) for d in (7, 14, 365))
+    assert await send("INITIAL_PURCHASE", week, product_id="statpulse_vip_weekly") == "applied"
+    assert (await vip())[0] is True
+    assert await send("RENEWAL", fortnight, product_id="statpulse_vip_weekly") == "applied"
+    assert (await vip())[1].startswith(fortnight.date().isoformat())
+    # résiliation : le VIP reste jusqu'à la fin de la période payée
+    assert await send("CANCELLATION", fortnight, cancel_reason="UNSUBSCRIBE") == "applied"
+    assert (await vip())[0] is True
+    assert await send("UNCANCELLATION", fortnight) == "applied"
+    # format de RevenueCat : product_id = ancien produit, new_product_id = nouveau
+    changed = await send(
+        "PRODUCT_CHANGE",
+        year,
+        product_id="statpulse_vip_weekly",
+        new_product_id="statpulse_vip_annual",
+    )
+    assert changed == "applied"
+    assert (await vip())[1].startswith(year.date().isoformat())
+    # incident de paiement : droit gardé pendant la période de grâce portée par l'événement
+    grace = now + timedelta(days=3)
+    assert await send("BILLING_ISSUE", grace, grace_period_expiration_at_ms=None) == "applied"
+    assert (await vip())[0] is True
+    # incident sans date : jamais « sans expiration », le droit tombe
+    assert await send("BILLING_ISSUE", None) == "applied"
+    assert (await vip())[0] is False
+    # le paiement repasse, puis l'abonnement expire vraiment
+    assert await send("RENEWAL", fortnight) == "applied"
+    assert (await vip())[0] is True
+    assert await send("EXPIRATION", fortnight, expiration_reason="UNSUBSCRIBE") == "applied"
+    assert (await vip())[0] is False  # EXPIRATION : immédiate, même avec une date future
+    # remboursement : CANCELLATION dont l'expiration est l'instant de l'événement
+    assert await send("INITIAL_PURCHASE", week) == "applied"
+    refund_at = at()
+    refund = _event(user, "CANCELLATION", refund_at, refund_at, cancel_reason="CUSTOMER_SUPPORT")
+    assert (await _hook(client, refund)).json()["status"] == "applied"
+    assert (await vip())[0] is False
+
+    # restauration sur un autre compte StatPulse : l'achat passe de l'un à l'autre
+    assert await send("INITIAL_PURCHASE", year) == "applied"
+    other = await _register(client, "autre@example.com")
+    other_id = (await client.get("/v1/me", headers=_bearer(other))).json()["id"]
+    assert (await vip(other))[0] is False
+    transfer = _event(
+        user, "TRANSFER", at(), None, transferred_from=[user], transferred_to=[other_id]
+    )
+    assert (await _hook(client, transfer)).json()["status"] == "applied"
+    assert (await vip())[0] is False
+    assert (await vip(other))[0] is True
+
+
+async def test_fake_store_webhooks_drive_the_server_vip(
+    api: tuple[httpx.AsyncClient, Any],
+) -> None:
+    """Les webhooks du faux RevenueCat (tools/rehearsal-standins, faux SDK de l'app en
+    développement) sont acceptés par l'API telle quelle : achat, résiliation, restauration sur
+    un autre compte, remboursement."""
+    from rehearsal_standins.revenuecat import Store
+
+    client, _ = api
+    a = await _register(client, "store-a@example.com")
+    b = await _register(client, "store-b@example.com")
+    ida = (await client.get("/v1/me", headers=_bearer(a))).json()["id"]
+    idb = (await client.get("/v1/me", headers=_bearer(b))).json()["id"]
+    outbox: list[dict[str, Any]] = []
+
+    def queue(body: dict[str, Any]) -> tuple[int, str]:
+        outbox.append(body)  # envoyé ensuite par le client de test (API asynchrone)
+        return 200, "en file"
+
+    store = Store(queue)
+
+    async def flush() -> list[str]:
+        statuses = [str((await _hook(client, body)).json()["status"]) for body in outbox]
+        outbox.clear()
+        return statuses
+
+    async def vip(t: dict[str, Any]) -> bool:
+        return bool((await client.get("/v1/me", headers=_bearer(t))).json()["vip"])
+
+    store.purchase(ida, "statpulse_vip_monthly")
+    assert await flush() == ["applied"] and await vip(a)
+    store.act("cancel")
+    assert await flush() == ["applied"] and await vip(a)  # jusqu'à la fin de la période
+    store.restore(idb)
+    assert await flush() == ["applied"]
+    assert not await vip(a) and await vip(b)
+    store.act("refund")
+    assert await flush() == ["applied"] and not await vip(b)
+    # achat par un autre compte sur le même téléphone pendant un abonnement actif : transfert,
+    # puis changement de formule (product_id = ancien produit, new_product_id = nouveau)
+    store.purchase(ida, "statpulse_vip_monthly")
+    assert await flush() == ["applied"] and await vip(a)
+    store.purchase(idb, "statpulse_vip_annual")
+    assert await flush() == ["applied", "applied"]
+    assert not await vip(a) and await vip(b)
+
+
 async def test_sandbox_purchase_never_grants_in_production(migrated: Any) -> None:
     engine, _ = migrated
     app = create_app(

@@ -317,7 +317,7 @@ function Profile({ onDeleted }: { onDeleted: () => void }) {
         <Text className="font-body text-xs text-faint">{t.account.planNote}</Text>
         {!me.vip ? (
           <Link href="/vip" asChild>
-            <Pressable accessibilityRole="button" className="min-h-11 flex-row items-center justify-between">
+            <Pressable accessibilityRole="button" testID="see-vip" className="min-h-11 flex-row items-center justify-between">
               <Text className="font-body-semibold text-md text-primary">{t.account.seeVip}</Text>
               <ForwardIcon size={18} color={colors.primary} />
             </Pressable>

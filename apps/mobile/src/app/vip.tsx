@@ -19,6 +19,8 @@ const PERKS = ["all", "absences", "why"] as const;
 
 type Load = { state: "loading" } | { state: "ready"; plans: Plan[] } | { state: "error" };
 
+type Notice = "pending" | "error" | "restored" | "restorePending" | "nothingToRestore";
+
 export default function VipScreen() {
   const t = useMessages();
   const status = useSessionStore((s) => s.status);
@@ -28,7 +30,8 @@ export default function VipScreen() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [selected, setSelected] = useState<PlanType>("MONTHLY");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  // issue de la dernière action, chacune avec son testID (vip-message-<kind>) pour les tests
+  const [message, setMessage] = useState<Notice | null>(null);
 
   useEffect(() => {
     if (!configured || !userId) return;
@@ -56,8 +59,8 @@ export default function VipScreen() {
     const outcome = await purchase(plan);
     setBusy(false);
     // « vip » : le bloc « abonnement actif » s'affiche déjà
-    if (outcome === "pending") setMessage(t.vip.pending);
-    else if (outcome === "error") setMessage(t.vip.error);
+    if (outcome === "pending") setMessage("pending");
+    else if (outcome === "error") setMessage("error");
   };
 
   const restoreAll = async () => {
@@ -66,13 +69,7 @@ export default function VipScreen() {
     const outcome = await restore();
     setBusy(false);
     setMessage(
-      outcome === "vip"
-        ? t.vip.restored
-        : outcome === "pending"
-          ? t.vip.restorePending
-          : outcome === "none"
-            ? t.vip.nothingToRestore
-            : t.vip.error,
+      outcome === "vip" ? "restored" : outcome === "pending" ? "restorePending" : outcome === "none" ? "nothingToRestore" : "error",
     );
   };
 
@@ -83,6 +80,7 @@ export default function VipScreen() {
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
           accessibilityRole="button"
           accessibilityLabel={t.common.close}
+          testID="vip-close"
           className="-mr-2.5 h-11 w-11 items-center justify-center"
         >
           <CloseIcon />
@@ -150,6 +148,7 @@ export default function VipScreen() {
                 onPress={() => setSelected(p.type)}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: active }}
+                testID={`vip-plan-${p.type}`}
                 className={`min-h-16 flex-row items-center justify-between rounded-card border px-4 py-3 ${
                   active ? "border-primary bg-primary-selected" : "border-border bg-surface"
                 }`}
@@ -168,6 +167,7 @@ export default function VipScreen() {
             onPress={buy}
             disabled={busy || !plan}
             accessibilityRole="button"
+            testID="vip-buy"
             accessibilityLabel={fill(t.vip.continue, { plan: t.vip.plans[selected].name })}
             accessibilityState={{ busy, disabled: busy || !plan }}
             className={`min-h-13 flex-row items-center justify-center gap-2 rounded-pill bg-primary ${busy ? "opacity-80" : "active:opacity-80"}`}
@@ -181,7 +181,9 @@ export default function VipScreen() {
       )}
 
       {message ? (
-        <LiveText className="font-body text-md text-soft">{message}</LiveText>
+        <LiveText className="font-body text-md text-soft" testID={`vip-message-${message}`}>
+          {t.vip[message]}
+        </LiveText>
       ) : null}
       <View className="flex-row flex-wrap justify-center gap-x-6">
         {configured && status === "signed" && !me?.vip && load.state === "ready" ? (
@@ -189,6 +191,7 @@ export default function VipScreen() {
             onPress={restoreAll}
             disabled={busy}
             accessibilityRole="button"
+            testID="vip-restore"
             accessibilityLabel={t.vip.restore}
             accessibilityState={{ busy }}
             className="min-h-11 flex-row items-center justify-center gap-2"
