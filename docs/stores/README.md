@@ -7,6 +7,36 @@
 | Captures d'écran à produire et icône définitive | [`captures.md`](captures.md) |
 | Revue d'accessibilité (lecteurs d'écran, texte agrandi) | [`accessibilite.md`](accessibilite.md) |
 
+## Pré-revue automatique
+
+```bash
+pnpm store:prereview                                   # depuis la racine du dépôt
+NODE_EXTRA_CA_CERTS=~/.statpulse-rehearsal/caddy-root.crt \
+  pnpm store:prereview --site https://statpulse.localhost   # avec le site de la répétition
+```
+
+Elle vérifie, sans compte ni build dans le cloud, ce que Google et Apple contrôlent, et écrit
+un rapport Markdown hors du dépôt (dossier temporaire, ou `--out <dossier>`). Elle sort avec le
+code 1 s'il reste une erreur bloquante :
+
+- **Textes** : app, site, fiches et notifications du worker, sans vocabulaire de pari (liste
+  commune `apps/mobile/test/forbidden-words.ts`).
+- **Obligations** : suppression du compte dans l'app et sur le site, 18+, pages légales, URL
+  d'assistance et de confidentialité des fiches Apple.
+- **Paywall** : formules, prix donné par le store, restauration, renouvellement automatique,
+  liens des conditions et de la confidentialité.
+- **iOS** : configuration de la variante production résolue par `expo config --type introspect`.
+  Elle contrôle l'identifiant, HTTPS seul, Sign in with Apple, l'APNs de production, le
+  chiffrement à l'export, et chaque texte d'autorisation (bibliothèque qui l'exige, traductions).
+- **Questionnaires** : les tables du serveur qui contiennent des données d'un utilisateur
+  (`services/api/scripts/store_prereview_facts.py`) et les dépendances de l'app sont comparées
+  à `questionnaires.md`. Une nouvelle dépendance doit être classée dans
+  `apps/mobile/prereview/questionnaires.ts` (collecte ou non).
+- **Site en ligne** (avec `--site`) : pages ouvertes par les stores et les équipes de revue.
+
+Les décisions qui vous reviennent (textes juridiques, numéro d'aide par pays, domaine) sortent
+en « à vérifier », pas en erreur.
+
 ## Fiches
 
 Un fichier par champ, au format de fastlane (`deliver` pour Apple, `supply` pour Google) : on
