@@ -41,6 +41,18 @@ function checkPurchasesStandin(v: Variant) {
   }
 }
 
+/** Hors développement, notifications par l'APNs de production : distribution interne (ad hoc) et
+ * App Store signent avec ce seul environnement. Le client de développement garde celui de dev. */
+function notificationsPlugin(plugins: ExpoConfig["plugins"], v: Variant): ExpoConfig["plugins"] {
+  if (v === "development") return plugins;
+  return (plugins ?? []).map((plugin) => {
+    const name = Array.isArray(plugin) ? plugin[0] : plugin;
+    if (name !== "expo-notifications") return plugin;
+    const options = Array.isArray(plugin) ? (plugin[1] as object | undefined) : undefined;
+    return ["expo-notifications", { ...options, mode: "production" }];
+  });
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const v = variant();
   checkApiUrl(v);
@@ -58,11 +70,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug ?? "statpulse",
     scheme: `${config.scheme ?? "statpulse"}${suffix.scheme}`,
     owner: process.env.EAS_OWNER || config.owner || undefined,
+    plugins: notificationsPlugin(config.plugins, v),
     ios: {
       ...config.ios,
       bundleIdentifier: id,
       usesAppleSignIn: true,
-      infoPlist: { ...config.ios?.infoPlist, ITSAppUsesNonExemptEncryption: false },
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        ITSAppUsesNonExemptEncryption: false,
+        // hors développement, HTTPS seulement : aucune exception ATS (Metro n'existe qu'en dev)
+        ...(v === "development" ? {} : { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false } }),
+      },
     },
     android: {
       ...config.android,
