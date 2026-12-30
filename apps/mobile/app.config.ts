@@ -34,9 +34,17 @@ function checkApiUrl(v: Variant) {
   }
 }
 
+/** Le faux RevenueCat (purchases-standin.ts) ne sort jamais de la variante development. */
+function checkPurchasesStandin(v: Variant) {
+  if (v !== "development" && process.env.EXPO_PUBLIC_PURCHASES_STANDIN_URL) {
+    throw new Error(`EXPO_PUBLIC_PURCHASES_STANDIN_URL est réservée à la variante development (variante : ${v}).`);
+  }
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const v = variant();
   checkApiUrl(v);
+  checkPurchasesStandin(v);
   const suffix = SUFFIX[v];
   const baseId = process.env.APP_BUNDLE_ID || DEFAULT_BUNDLE_ID;
   const id = `${baseId}${suffix.id}`;
