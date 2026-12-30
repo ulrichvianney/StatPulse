@@ -6,6 +6,7 @@ import { LEGAL_COUNTRIES, legalCountry, legalPath, legalSections } from "./legal
 import { fill, messages } from "./messages";
 import { preferredLocale } from "./negotiate";
 import { PUBLIC_PATHS, supportEmail } from "./site";
+import { messages as mobile } from "../../../mobile/src/lib/messages";
 
 // Règles de contenu (DESIGN.md, CLAUDE.md) : aucun vocabulaire de pari ni de promesse de résultat.
 const FORBIDDEN = [
@@ -136,7 +137,7 @@ describe("assistance", () => {
     try {
       process.env.SUPPORT_EMAIL = " support@statpulse.example ";
       expect(supportEmail()).toBe("support@statpulse.example");
-      for (const bad of ["", "support", "a b@c.d", "<x@y.z>", "x@y"]) {
+      for (const bad of ["", "support", "a b@c.d", "<x@y.z>", "x@y", "a@b.co?body=x", "a@b.co#x", "a&b@c.co"]) {
         process.env.SUPPORT_EMAIL = bad;
         expect(supportEmail()).toBeNull();
       }
@@ -154,13 +155,15 @@ describe("assistance", () => {
     }
   });
 
-  it.each(["fr", "en"] as const)("répond aux demandes que les stores attendent (%s)", (locale) => {
+  it.each(["fr", "en"] as const)("cite les libellés de l'app tels qu'ils sont (%s)", (locale) => {
     const t = messages[locale].support;
-    expect(t.contact).toContain("{email}");
+    expect(t.contact.split("{email}")).toHaveLength(2); // une seule fois : la page coupe le texte autour
     const text = strings(t).map(([, v]) => v).join(" ");
-    for (const expected of locale === "fr" ? ["Restaurer mes achats", "Abonnements", "Supprimer mon compte", "Donner un avis"] : ["Restore purchases", "Subscriptions", "Delete my account", "Send feedback"]) {
-      expect(text).toContain(expected);
+    const app = mobile[locale];
+    for (const label of [app.vip.restore, app.account.deletion.button, app.account.feedback.entry, app.account.forgot, app.account.modes.login]) {
+      expect(text).toContain(label);
     }
+    expect(text).toContain(locale === "fr" ? "Abonnements" : "Subscriptions");
   });
 });
 

@@ -25,7 +25,7 @@ const fr = {
     adults: "Réservé aux 18 ans et plus.",
     informative:
       "StatPulse publie des estimations statistiques à titre informatif, sans garantie. Ce n'est pas un conseil.",
-    legal: "Informations légales",
+    legal: "Informations et assistance",
     notice: "Mentions légales",
     privacy: "Confidentialité",
     terms: "Conditions d'utilisation",
@@ -244,9 +244,9 @@ const fr = {
     lead: "Une question sur l'app, votre compte ou votre abonnement ? Voici les réponses aux demandes les plus fréquentes, et comment nous écrire.",
     contactTitle: "Nous écrire",
     contact: "Écrivez-nous à {email}. Nous répondons en français et en anglais.",
-    contactPending: "L'adresse de contact sera publiée ici à l'ouverture du service. D'ici là, utilisez « Donner un avis » dans l'app.",
+    contactPending: "L'adresse de contact sera publiée ici à l'ouverture du service. D'ici là, utilisez « Donner un avis » dans l'app, une fois connecté.",
     sections: [
-      { title: "Donner un avis depuis l'app", body: ["Onglet Compte, puis « Donner un avis ». Votre message nous parvient avec la version de l'app et le système de votre téléphone. Vous pouvez y joindre une capture d'écran si vous le souhaitez."] },
+      { title: "Donner un avis depuis l'app", body: ["Connecté à votre compte, onglet Compte, puis « Donner un avis ». Votre message nous parvient avec la version de l'app et le type de téléphone (iOS ou Android). Vous pouvez y joindre une capture d'écran si vous le souhaitez."] },
       {
         title: "Abonnement VIP",
         body: [
@@ -255,7 +255,7 @@ const fr = {
           "Nouveau téléphone ou app réinstallée : connectez-vous à votre compte StatPulse, puis touchez « Restaurer mes achats » sur l'écran VIP. L'accès VIP est lié à votre compte StatPulse et vérifié par nos serveurs.",
         ],
       },
-      { title: "Mot de passe oublié", body: ["Sur l'écran de connexion de l'app, touchez « Mot de passe oublié ? » : vous recevez par e-mail un lien pour en choisir un nouveau."] },
+      { title: "Mot de passe oublié", body: ["Onglet Compte, « Se connecter » : saisissez votre adresse e-mail, puis touchez « Mot de passe oublié ? ». Vous recevez par e-mail un lien pour choisir un nouveau mot de passe. Pour un compte créé avec Apple ou Google, connectez-vous avec Apple ou Google : il n'y a pas de mot de passe StatPulse."] },
       { title: "Supprimer votre compte", body: ["Depuis l'app (onglet Compte, « Supprimer mon compte ») ou sans l'app, sur la page dédiée. Supprimer le compte n'arrête pas un abonnement en cours : résiliez-le aussi dans le magasin d'applications."] },
     ],
     linksTitle: "À lire aussi",
@@ -360,7 +360,7 @@ const en: Messages = {
   footer: {
     adults: "Adults (18+) only.",
     informative: "StatPulse publishes statistical estimates for information only, with no guarantee. It is not advice.",
-    legal: "Legal information",
+    legal: "Information and support",
     notice: "Legal notice",
     privacy: "Privacy",
     terms: "Terms of use",
@@ -577,9 +577,9 @@ const en: Messages = {
     lead: "A question about the app, your account or your subscription? Here are answers to the most common requests, and how to write to us.",
     contactTitle: "Write to us",
     contact: "Write to us at {email}. We reply in English and French.",
-    contactPending: "The contact address will be published here when the service opens. Until then, use “Send feedback” in the app.",
+    contactPending: "The contact address will be published here when the service opens. Until then, use “Send feedback” in the app, once signed in.",
     sections: [
-      { title: "Sending feedback from the app", body: ["Account tab, then “Send feedback”. Your message reaches us with the app version and your phone's operating system. You can attach a screenshot if you wish."] },
+      { title: "Sending feedback from the app", body: ["Signed in to your account, Account tab, then “Send feedback”. Your message reaches us with the app version and the type of phone (iOS or Android). You can attach a screenshot if you wish."] },
       {
         title: "VIP subscription",
         body: [
@@ -588,7 +588,7 @@ const en: Messages = {
           "New phone or reinstalled app: sign in to your StatPulse account, then tap “Restore purchases” on the VIP screen. VIP access is tied to your StatPulse account and checked by our servers.",
         ],
       },
-      { title: "Forgotten password", body: ["On the app's sign-in screen, tap “Forgot password?”: you receive an email with a link to choose a new one."] },
+      { title: "Forgotten password", body: ["Account tab, “Sign in”: enter your email address, then tap “Forgot password?”. You receive an email with a link to choose a new password. For an account created with Apple or Google, sign in with Apple or Google: there is no StatPulse password."] },
       { title: "Deleting your account", body: ["From the app (Account tab, “Delete my account”) or without the app, on the dedicated page. Deleting the account does not stop a running subscription: cancel it in the app store as well."] },
     ],
     linksTitle: "See also",

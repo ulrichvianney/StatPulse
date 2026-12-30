@@ -14,7 +14,8 @@ export function publicApiBase(): string {
  * mal formée. Comme `publicApiBase`, à lire après `connection()`. */
 export function supportEmail(): string | null {
   const value = (process.env.SUPPORT_EMAIL ?? "").trim();
-  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value) ? value : null;
+  // caractères d'une adresse ordinaire seulement : ni « ? », ni « & », ni « # » dans le lien mailto:
+  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value) ? value : null;
 }
 
 /** Alternates hreflang d'une page (chemin sans la langue, ex. « /track-record »). */
