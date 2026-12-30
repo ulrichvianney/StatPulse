@@ -1,4 +1,5 @@
-// pnpm store:prereview [--apk <build preview ou production>] [--site https://…] [--out <dossier>]
+// pnpm store:prereview [--apk <build preview ou production>] [--site https://…] [--captures <dossier>]
+//                      [--out <dossier>]
 //
 // Pré-revue des stores (#130) : ce que Google et Apple contrôlent, vérifié avant toute
 // soumission, sans compte ni build dans le cloud. Rapport Markdown hors du dépôt ; code de sortie
@@ -12,15 +13,18 @@
 // - Questionnaires : tables du serveur et dépendances de l'app comparées aux réponses.
 // - Site en ligne (avec --site) : pages ouvertes par les stores. Pour la répétition locale :
 //   NODE_EXTRA_CA_CERTS=~/.statpulse-rehearsal/caddy-root.crt pnpm store:prereview --site https://statpulse.localhost
+// - Captures (avec --captures, dossier produit par .maestro/captures/run.sh) : formats de Google
+//   Play ; copie en PNG 24 bits dans <dossier>/play quand une capture a une couche alpha.
 import { execFileSync, spawnSync } from "node:child_process";
 import dns from "node:dns";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BETTING_WORDS, STORE_WORDS, withoutClubNames } from "../test/forbidden-words.ts";
 import { type Apk, checkApk, unzip } from "./android.ts";
+import { checkCaptures, pngInfo, SCREENS, toRgb } from "./captures.ts";
 import { type Finding, Findings, renderReport, summary } from "./findings.ts";
 import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
 import { checkObligations, checkPaywall, type Sources } from "./obligations.ts";
@@ -108,6 +112,30 @@ function android(path: string | undefined): Finding[] {
   return checkApk(apk, { package: preview ? `${BUNDLE_ID}.preview` : BUNDLE_ID }).list;
 }
 
+/** Captures fr-<écran>.png et en-<écran>.png ; copies pour Google Play dans <dossier>/play. */
+function captures(dir: string | undefined): Finding[] {
+  if (!dir) {
+    const f = new Findings("Captures");
+    f.warn("captures non vérifiées : relancer avec --captures <dossier> (.maestro/captures/run.sh)");
+    return f.list;
+  }
+  const play = join(dir, "play");
+  mkdirSync(play, { recursive: true });
+  return (["fr", "en"] as const).flatMap((lang) => {
+    const shots = new Map<string, Buffer>();
+    for (const screen of SCREENS) {
+      const path = join(dir, `${lang}-${screen}.png`);
+      if (!existsSync(path)) continue;
+      const data = readFileSync(path);
+      const info = pngInfo(data);
+      const rgb = info?.colorType === 6 ? toRgb(data) : data;
+      writeFileSync(join(play, `${lang}-${screen}.png`), rgb);
+      shots.set(screen, rgb);
+    }
+    return checkCaptures(lang, shots).list;
+  });
+}
+
 /** Node ne résout pas *.localhost sous Windows (répétition locale) : boucle locale. */
 function localhostLoopback() {
   const lookup = dns.lookup;
@@ -123,6 +151,7 @@ function localhostLoopback() {
 async function main() {
   const site = option("--site");
   const apkPath = option("--apk");
+  const capturesDir = option("--captures");
   const out = resolve(option("--out") ?? join(tmpdir(), "statpulse-store-prereview"));
   if (site && new URL(site).hostname.endsWith(".localhost")) localhostLoopback();
 
@@ -174,6 +203,7 @@ async function main() {
     ...checkIos(introspect(), dependencies, locales).list,
     ...checkQuestionnaires(read(join(REPO, "docs/stores/questionnaires.md")), facts.user_tables, dependencies).list,
     ...(await checkSite(site, (url) => fetch(url, { redirect: "follow" }))).list,
+    ...captures(capturesDir && resolve(capturesDir)),
   ];
 
   const date = new Date().toISOString();
@@ -184,6 +214,7 @@ async function main() {
       "serveur : modèles SQLAlchemy et textes des notifications (`services/api/scripts/store_prereview_facts.py`)",
       apkPath ? `build Android : ${resolve(apkPath)}` : "build Android : non vérifiée (sans --apk)",
       site ? `site en ligne : ${site}` : "site en ligne : non vérifié (sans --site)",
+      capturesDir ? `captures : ${resolve(capturesDir)} (copies pour Google Play dans play/)` : "captures : non vérifiées (sans --captures)",
     ],
   });
   mkdirSync(out, { recursive: true });

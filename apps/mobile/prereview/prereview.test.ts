@@ -1,8 +1,9 @@
 // Pré-revue des stores (#130) : chaque contrôle sur des entrées synthétiques, sans réseau ni build.
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, deflateSync, inflateSync } from "node:zlib";
 
 import { BETTING_WORDS, STORE_WORDS, withoutClubNames } from "../test/forbidden-words.ts";
 import { type Apk, checkApk, unzip } from "./android.ts";
+import { checkCaptures, playFormat, pngInfo, toRgb } from "./captures.ts";
 import { renderReport, summary, type Finding } from "./findings.ts";
 import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
 import { checkPaywall, type Sources } from "./obligations.ts";
@@ -252,5 +253,102 @@ describe("build Android", () => {
     expect(f.list.filter((x) => x.level === "warning").map((x) => x.message)).toEqual([
       "aucune clé SDK RevenueCat Android (goog_…) dans le bundle : la build n'aura pas d'achats",
     ]);
+  });
+});
+
+/** PNG RVBA 8 bits, chaque ligne filtrée avec le filtre filters[y % 5] (0 à 4). */
+function rgbaPng(width: number, height: number, pixel: (x: number, y: number) => number[], filters = [0, 1, 2, 3, 4]): Buffer {
+  const stride = width * 4;
+  const rows: Buffer[] = [];
+  let previous = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const line = Buffer.from(Array.from({ length: width }, (_, x) => pixel(x, y)).flat());
+    const filter = filters[y % filters.length];
+    const out = Buffer.alloc(stride + 1);
+    out[0] = filter;
+    for (let i = 0; i < stride; i++) {
+      const a = i >= 4 ? line[i - 4] : 0;
+      const b = previous[i];
+      const c = i >= 4 ? previous[i - 4] : 0;
+      const p = a + b - c;
+      const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+      const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      const pred = [0, a, b, (a + b) >> 1, pr][filter];
+      out[i + 1] = (line[i] - pred) & 0xff;
+    }
+    rows.push(out);
+    previous = line;
+  }
+  const chunk = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, "latin1");
+    return Buffer.concat([head, body, Buffer.alloc(4)]); // CRC non lu par toRgb
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Pixels RVB d'un PNG produit par toRgb (filtre 0 sur chaque ligne). */
+function rgbPixels(png: Buffer): number[][] {
+  const { width } = pngInfo(png)!;
+  const length = png.readUInt32BE(33);
+  const raw = inflateSync(png.subarray(41, 41 + length));
+  const stride = 1 + width * 3;
+  const out: number[][] = [];
+  for (let at = 0; at < raw.length; at += stride) {
+    expect(raw[at]).toBe(0);
+    for (let x = 0; x < width; x++) out.push([...raw.subarray(at + 1 + x * 3, at + 4 + x * 3)]);
+  }
+  return out;
+}
+
+describe("captures", () => {
+  const color = (x: number, y: number) => [(x * 37 + y * 11) & 0xff, (x * 5 + y * 91) & 0xff, (x * y + 7) & 0xff, 255];
+
+  test("RVBA vers RVB : les cinq filtres de ligne sont défaits, l'alpha retiré", () => {
+    const png = rgbaPng(9, 10, color);
+    const rgb = toRgb(png);
+    expect(pngInfo(rgb)).toMatchObject({ width: 9, height: 10, bitDepth: 8, colorType: 2 });
+    const expected = Array.from({ length: 10 }, (_, y) => Array.from({ length: 9 }, (_, x) => color(x, y).slice(0, 3))).flat();
+    expect(rgbPixels(rgb)).toEqual(expected);
+  });
+
+  test("formats de Google Play : 1080 × 2400 refusé, 1080 × 1920 accepté et en 9:16", () => {
+    expect(playFormat(1080, 2400)).toEqual({ accepted: false, featured: false });
+    expect(playFormat(1080, 1920)).toEqual({ accepted: true, featured: true });
+    expect(playFormat(1080, 2160)).toEqual({ accepted: true, featured: false });
+    expect(playFormat(300, 500).accepted).toBe(false);
+  });
+
+  const header = (width: number, height: number) => {
+    const png = rgbaPng(1, 1, () => [0, 0, 0, 255]);
+    png.writeUInt32BE(width, 16);
+    png.writeUInt32BE(height, 20);
+    return png;
+  };
+
+  test("série complète au bon format : aucune erreur", () => {
+    const shots = new Map(["1-matchs", "2-probabilites", "3-pourquoi", "5-track-record", "6-vip", "7-compte"].map((s) => [s, header(1080, 1920)]));
+    const f = checkCaptures("fr", shots);
+    expect(f.list.filter((x) => x.level !== "ok")).toEqual([]);
+  });
+
+  test("format de l'émulateur par défaut refusé, VIP absent signalé, écran manquant en erreur", () => {
+    const shots = new Map(["1-matchs", "2-probabilites", "5-track-record"].map((s) => [s, header(1080, 2400)]));
+    shots.set("7-compte", Buffer.from("pas une image"));
+    const f = checkCaptures("en", shots);
+    const errors = f.list.filter((x) => x.level === "error").map((x) => x.message);
+    expect(errors).toEqual(expect.arrayContaining([expect.stringContaining("3-pourquoi"), expect.stringContaining("1080 × 2400 refusé"), "7-compte : ce n'est pas un PNG"]));
+    expect(f.list.some((x) => x.level === "warning" && x.message.includes("VIP"))).toBe(true);
   });
 });
