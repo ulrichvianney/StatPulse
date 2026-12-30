@@ -1,4 +1,4 @@
-// pnpm store:prereview [--site https://…] [--out <dossier>]
+// pnpm store:prereview [--apk <build preview ou production>] [--site https://…] [--out <dossier>]
 //
 // Pré-revue des stores (#130) : ce que Google et Apple contrôlent, vérifié avant toute
 // soumission, sans compte ni build dans le cloud. Rapport Markdown hors du dépôt ; code de sortie
@@ -7,6 +7,7 @@
 // - Textes de l'app, du site, des fiches et des notifications : aucun vocabulaire de pari.
 // - Obligations : suppression du compte (app et site), 18+, pages légales et d'assistance.
 // - Paywall : formules, prix du store, restauration, renouvellement, liens légaux.
+// - Build Android (avec --apk) : permissions, réglages de sécurité, URL et clés du bundle.
 // - iOS : configuration résolue de la variante production (expo config --type introspect).
 // - Questionnaires : tables du serveur et dépendances de l'app comparées aux réponses.
 // - Site en ligne (avec --site) : pages ouvertes par les stores. Pour la répétition locale :
@@ -19,8 +20,9 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BETTING_WORDS, STORE_WORDS, withoutClubNames } from "../test/forbidden-words.ts";
-import { type Finding, renderReport, summary } from "./findings.ts";
-import { checkIos, type Introspect } from "./ios.ts";
+import { type Apk, checkApk, unzip } from "./android.ts";
+import { type Finding, Findings, renderReport, summary } from "./findings.ts";
+import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
 import { checkObligations, checkPaywall, type Sources } from "./obligations.ts";
 import { checkQuestionnaires } from "./questionnaires.ts";
 import { checkSite } from "./site.ts";
@@ -71,6 +73,41 @@ function introspect(): Introspect {
   return JSON.parse(run.stdout);
 }
 
+/** aapt2 de la version la plus récente des build-tools du SDK Android (ANDROID_HOME). */
+function aapt2(): string {
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+  if (!sdk) throw new Error("ANDROID_HOME n'est pas défini (SDK Android, pour aapt2)");
+  const versions = readdirSync(join(sdk, "build-tools"))
+    .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  if (!versions.length) throw new Error("aucune version des build-tools dans le SDK Android");
+  return join(sdk, "build-tools", versions[versions.length - 1], process.platform === "win32" ? "aapt2.exe" : "aapt2");
+}
+
+function readApk(path: string): Apk {
+  const tool = aapt2();
+  const run = (args: string[]) => execFileSync(tool, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const inside = unzip(readFileSync(path), (n) => n === "assets/index.android.bundle" || n === "assets/app.config");
+  const config = inside.get("assets/app.config");
+  return {
+    badging: run(["dump", "badging", path]),
+    manifest: run(["dump", "xmltree", "--file", "AndroidManifest.xml", path]),
+    bundle: inside.get("assets/index.android.bundle")?.toString("latin1") ?? "",
+    appConfig: config ? JSON.parse(config.toString("utf8")) : null,
+  };
+}
+
+function android(path: string | undefined): Finding[] {
+  if (!path) {
+    const f = new Findings("Build Android de test");
+    f.warn("build Android non vérifiée : relancer avec --apk <fichier .apk> (build preview ou production)");
+    return f.list;
+  }
+  const apk = readApk(resolve(path));
+  const preview = apk.appConfig?.extra?.variant === "preview";
+  return checkApk(apk, { package: preview ? `${BUNDLE_ID}.preview` : BUNDLE_ID }).list;
+}
+
 /** Node ne résout pas *.localhost sous Windows (répétition locale) : boucle locale. */
 function localhostLoopback() {
   const lookup = dns.lookup;
@@ -85,6 +122,7 @@ function localhostLoopback() {
 
 async function main() {
   const site = option("--site");
+  const apkPath = option("--apk");
   const out = resolve(option("--out") ?? join(tmpdir(), "statpulse-store-prereview"));
   if (site && new URL(site).hostname.endsWith(".localhost")) localhostLoopback();
 
@@ -132,6 +170,7 @@ async function main() {
     ...checkTexts(texts).list,
     ...checkObligations(sources).list,
     ...checkPaywall(sources).list,
+    ...android(apkPath),
     ...checkIos(introspect(), dependencies, locales).list,
     ...checkQuestionnaires(read(join(REPO, "docs/stores/questionnaires.md")), facts.user_tables, dependencies).list,
     ...(await checkSite(site, (url) => fetch(url, { redirect: "follow" }))).list,
@@ -143,6 +182,7 @@ async function main() {
     inputs: [
       "configuration iOS : variante production, résolue par `expo config --type introspect`",
       "serveur : modèles SQLAlchemy et textes des notifications (`services/api/scripts/store_prereview_facts.py`)",
+      apkPath ? `build Android : ${resolve(apkPath)}` : "build Android : non vérifiée (sans --apk)",
       site ? `site en ligne : ${site}` : "site en ligne : non vérifié (sans --site)",
     ],
   });

@@ -20,7 +20,7 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],
-  // prereview/main.ts utilise les API de Node : vérifié à part (prereview/tsconfig.json).
+  // prereview/ (pré-revue des stores, lancée par Node) : vérifié à part (prereview/tsconfig.json).
   // Les exclusions d'expo/tsconfig.base sont reprises, car « exclude » les remplace.
-  "exclude": ["node_modules", "babel.config.js", "metro.config.js", "jest.config.js", "android", "ios", "prereview/main.ts"]
+  "exclude": ["node_modules", "babel.config.js", "metro.config.js", "jest.config.js", "android", "ios", "prereview"]
 }

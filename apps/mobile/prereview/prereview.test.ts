@@ -1,5 +1,8 @@
 // Pré-revue des stores (#130) : chaque contrôle sur des entrées synthétiques, sans réseau ni build.
+import { deflateRawSync } from "node:zlib";
+
 import { BETTING_WORDS, STORE_WORDS, withoutClubNames } from "../test/forbidden-words.ts";
+import { type Apk, checkApk, unzip } from "./android.ts";
 import { renderReport, summary, type Finding } from "./findings.ts";
 import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
 import { checkPaywall, type Sources } from "./obligations.ts";
@@ -161,5 +164,93 @@ describe("rapport", () => {
     expect(md.indexOf("## Erreurs bloquantes")).toBeLessThan(md.indexOf("## À vérifier"));
     expect(md).toContain("- **B** : deux");
     expect(md).toContain("### A\n\n- ok : un\n- à vérifier : trois");
+  });
+});
+
+/** Archive zip minimale : une entrée stockée, une compressée (comme un APK). */
+function zip(entries: [string, string, boolean][]): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text, deflate] of entries) {
+    const raw = Buffer.from(text, "utf8");
+    const data = deflate ? deflateRawSync(raw) : raw;
+    const nameBytes = Buffer.from(name, "utf8");
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(deflate ? 8 : 0, 8);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(deflate ? 8 : 0, 10);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+describe("build Android", () => {
+  it("lit les fichiers d'un APK, stockés ou compressés", () => {
+    const archive = zip([
+      ["assets/app.config", '{"extra":{"variant":"preview"}}', false],
+      ["assets/index.android.bundle", "var api='https://api.statpulse.example';", true],
+      ["classes.dex", "dex", true],
+    ]);
+    const files = unzip(archive, (n) => n.startsWith("assets/"));
+    expect([...files.keys()]).toEqual(["assets/app.config", "assets/index.android.bundle"]);
+    expect(files.get("assets/index.android.bundle")?.toString()).toContain("api.statpulse.example");
+  });
+
+  const pkg = "app.statpulseafro.mobile.preview";
+  const good: Apk = {
+    badging: `package: name='${pkg}' versionCode='1'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='com.android.vending.BILLING'\nuses-permission: name='${pkg}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`,
+    manifest: "A: http://schemas.android.com/apk/res/android:usesCleartextTraffic(0x01010562)=false",
+    bundle: "fetch('https://api.statpulse.example/v1');key='goog_AbCdEfGhIjKlMnOp'",
+    appConfig: { extra: { variant: "preview" } },
+  };
+
+  it("accepte une build preview conforme", () => {
+    const f = checkApk(good, { package: pkg });
+    expect(errors(f.list)).toEqual([]);
+    expect(f.list.filter((x) => x.level === "warning")).toEqual([]);
+  });
+
+  it("refuse débogage, HTTP en clair, AD_ID, permission non justifiée, URL de dev et clé de test", () => {
+    const f = checkApk(
+      {
+        badging: `${good.badging}\napplication-debuggable\nuses-permission: name='com.google.android.gms.permission.AD_ID'\nuses-permission: name='android.permission.BLUETOOTH'`,
+        manifest: "A: http://schemas.android.com/apk/res/android:usesCleartextTraffic(0x01010562)=true",
+        bundle: "url='http://10.0.2.2:8092/v1';k='test_AbCdEfGhIjKlMnOpQr'",
+        appConfig: { extra: { variant: "development" } },
+      },
+      { package: pkg },
+    );
+    expect(errors(f.list)).toEqual([
+      "variante embarquée : development",
+      "build non débogable",
+      "HTTP en clair interdit (usesCleartextTraffic)",
+      "android.permission.BLUETOOTH : permission non justifiée (ajouter sa raison dans prereview/android.ts ou la bloquer dans app.json)",
+      "com.google.android.gms.permission.AD_ID : permission contraire aux déclarations",
+      "aucun identifiant publicitaire (AD_ID)",
+      "aucune URL de développement dans le bundle : http://10.0.2.2:8092/v1",
+      "aucune clé de test ou secrète dans le bundle : 1 trouvée(s)",
+    ]);
+    expect(f.list.filter((x) => x.level === "warning").map((x) => x.message)).toEqual([
+      "aucune clé SDK RevenueCat Android (goog_…) dans le bundle : la build n'aura pas d'achats",
+    ]);
   });
 });
