@@ -39,7 +39,8 @@ export default defineConfig({
       url: `http://localhost:${WEB_PORT}/fr`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
-      env: { API_URL, PUBLIC_API_URL: API_URL, SITE_URL: `http://localhost:${WEB_PORT}` },
+      // SUPPORT_EMAIL : adresse factice d'un domaine réservé (page d'assistance)
+      env: { API_URL, PUBLIC_API_URL: API_URL, SITE_URL: `http://localhost:${WEB_PORT}`, SUPPORT_EMAIL: "support@statpulse.example" },
     },
   ],
 });

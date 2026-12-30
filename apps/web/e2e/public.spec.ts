@@ -11,6 +11,7 @@ const PAGES = [
   ["mentions légales", "/fr/legal/notice"],
   ["confidentialité (Sénégal)", "/fr/legal/privacy/sn"],
   ["méthodologie", "/fr/methodology"],
+  ["assistance", "/fr/support"],
   ["home (en)", "/en"],
 ] as const;
 
@@ -79,4 +80,29 @@ test("pages légales par pays : dispositions du pays, sinon la version général
   await page.goto("/en/legal/terms/CM"); // casse ramenée à l'adresse canonique
   await expect(page).toHaveURL(/\/en\/legal\/terms\/cm$/);
   await expect(page.getByRole("heading", { name: "Country-specific provisions: Cameroon" })).toBeVisible();
+});
+
+test("assistance : adresse de contact, abonnement et liens attendus par les stores (#129)", async ({ page }) => {
+  await page.goto("/en");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
+  await expect(page).toHaveURL(/\/en\/support$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Support" })).toBeVisible();
+  await expect(page.getByTestId("support-email").getByRole("link", { name: "support@statpulse.example" })).toHaveAttribute(
+    "href",
+    "mailto:support@statpulse.example",
+  );
+  await expect(page.getByText("Restore purchases", { exact: false })).toBeVisible();
+  await showPage(page);
+  const links = page.locator("main").getByRole("link");
+  for (const [name, href] of [
+    ["Delete my account", "/en/account-deletion"],
+    ["Responsible gambling", "/en/responsible-gaming"],
+    ["Terms of use", "/en/legal/terms"],
+    ["Privacy", "/en/legal/privacy"],
+  ]) {
+    await expect(links.filter({ hasText: name }).first()).toHaveAttribute("href", href);
+  }
+  await page.goto("/fr/support");
+  await expect(page.getByRole("heading", { level: 1, name: "Assistance" })).toBeVisible();
+  await expect(page.getByText("Restaurer mes achats", { exact: false })).toBeVisible();
 });
