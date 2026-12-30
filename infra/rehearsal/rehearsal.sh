@@ -297,17 +297,19 @@ epoch() { date -u -d "$1" +%s 2>/dev/null || die "heure illisible : $1 (ex. 2027
 cmd_clock() { # STATPULSE_REHEARSAL_CLOCK du VPS et horloge du simulateur, au même instant
   local sim=${1:-} speed=${2:-1} line="" body current real
   [[ -n "$sim" ]] || die "usage : clock <heure simulée ISO, UTC> [vitesse 1 à 60] | clock real"
+  # jamais en arrière : le journal ne recule pas, et les données déjà ingérées doivent rester
+  # antérieures à tout pronostic (point-in-time)
+  current="$(curl -fsS -m 5 http://127.0.0.1:8088/__mock/state | sed -n 's/.*"now": *"\([^"]*\)".*/\1/p')"
+  [[ -n "$current" ]] || die "simulateur injoignable (http://127.0.0.1:8088)"
   if [[ "$sim" == real ]]; then
+    (($(epoch "$current") <= $(date -u +%s) + 60)) ||
+      die "l'heure pilotée ($current) est en avance : revenir à l'heure réelle la ferait reculer (rehearsal.sh reset --yes pour repartir de zéro)"
     body='{"now": null, "speed": 1}'
   else
     if ! [[ "$speed" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="$speed" 'BEGIN { exit !(v >= 1 && v <= 60) }'; then
       die "vitesse entre 1 et 60 (au moins 1 : l'heure pilotée ne repasse pas derrière l'heure réelle ; au plus 60 : Beat relit l'heure chaque seconde)"
     fi
     sim="$(date -u -d "$sim" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" || die "heure illisible : ${1}"
-    # jamais en arrière : le journal ne recule pas, et les données déjà ingérées doivent rester
-    # antérieures à tout pronostic (point-in-time)
-    current="$(curl -fsS -m 5 http://127.0.0.1:8088/__mock/state | sed -n 's/.*"now": *"\([^"]*\)".*/\1/p')"
-    [[ -n "$current" ]] || die "simulateur injoignable (http://127.0.0.1:8088)"
     (($(epoch "$sim") >= $(epoch "$current"))) || die "l'heure pilotée ne recule pas (actuelle : $current)"
     real="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     line="$sim,$real,$speed"
