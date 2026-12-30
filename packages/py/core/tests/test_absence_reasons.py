@@ -5,6 +5,7 @@ from typing import get_args
 import pytest
 
 from statpulse_core.absence_reasons import (
+    ALIASES,
     CODES,
     REASONS,
     AbsenceReasonCode,
@@ -17,6 +18,10 @@ from statpulse_core.absence_reasons import (
 def test_every_code_has_a_label_and_labels_are_distinct() -> None:
     assert set(get_args(AbsenceReasonCode)) == set(REASONS) == CODES
     assert len({normalize(label) for label in REASONS.values()}) == len(REASONS)
+    # un synonyme ne masque aucun libellé et vise un code existant
+    labels = {normalize(label) for label in REASONS.values()}
+    assert not labels & {normalize(alias) for alias in ALIASES}
+    assert set(ALIASES.values()) <= CODES
 
 
 @pytest.mark.parametrize(
@@ -28,6 +33,9 @@ def test_every_code_has_a_label_and_labels_are_distinct() -> None:
         ("Coach\u2019s decision", "coach_decision"),  # apostrophe typographique
         ("Broken ankle", "broken_ankle"),
         ("Red Card", "red_card"),
+        ("Broken calfbone", "broken_calfbone"),
+        ("ribs injury", "rib_injury"),  # synonymes
+        ("National selection", "international_duty"),
     ],
 )
 def test_known_reasons_get_their_code(text: str, code: str) -> None:
