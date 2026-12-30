@@ -65,6 +65,11 @@
     ],
     "ios": {
       "icon": "./assets/expo.icon"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "d1bc2e3d-9891-4abb-a6a1-c7e6b220a9c4"
+      }
     }
   }
 }

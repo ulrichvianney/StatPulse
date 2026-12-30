@@ -30,7 +30,15 @@ const VARIANT: Record<string, string> = {
 };
 
 /** Variables lues par app.config.ts : vidées avant chaque résolution, rétablies ensuite. */
-const KEYS = ["APP_VARIANT", "APP_BUNDLE_ID", "APP_NAME", "EAS_PROJECT_ID", "EAS_OWNER", "EXPO_PUBLIC_API_URL"];
+const KEYS = [
+  "APP_VARIANT",
+  "APP_BUNDLE_ID",
+  "APP_NAME",
+  "EAS_PROJECT_ID",
+  "EAS_OWNER",
+  "EXPO_PUBLIC_API_URL",
+  "GOOGLE_SERVICES_JSON",
+];
 
 /** Configuration résolue comme sur EAS : `env` du profil, plus les variables de l'environnement EAS. */
 function resolve(profile: string, variables: Record<string, string> = {}): ExpoConfig {
@@ -128,14 +136,24 @@ describe("app.config.ts selon le profil", () => {
       expect(resolve(name)).toMatchObject({
         name: "StatPulse (dev)",
         scheme: "statpulse-dev",
-        ios: { bundleIdentifier: "app.statpulse.mobile.dev" },
-        android: { package: "app.statpulse.mobile.dev" },
+        ios: { bundleIdentifier: "app.statpulseafro.mobile.dev" },
+        android: { package: "app.statpulseafro.mobile.dev" },
         extra: { variant: "development" },
       });
       // identifiant de base déclaré dans l'environnement EAS
       const declared = resolve(name, { APP_BUNDLE_ID: "org.example.app" });
       expect(declared.ios?.bundleIdentifier).toBe("org.example.app.dev");
     }
+  });
+
+  it("lit le projectId EAS et, hors du dépôt, le google-services.json de Firebase", () => {
+    const config = resolve("development");
+    expect(config.extra?.eas?.projectId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(config.android?.googleServicesFile).toBeUndefined();
+    const firebase = resolve("development", { GOOGLE_SERVICES_JSON: "C:/hors-depot/google-services.json" });
+    expect(firebase.android?.googleServicesFile).toBe("C:/hors-depot/google-services.json");
+    // rien de calculé par app.config.ts dans app.json (eas init en ajoute)
+    expect(Object.keys(app.expo.extra ?? {})).toEqual(["eas"]);
   });
 
   it("exige une API en HTTPS hors développement", () => {
