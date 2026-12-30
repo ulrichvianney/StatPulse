@@ -128,3 +128,5 @@ def test_http_routes_of_the_fake_sdk(standin: tuple[str, Store]) -> None:
         {"code": "2", "message": "action inconnue : inconnu"},
     )
     assert _call(f"{base}/v1/restore", {})[0] == 404  # sans compte
+    state = _call(f"{base}/__standin/reset", {})[1]
+    assert state["subscription"] is None and state["deliveries"] == []

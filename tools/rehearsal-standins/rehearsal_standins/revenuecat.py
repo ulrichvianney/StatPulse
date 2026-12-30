@@ -14,7 +14,7 @@ Routes du faux SDK de l'app (`apps/mobile/src/lib/purchases-standin.ts`) :
 
 Routes de pilotage (tests, Maestro, démonstration) :
 - `POST /__standin/next` `{outcome}` : issue du prochain achat (`ok`, `cancelled`, `pending`,
-  `error`) ;
+  `error`) ; `POST /__standin/reset` : store vide (nouveau téléphone) ;
 - `POST /__standin/{cancel|uncancel|renew|billing-issue|expire|refund}` : ce que fait le
   store (résiliation dans les réglages du téléphone, renouvellement, impayé...) ;
 - `GET /__standin/state` : abonnement et webhooks envoyés (statut rendu par l'API).
@@ -200,6 +200,11 @@ class Store:
             else:
                 raise StoreError("2", f"action inconnue : {action}")
 
+    def reset(self) -> None:
+        with self.lock:
+            self.subscription, self.next_outcome = None, "ok"
+            self.deliveries.clear()
+
     def set_next(self, outcome: str) -> None:
         if outcome not in OUTCOMES:
             raise StoreError("2", f"issue inconnue : {outcome}")
@@ -293,6 +298,9 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
                     self._json(200, store.purchase(user, str(body.get("product_id") or "")))
                 elif path == "/v1/restore" and user:
                     self._json(200, store.restore(user))
+                elif path == "/__standin/reset":
+                    store.reset()
+                    self._json(200, store.state())
                 elif path == "/__standin/next":
                     store.set_next(str(body.get("outcome") or ""))
                     self._json(200, store.state())
