@@ -345,6 +345,16 @@ cmd_clock() {
     fi
     speed="$(awk -v v="$speed" 'BEGIN { print v + 0 }')" # 007 -> 7 : nombre JSON valide
     sim="$(epoch "$sim")"
+    # premier contrôle, avant d'arrêter quoi que ce soit (un refus ne coûte pas de redémarrage) ;
+    # il est refait après l'arrêt, sur le plancher exact
+    local pre
+    pre="$(sim_clock_epoch)"
+    line="$(vps_clock_line)"
+    if [[ -n "$line" ]]; then
+      vps="$(piloted_epoch "$line")" || die "heure pilotée du VPS illisible : $line"
+      if ((vps > pre)); then pre="$vps"; fi
+    fi
+    ((sim >= pre)) || die "l'heure pilotée ne recule pas (actuelle : $(iso "$pre"))"
   fi
   # api et worker arrêtés avant de relever le plancher : l'ancien worker n'avance plus à
   # l'ancienne vitesse pendant le changement (sinon, baisser la vitesse ferait reculer l'heure)
@@ -377,7 +387,8 @@ cmd_clock() {
   # shellcheck disable=SC2016  # $1 développé dans le VPS
   as_deploy bash -c 'sed -i "/^STATPULSE_REHEARSAL_CLOCK=/d" .env &&
     if [[ -s .env && -n "$(tail -c 1 .env)" ]]; then echo >>.env; fi &&
-    if [[ -n "$1" ]]; then printf "STATPULSE_REHEARSAL_CLOCK=%s\n" "$1" >>.env; fi' _ "$line"
+    if [[ -n "$1" ]]; then printf "STATPULSE_REHEARSAL_CLOCK=%s\n" "$1" >>.env; fi' _ "$line" ||
+    die ".env du VPS non écrit, api et worker arrêtés : vérifier STATPULSE_REHEARSAL_CLOCK (rehearsal.sh vps grep CLOCK .env) puis relancer clock"
   # api et worker recréés (variables changées) et attendus sains ; Caddy, PostgreSQL et Redis
   # ne bougent pas
   as_deploy server/compose.sh up -d --no-deps --wait api worker ||
