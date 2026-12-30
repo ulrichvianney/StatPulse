@@ -193,9 +193,9 @@ Liens : Privacy Policy `https://[DOMAINE]/fr/legal/privacy` (obligatoire) ; Priv
   de l'écran d'abonnement pour la revue ; formules de base Google. Prix fixés dans les stores, pays par
   pays (XOF ou XAF pour la bêta en Afrique francophone).
 - **URL d'assistance (Apple, obligatoire)** : `apple/<langue>/support_url.txt` pointe vers
-  `https://[DOMAINE]/fr/support`, page qui n'existe pas encore : à créer (adresse de contact
-  et lien « Donner un avis ») avant la soumission. `privacy_url.txt` donne la politique de
-  confidentialité.
+  `https://[DOMAINE]/fr/support`. La page contient le contact (`SUPPORT_EMAIL`), « Donner un
+  avis », la gestion de l'abonnement et la suppression du compte. L'adresse de contact est à
+  renseigner avant la soumission. `privacy_url.txt` donne la politique de confidentialité.
 - **Identifiant publicitaire (Google, App content → Advertising ID)** : Non. Vérifier dans le
   manifeste fusionné du build que la permission `com.google.android.gms.permission.AD_ID`
   n'est ajoutée par aucune dépendance ; sinon la bloquer avec

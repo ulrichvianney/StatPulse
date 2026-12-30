@@ -52,8 +52,9 @@ Notes de version Google : `changelogs/default.txt` sert à toutes les versions ;
    avec les dispositions propres à chaque pays de lancement (site `/legal/<doc>/<pays>` et app,
    #97). Un pays de lancement sans dispositions propres suit la version générale.
 6. **Icône** : celle du modèle Expo est encore en place ; cahier des charges dans `captures.md`.
-7. **Page d'assistance** : `https://[DOMAINE]/<fr|en>/support` (obligatoire chez Apple) reste à
-   créer sur le site.
+7. **Page d'assistance** : `https://[DOMAINE]/<fr|en>/support` (obligatoire chez Apple) existe
+   sur le site (#129). Il reste à choisir l'adresse de contact et à la renseigner dans
+   `SUPPORT_EMAIL` (`.env` du serveur). Sans elle, la page affiche un texte d'attente.
 8. **Connexion Google** : la portée `profile` (nom et photo dans le jeton, jamais conservés) est
    déclarée telle quelle ; la retirer est un changement à part, à décider.
 9. **Suppression chez RevenueCat** : la fiche du client n'est pas effacée par l'app ; manuel en

@@ -5,7 +5,16 @@ import { binLabel, decimal, percent } from "./format";
 import { LEGAL_COUNTRIES, legalCountry, legalPath, legalSections } from "./legal";
 import { fill, messages } from "./messages";
 import { preferredLocale } from "./negotiate";
-import { PUBLIC_PATHS } from "./site";
+import { PUBLIC_PATHS, supportEmail } from "./site";
+
+// Libellés de l'app cités par la page d'assistance. Chemin non littéral : l'image Docker du site
+// ne contient pas apps/mobile, et `next build` ne doit pas suivre cet import (vitest seul le fait).
+type AppLabels = {
+  vip: { restore: string };
+  account: { forgot: string; modes: { login: string }; deletion: { button: string }; feedback: { entry: string } };
+};
+const MOBILE_MESSAGES = new URL("../../../mobile/src/lib/messages.ts", import.meta.url).href;
+const appLabels = async () => ((await import(MOBILE_MESSAGES)) as { messages: Record<"fr" | "en", AppLabels> }).messages;
 
 // Règles de contenu (DESIGN.md, CLAUDE.md) : aucun vocabulaire de pari ni de promesse de résultat.
 const FORBIDDEN = [
@@ -127,6 +136,42 @@ describe("formatage", () => {
     expect(decimal(0.9772, "fr", 4)).toBe("0,9772");
     expect(binLabel("20-30 %", "fr")).toBe("20-30\u202f%");
     expect(binLabel("20-30 %", "en")).toBe("20-30%");
+  });
+});
+
+describe("assistance", () => {
+  it("adresse de contact lue dans SUPPORT_EMAIL, ignorée si elle est mal formée", () => {
+    const before = process.env.SUPPORT_EMAIL;
+    try {
+      process.env.SUPPORT_EMAIL = " support@statpulse.example ";
+      expect(supportEmail()).toBe("support@statpulse.example");
+      for (const bad of ["", "support", "a b@c.d", "<x@y.z>", "x@y", "a@b.co?body=x", "a@b.co#x", "a&b@c.co"]) {
+        process.env.SUPPORT_EMAIL = bad;
+        expect(supportEmail()).toBeNull();
+      }
+    } finally {
+      if (before === undefined) delete process.env.SUPPORT_EMAIL;
+      else process.env.SUPPORT_EMAIL = before;
+    }
+  });
+
+  it("l'URL d'assistance des fiches Apple mène à une page du site", () => {
+    expect(PUBLIC_PATHS).toContain("/support");
+    for (const [store, lang] of [["fr-FR", "fr"], ["en-US", "en"]]) {
+      const url = readFileSync(new URL(`../../../mobile/store/apple/${store}/support_url.txt`, import.meta.url), "utf8").trim();
+      expect(url).toBe(`https://[DOMAINE]/${lang}/support`);
+    }
+  });
+
+  it.each(["fr", "en"] as const)("cite les libellés de l'app tels qu'ils sont (%s)", async (locale) => {
+    const t = messages[locale].support;
+    expect(t.contact.split("{email}")).toHaveLength(2); // une seule fois : la page coupe le texte autour
+    const text = strings(t).map(([, v]) => v).join(" ");
+    const app = (await appLabels())[locale];
+    for (const label of [app.vip.restore, app.account.deletion.button, app.account.feedback.entry, app.account.forgot, app.account.modes.login]) {
+      expect(text).toContain(label);
+    }
+    expect(text).toContain(locale === "fr" ? "Abonnements" : "Subscriptions");
   });
 });
 
