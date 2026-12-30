@@ -313,8 +313,9 @@ cmd_clock() { # STATPULSE_REHEARSAL_CLOCK du VPS et horloge du simulateur, au m�
     line="$sim,$real,$speed"
     body="{\"now\": \"$sim\", \"speed\": $speed}"
   fi
-  curl -fsS -m 5 -o /dev/null -H 'Content-Type: application/json' --data-raw "$body" \
-    http://127.0.0.1:8088/__mock/clock
+  # sortie jetée par le shell : avec MSYS_NO_PATHCONV, un curl Windows recevrait « /dev/null » tel quel
+  curl -fsS -m 5 -H 'Content-Type: application/json' --data-raw "$body" \
+    http://127.0.0.1:8088/__mock/clock >/dev/null
   # shellcheck disable=SC2016  # $1 développé dans le VPS
   as_deploy bash -c 'sed -i "/^STATPULSE_REHEARSAL_CLOCK=/d" .env &&
     if [[ -n "$1" ]]; then printf "STATPULSE_REHEARSAL_CLOCK=%s\n" "$1" >>.env; fi' _ "$line"
