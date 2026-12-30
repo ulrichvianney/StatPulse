@@ -123,16 +123,23 @@ function captures(dir: string | undefined): Finding[] {
   mkdirSync(play, { recursive: true });
   return (["fr", "en"] as const).flatMap((lang) => {
     const shots = new Map<string, Buffer>();
+    const unconverted: string[] = [];
     for (const screen of SCREENS) {
       const path = join(dir, `${lang}-${screen}.png`);
       if (!existsSync(path)) continue;
       const data = readFileSync(path);
-      const info = pngInfo(data);
-      const rgb = info?.colorType === 6 ? toRgb(data) : data;
+      let rgb: Buffer = data;
+      try {
+        if (pngInfo(data)?.colorType === 6) rgb = toRgb(data);
+      } catch {
+        unconverted.push(screen); // RVBA 16 bits ou entrelacé
+      }
       writeFileSync(join(play, `${lang}-${screen}.png`), rgb);
       shots.set(screen, rgb);
     }
-    return checkCaptures(lang, shots).list;
+    const f = checkCaptures(lang, shots);
+    for (const screen of unconverted) f.error(`${screen} : couche alpha non retirée (PNG RVBA 16 bits ou entrelacé), à convertir en PNG 24 bits`);
+    return f.list;
   });
 }
 

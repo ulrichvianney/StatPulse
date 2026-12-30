@@ -60,17 +60,22 @@ export type Apk = {
   appConfig: { extra?: { variant?: string } } | null;
 };
 
-/** Statistiques, publicité, attribution, rapports de plantage : déclarés absents (questionnaires.md). */
+/** Statistiques, publicité, attribution, rapports de plantage : déclarés absents (questionnaires.md).
+ * Sans ancre de fin : deux chaînes Hermes collées allongent le nom (« sentry.ioAccept »). */
 const TRACKING_HOSTS =
-  /(?:^|\.)(?:google-analytics\.com|app-measurement\.com|firebase-settings\.crashlytics\.com|crashlytics\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|admob\.com|sentry\.io|bugsnag\.com|amplitude\.com|segment\.(?:io|com)|mixpanel\.com|appsflyer\.com|adjust\.com|branch\.io|graph\.facebook\.com|connect\.facebook\.net|onesignal\.com|braze\.com|clevertap\.com|datadoghq\.com|newrelic\.com|hotjar\.com)$/;
-const HTTPS_HOST = /\bhttps:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(?=[/:"'`\s]|$)/gi;
+  /(?:^|\.)(?:google-analytics\.com|app-measurement\.com|firebase-settings\.crashlytics\.com|crashlytics\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|admob\.com|sentry\.io|bugsnag\.com|amplitude\.com|segment\.(?:io|com)|mixpanel\.com|appsflyer\.com|adjust\.com|branch\.io|graph\.facebook\.com|connect\.facebook\.net|onesignal\.com|braze\.com|clevertap\.com|datadoghq\.com|newrelic\.com|hotjar\.com)/;
+// hôte après « https:// » (et un éventuel « clé@ », comme dans un DSN) ; pas d'anticipation sur
+// le séparateur : les chaînes Hermes se suivent sans séparateur
+const HTTPS_HOST = /\bhttps:\/\/(?:[^\s/@"'`]{1,200}@)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,24})/gi;
 
 /** Hôtes HTTPS cités par le bundle JavaScript (l'API, RevenueCat, Expo, liens de documentation…). */
 export function bundleHosts(bundle: string): string[] {
   return [...new Set([...bundle.matchAll(HTTPS_HOST)].map((m) => m[1].toLowerCase()))].sort();
 }
 
-const DEV_URL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(?::\d+)?[^\s"'\\]*/g;
+// boucle locale, réseaux privés, émulateur, noms réservés aux essais (RFC 6761), Expo Go
+const DEV_URL =
+  /\b(?:https?|exp|wss?):\/\/(?:localhost|[\w.-]+\.(?:localhost|invalid|test|local|example)|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)(?![\w.-])(?::\d+)?[^\s"'\\]*/gi;
 const TEST_KEYS = /\b(?:test_[A-Za-z0-9]{16,}|sk_[A-Za-z0-9]{16,}|strp_[A-Za-z0-9]{16,})\b/g;
 
 export function checkApk(apk: Apk, expected: { package: string }): Findings {

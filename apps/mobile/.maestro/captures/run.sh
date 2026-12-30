@@ -21,10 +21,15 @@ APP_ID=${APP_ID:-app.statpulseafro.mobile.dev}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 
+# hors du dépôt, quelle que soit la casse tapée (système de fichiers insensible à la casse)
+parent=$(dirname "$OUT")
+[[ -d "$parent" ]] || { echo "dossier parent introuvable : $parent" >&2; exit 2; }
+if top=$(git -C "$parent" rev-parse --show-toplevel 2> /dev/null) &&
+  [[ "${top,,}" == "$(git -C "$REPO" rev-parse --show-toplevel | tr '[:upper:]' '[:lower:]')" ]]; then
+  echo "le dossier des captures doit être hors du dépôt" >&2
+  exit 2
+fi
 mkdir -p "$OUT"
-case "$(cd "$OUT" && pwd)/" in
-  "$REPO"/*) echo "le dossier des captures doit être hors du dépôt" >&2; exit 2 ;;
-esac
 # chemin Windows (D:/…) sous Git Bash, pour Maestro et Node ; le lanceur de Maestro sous Windows
 # coupe les arguments aux espaces
 OUT=$(cd "$OUT" && (pwd -W 2> /dev/null || pwd))
@@ -35,6 +40,9 @@ esac
 restore() {
   adb shell wm size reset || true
   adb shell am broadcast -a com.android.systemui.demo -e command exit > /dev/null || true
+  adb shell settings delete global sysui_demo_allowed > /dev/null || true
+  adb shell settings delete secure autofill_service > /dev/null || true
+  adb reverse --remove tcp:8096 > /dev/null 2>&1 || true
 }
 trap restore EXIT
 
@@ -52,6 +60,11 @@ demo battery -e level 100 -e plugged false
 demo network -e wifi show -e level 4
 demo notifications -e visible false
 
+# captures d'un essai précédent écartées ; parcours lancé par un chemin relatif (le lanceur de
+# Maestro sous Windows coupe aussi le chemin du parcours aux espaces)
+rm -rf "$OUT/maestro"
+rm -f "$OUT"/fr-*.png "$OUT"/en-*.png
+cd "$HERE"
 for LANG_CODE in FR EN; do
   lower=$(echo "$LANG_CODE" | tr '[:upper:]' '[:lower:]')
   # Maestro écrit les captures dans <dossier de sortie>/<nom du parcours>/takeScreenshot/ :
@@ -59,7 +72,7 @@ for LANG_CODE in FR EN; do
   "$MAESTRO" test --test-output-dir "$OUT/maestro" --debug-output "$OUT/maestro" \
     -e APP_ID="$APP_ID" -e DEV_SERVER=http://localhost:8081 \
     -e DAY="$DAY" -e LANG="$LANG_CODE" -e SHOTS="$lower" \
-    "$HERE/captures.yaml"
+    captures.yaml
 done
 
 find "$OUT/maestro" -path "*/takeScreenshot/*.png" -exec cp {} "$OUT/" \;

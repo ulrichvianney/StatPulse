@@ -86,12 +86,14 @@ locale (l'émulateur ne connaît ni `api.statpulse.localhost` ni l'autorité de 
 règle l'écran à 1080 × 1920 (format accepté par Google Play) et la barre d'état (mode démo du
 système), puis rétablit l'émulateur et lance `pnpm store:prereview --captures`, qui contrôle les
 formats et copie les captures en PNG 24 bits dans `<dossier>/play`. Le dossier doit être hors du
-dépôt.
+dépôt, et son chemin sans espace (le lanceur de Maestro sous Windows coupe les arguments aux
+espaces). Si le parcours s'arrête entre l'inscription et la suppression, le compte jetable
+(`e2e-…@example.org`) reste dans la base de la répétition : le supprimer depuis l'app.
 
 ```bash
 node infra/rehearsal/api-relay.cjs &                      # relais, port 8096
 (cd apps/mobile && EXPO_PUBLIC_API_URL=http://localhost:8096 npx expo start --dev-client) &
-apps/mobile/.maestro/captures/run.sh ~/statpulse-captures 2027-01-03   # jour avec des pronostics publiés
+apps/mobile/.maestro/captures/run.sh D:/statpulse-captures 2027-01-03   # chemin sans espace, jour avec des pronostics publiés
 ```
 
 Sans clé RevenueCat, l'écran VIP n'affiche pas les formules : sa capture est sautée, et la

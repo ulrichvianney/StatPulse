@@ -208,19 +208,19 @@ describe("build Android", () => {
   it("lit les fichiers d'un APK, stockés ou compressés", () => {
     const archive = zip([
       ["assets/app.config", '{"extra":{"variant":"preview"}}', false],
-      ["assets/index.android.bundle", "var api='https://api.statpulse.example';", true],
+      ["assets/index.android.bundle", "var api='https://api.example.com';", true],
       ["classes.dex", "dex", true],
     ]);
     const files = unzip(archive, (n) => n.startsWith("assets/"));
     expect([...files.keys()]).toEqual(["assets/app.config", "assets/index.android.bundle"]);
-    expect(files.get("assets/index.android.bundle")?.toString()).toContain("api.statpulse.example");
+    expect(files.get("assets/index.android.bundle")?.toString()).toContain("api.example.com");
   });
 
   const pkg = "app.statpulseafro.mobile.preview";
   const good: Apk = {
     badging: `package: name='${pkg}' versionCode='1'\nuses-permission: name='android.permission.INTERNET'\nuses-permission: name='com.android.vending.BILLING'\nuses-permission: name='${pkg}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`,
     manifest: "A: http://schemas.android.com/apk/res/android:usesCleartextTraffic(0x01010562)=false",
-    bundle: "fetch('https://api.statpulse.example/v1');key='goog_AbCdEfGhIjKlMnOp'",
+    bundle: "fetch('https://api.example.com/v1');key='goog_AbCdEfGhIjKlMnOp'",
     appConfig: { extra: { variant: "preview" } },
   };
 
@@ -255,16 +255,43 @@ describe("build Android", () => {
     ]);
   });
 
+  it("repère les URL de développement : réseaux privés, noms réservés, Expo Go", () => {
+    const bundle = [
+      "a='https://api.statpulse.localhost/v1'",
+      "b='http://172.17.0.1:8000'",
+      "c='exp://192.168.1.20:8081'",
+      "d='http://[::1]:8000'",
+      "e='https://api.statpulse.test'",
+      "f='https://api.example.com/v1'",
+      "g='http://172.32.0.1'",
+    ].join(";");
+    const message = checkApk({ ...good, bundle }, { package: pkg }).list.find((x) => x.message.startsWith("aucune URL de développement"))?.message;
+    expect(message).toBe(
+      "aucune URL de développement dans le bundle : https://api.statpulse.localhost/v1, http://172.17.0.1:8000, exp://192.168.1.20:8081, http://[::1]:8000, https://api.statpulse.test",
+    );
+  });
+
+  it("relève les hôtes HTTPS sans séparateur, avec requête ou identifiants", () => {
+    expect(bundleHosts("x='https://www.google-analytics.com?x=1';https://sentry.io)https://a.revenuecat.comAccept;dsn='https://k3y@o1.ingest.sentry.io/42'")).toEqual([
+      "a.revenuecat.comaccept",
+      "o1.ingest.sentry.io",
+      "sentry.io",
+      "www.google-analytics.com",
+    ]);
+  });
+
   it("relève les hôtes HTTPS du bundle et refuse un service de suivi non déclaré", () => {
     const bundle = `${good.bundle};a="https://API.RevenueCat.com/v1";b='https://reactnative.dev/docs';c=\`https://www.google-analytics.com/g/collect\`;d="https://o1.ingest.sentry.io:443/api"`;
-    expect(bundleHosts(bundle)).toEqual(["api.revenuecat.com", "api.statpulse.example", "o1.ingest.sentry.io", "reactnative.dev", "www.google-analytics.com"]);
+    expect(bundleHosts(bundle)).toEqual(["api.example.com", "api.revenuecat.com", "o1.ingest.sentry.io", "reactnative.dev", "www.google-analytics.com"]);
+    const glued = checkApk({ ...good, bundle: `${good.bundle};"https://o1.ingest.sentry.ioAccept"` }, { package: pkg });
+    expect(errors(glued.list)).toHaveLength(1);
     const f = checkApk({ ...good, bundle }, { package: pkg });
     expect(errors(f.list)).toEqual([
       "service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : o1.ingest.sentry.io, www.google-analytics.com",
     ]);
     const clean = checkApk(good, { package: pkg }).list.map((x) => x.message);
     expect(clean).toContain("aucun service de statistiques, de publicité ni de rapports de plantage parmi les 1 hôte(s) HTTPS du bundle");
-    expect(clean).toContain("hôtes HTTPS cités par le bundle : api.statpulse.example");
+    expect(clean).toContain("hôtes HTTPS cités par le bundle : api.example.com");
   });
 });
 

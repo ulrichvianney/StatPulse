@@ -20,7 +20,17 @@ const PORT = Number(process.env.RELAY_PORT || 8096);
 const HOME = process.env.STATPULSE_REHEARSAL_HOME || path.join(os.homedir(), ".statpulse-rehearsal");
 const ca = fs.readFileSync(path.join(HOME, "caddy-root.crt"));
 
+const ALLOWED = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+
 const server = http.createServer((req, res) => {
+  // chemin seulement (pas d'URL absolue, qui viserait un autre site de Caddy) et en-tête Host du
+  // relais (pas de page web qui l'atteindrait par un autre nom : DNS rebinding)
+  if (!req.url.startsWith("/") || !ALLOWED.has(String(req.headers.host))) {
+    res.writeHead(400, { "content-type": "text/plain" });
+    res.end("requête refusée par le relais");
+    return;
+  }
+  req.on("error", () => res.destroy());
   const upstream = https.request(
     {
       host: "127.0.0.1",
