@@ -110,7 +110,7 @@ Avant la production, il faut :
 ## Achats sans store (faux RevenueCat)
 
 Tant qu'il n'y a ni compte Google Play ni compte Apple actif, les achats sont vérifiés avec un faux
-RevenueCat (`tools/rehearsal-standins`, service `revenuecat`). Il joue le rôle du SDK pour l'app
+RevenueCat (`python -m rehearsal_standins revenuecat`, dans `tools/rehearsal-standins`). Il joue le rôle du SDK pour l'app
 et envoie à l'API les webhooks signés que RevenueCat enverrait.
 
 - **App** : avec `EXPO_PUBLIC_PURCHASES_STANDIN_URL`, la variante `development` remplace le SDK
@@ -127,6 +127,9 @@ et envoie à l'API les webhooks signés que RevenueCat enverrait.
 Ces essais ne couvrent pas ce qui se passe chez Google, chez Apple et chez RevenueCat. C'est à
 vérifier à l'ouverture des comptes (`docs/exploitation/lancement.md`) :
 
+- les champs des vrais webhooks, que le faux imite d'après la documentation de RevenueCat :
+  `product_id` (ancien produit) et `new_product_id` d'un `PRODUCT_CHANGE`, échéance d'un
+  `BILLING_ISSUE` (fin de la période de grâce), contenu d'un `TRANSFER` ;
 - les produits créés dans Google Play et App Store Connect, rattachés à l'offre courante de
   RevenueCat et affichés avec leur vrai prix dans l'app ;
 - un achat de test : compte testeur de licence Google Play, et bac à sable Apple une fois

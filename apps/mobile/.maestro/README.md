@@ -52,7 +52,7 @@ maestro test -e APP_ID=app.statpulseafro.mobile.dev -e DEV_SERVER=http://localho
 ```
 
 Le parcours `achats/` se lance lui aussi à part. L'app y parle au faux RevenueCat
-(`tools/rehearsal-standins`, service `revenuecat`), qui envoie à l'API les webhooks signés que
+(`python -m rehearsal_standins revenuecat`, dans `tools/rehearsal-standins`), qui envoie à l'API les webhooks signés que
 RevenueCat enverrait. Le secret est une valeur de test quelconque, la même des deux côtés, et
 l'API n'est pas en mode démo :
 
@@ -61,7 +61,8 @@ l'API n'est pas en mode démo :
 $env:REVENUECAT_WEBHOOK_SECRET = "<valeur de test>"
 uv run uvicorn statpulse_api.main:app --host 127.0.0.1 --port 8010
 
-# Terminal 2 : faux RevenueCat (port 8092)
+# Terminal 2 : faux RevenueCat (port 8092, boucle locale seulement : l'émulateur la joint par
+# 10.0.2.2 ; ne pas l'ouvrir au réseau avec STANDIN_HOST, il signe des webhooks pour tout compte)
 $env:PYTHONPATH = "tools/rehearsal-standins"
 $env:REVENUECAT_STANDIN_WEBHOOK_URL = "http://127.0.0.1:8010/v1/webhooks/revenuecat"
 $env:REVENUECAT_STANDIN_AUTH = "Bearer <valeur de test>"

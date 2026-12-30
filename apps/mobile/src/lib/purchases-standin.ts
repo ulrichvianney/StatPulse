@@ -1,6 +1,6 @@
 // Faux SDK RevenueCat (#124), pour essayer achat, restauration et résiliation sans store ni
-// compte RevenueCat : il parle au faux RevenueCat de la répétition (tools/rehearsal-standins,
-// service `revenuecat`), qui envoie à l'API les mêmes webhooks que RevenueCat. Réservé à la
+// compte RevenueCat : il parle au faux RevenueCat local (`python -m rehearsal_standins revenuecat`,
+// dans tools/rehearsal-standins), qui envoie à l'API les mêmes webhooks que RevenueCat. Réservé à la
 // variante `development` : `app.config.ts` refuse de construire une autre variante avec
 // EXPO_PUBLIC_PURCHASES_STANDIN_URL, et l'app le vérifie aussi ici. Les droits restent décidés
 // par le serveur (règle 4) : ce SDK ne fait que déclencher les webhooks.
