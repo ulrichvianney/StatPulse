@@ -264,34 +264,41 @@ describe("build Android", () => {
       "e='https://api.statpulse.test'",
       "f='https://api.example.com/v1'",
       "g='http://172.32.0.1'",
+      "h='fontWeighttp://localhost:8081'",
+      "i='anon_0__relativeKeyboardHeighttp://localhost:8081/assets/__node_modules/x.ttf'",
+      "k='http://localhost:8081/assets/xhttp://localhost:8000/v1'",
+      "l='fontWeighttp://localhost:8000'",
     ].join(";");
-    const message = checkApk({ ...good, bundle }, { package: pkg }).list.find((x) => x.message.startsWith("aucune URL de développement"))?.message;
+    const list = checkApk({ ...good, bundle }, { package: pkg }).list;
+    const message = list.find((x) => x.message.startsWith("aucune URL de développement"))?.message;
+    expect(list.some((x) => x.message.startsWith("http://localhost:8081/ : valeur de repli de React Native"))).toBe(true);
     expect(message).toBe(
-      "aucune URL de développement dans le bundle : https://api.statpulse.localhost/v1, http://172.17.0.1:8000, exp://192.168.1.20:8081, http://[::1]:8000, https://api.statpulse.test",
+      "aucune URL de développement dans le bundle : https://api.statpulse.localhost/v1, http://172.17.0.1:8000, exp://192.168.1.20:8081, http://[::1]:8000, https://api.statpulse.test, fontWeighttp://localhost:8081, ://localhost:8000/v1, fontWeighttp://localhost:8000",
     );
   });
 
-  it("relève les hôtes HTTPS sans séparateur, avec requête ou identifiants", () => {
-    expect(bundleHosts("x='https://www.google-analytics.com?x=1';https://sentry.io)https://a.revenuecat.comAccept;dsn='https://k3y@o1.ingest.sentry.io/42'")).toEqual([
-      "a.revenuecat.comaccept",
-      "o1.ingest.sentry.io",
-      "sentry.io",
-      "www.google-analytics.com",
-    ]);
+  it("relève les hôtes sans séparateur, avec requête, identifiants ou schéma chevauché", () => {
+    expect(
+      bundleHosts(
+        "x='https://www.google-analytics.com?x=1';https://sentry.io)https://a.revenuecat.comAccept;dsn='https://k3y@o1.ingest.sentry.io/42';fontWeighttps://api.example.netcolor;http://schemas.example.org/x",
+      ),
+    ).toEqual(["a.revenuecat.comaccept", "api.example.netcolor", "o1.ingest.sentry.io", "schemas.example.org", "sentry.io", "www.google-analytics.com"]);
   });
 
-  it("relève les hôtes HTTPS du bundle et refuse un service de suivi non déclaré", () => {
+  it("relève les hôtes du bundle et refuse un service de suivi non déclaré", () => {
     const bundle = `${good.bundle};a="https://API.RevenueCat.com/v1";b='https://reactnative.dev/docs';c=\`https://www.google-analytics.com/g/collect\`;d="https://o1.ingest.sentry.io:443/api"`;
     expect(bundleHosts(bundle)).toEqual(["api.example.com", "api.revenuecat.com", "o1.ingest.sentry.io", "reactnative.dev", "www.google-analytics.com"]);
     const glued = checkApk({ ...good, bundle: `${good.bundle};"https://o1.ingest.sentry.ioAccept"` }, { package: pkg });
     expect(errors(glued.list)).toHaveLength(1);
+    const overlapped = checkApk({ ...good, bundle: `${good.bundle};fontWeighttps://www.google-analytics.com/g` }, { package: pkg });
+    expect(errors(overlapped.list)).toHaveLength(1);
     const f = checkApk({ ...good, bundle }, { package: pkg });
     expect(errors(f.list)).toEqual([
       "service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : o1.ingest.sentry.io, www.google-analytics.com",
     ]);
     const clean = checkApk(good, { package: pkg }).list.map((x) => x.message);
-    expect(clean).toContain("aucun service de statistiques, de publicité ni de rapports de plantage parmi les 1 hôte(s) HTTPS du bundle");
-    expect(clean).toContain("hôtes HTTPS cités par le bundle : api.example.com");
+    expect(clean).toContain("aucun service de statistiques, de publicité ni de rapports de plantage parmi les 1 hôte(s) cité(s) par le bundle");
+    expect(clean).toContain("hôtes des URL citées par le bundle : api.example.com");
   });
 });
 

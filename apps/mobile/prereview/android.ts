@@ -8,6 +8,7 @@ import { Findings } from "./findings.ts";
 export const PERMISSIONS: Record<string, string> = {
   "android.permission.INTERNET": "appels à l'API",
   "android.permission.ACCESS_NETWORK_STATE": "détection du mode hors ligne (netinfo)",
+  "android.permission.ACCESS_WIFI_STATE": "type de connexion (netinfo), sans demande à l'utilisateur",
   "android.permission.POST_NOTIFICATIONS": "notifications (Android 13 et suivants)",
   "android.permission.VIBRATE": "notifications",
   "android.permission.RECEIVE_BOOT_COMPLETED": "notifications (expo-notifications)",
@@ -64,18 +65,24 @@ export type Apk = {
  * Sans ancre de fin : deux chaînes Hermes collées allongent le nom (« sentry.ioAccept »). */
 const TRACKING_HOSTS =
   /(?:^|\.)(?:google-analytics\.com|app-measurement\.com|firebase-settings\.crashlytics\.com|crashlytics\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|admob\.com|sentry\.io|bugsnag\.com|amplitude\.com|segment\.(?:io|com)|mixpanel\.com|appsflyer\.com|adjust\.com|branch\.io|graph\.facebook\.com|connect\.facebook\.net|onesignal\.com|braze\.com|clevertap\.com|datadoghq\.com|newrelic\.com|hotjar\.com)/;
-// hôte après « https:// » (et un éventuel « clé@ », comme dans un DSN) ; pas d'anticipation sur
-// le séparateur : les chaînes Hermes se suivent sans séparateur
-const HTTPS_HOST = /\bhttps:\/\/(?:[^\s/@"'`]{1,200}@)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,24})/gi;
+// hôte après « :// » (et un éventuel « clé@ », comme dans un DSN), quel que soit le schéma : Hermes
+// fait chevaucher ses chaînes (« fontWeight » + « https://… » donne « fontWeighttps://… »), le
+// schéma n'est donc pas toujours entier ; pas d'anticipation sur le séparateur non plus
+const URL_HOST = /:\/\/(?:[^\s/@"'`]{1,200}@)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,24})/gi;
 
-/** Hôtes HTTPS cités par le bundle JavaScript (l'API, RevenueCat, Expo, liens de documentation…). */
+/** Hôtes des URL citées par le bundle JavaScript (l'API, RevenueCat, Expo, liens de documentation…). */
 export function bundleHosts(bundle: string): string[] {
-  return [...new Set([...bundle.matchAll(HTTPS_HOST)].map((m) => m[1].toLowerCase()))].sort();
+  return [...new Set([...bundle.matchAll(URL_HOST)].map((m) => m[1].toLowerCase()))].sort();
 }
 
-// boucle locale, réseaux privés, émulateur, noms réservés aux essais (RFC 6761), Expo Go
+// boucle locale, réseaux privés, émulateur, noms réservés aux essais (RFC 6761), Expo Go ; schéma
+// facultatif, pour la même raison que URL_HOST ; la fin s'arrête au « :// » suivant, pour qu'une URL
+// collée derrière soit relevée à part (et jamais couverte par l'exemption ci-dessous)
 const DEV_URL =
-  /\b(?:https?|exp|wss?):\/\/(?:localhost|[\w.-]+\.(?:localhost|invalid|test|local|example)|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)(?![\w.-])(?::\d+)?[^\s"'\\]*/gi;
+  /(?:[a-z][a-z0-9+.-]*)?:\/\/(?:localhost|[\w.-]+\.(?:localhost|invalid|test|local|example)|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)(?![\w.-])(?::\d+)?(?:(?!:\/\/)[^\s"'\\])*/gi;
+// valeur de repli de React Native (Libraries/Core/Devtools/getDevServer.js), présente dans tout
+// bundle et lue seulement en développement ; Metro écoute sur 8081, l'API de dev sur 8000
+const RN_DEV_SERVER_FALLBACK = /^(?:[a-z][a-z0-9+.-]*)?:\/\/localhost:8081\//i;
 const TEST_KEYS = /\b(?:test_[A-Za-z0-9]{16,}|sk_[A-Za-z0-9]{16,}|strp_[A-Za-z0-9]{16,})\b/g;
 
 export function checkApk(apk: Apk, expected: { package: string }): Findings {
@@ -96,7 +103,11 @@ export function checkApk(apk: Apk, expected: { package: string }): Findings {
   }
   f.check(!permissions.includes("com.google.android.gms.permission.AD_ID"), "aucun identifiant publicitaire (AD_ID)");
 
-  const devUrls = [...new Set(apk.bundle.match(DEV_URL) ?? [])];
+  const found = [...new Set(apk.bundle.match(DEV_URL) ?? [])];
+  const devUrls = found.filter((url) => !RN_DEV_SERVER_FALLBACK.test(url));
+  if (found.length > devUrls.length) {
+    f.ok("http://localhost:8081/ : valeur de repli de React Native (getDevServer), lue seulement en développement");
+  }
   f.check(devUrls.length === 0, `aucune URL de développement dans le bundle${devUrls.length ? ` : ${devUrls.join(", ")}` : ""}`);
   const keys = [...new Set(apk.bundle.match(TEST_KEYS) ?? [])];
   f.check(keys.length === 0, `aucune clé de test ou secrète dans le bundle${keys.length ? ` : ${keys.length} trouvée(s)` : ""}`);
@@ -106,9 +117,9 @@ export function checkApk(apk: Apk, expected: { package: string }): Findings {
     tracking.length === 0,
     tracking.length
       ? `service de statistiques, de publicité ou de rapports de plantage dans le bundle, déclaré absent dans questionnaires.md : ${tracking.join(", ")}`
-      : `aucun service de statistiques, de publicité ni de rapports de plantage parmi les ${hosts.length} hôte(s) HTTPS du bundle`,
+      : `aucun service de statistiques, de publicité ni de rapports de plantage parmi les ${hosts.length} hôte(s) cité(s) par le bundle`,
   );
-  if (hosts.length) f.ok(`hôtes HTTPS cités par le bundle : ${hosts.join(", ")}`);
+  if (hosts.length) f.ok(`hôtes des URL citées par le bundle : ${hosts.join(", ")}`);
   if (!/\bgoog_[A-Za-z0-9]{10,}/.test(apk.bundle)) {
     f.warn("aucune clé SDK RevenueCat Android (goog_…) dans le bundle : la build n'aura pas d'achats");
   }
