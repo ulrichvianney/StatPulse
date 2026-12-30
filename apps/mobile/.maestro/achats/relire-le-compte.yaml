@@ -1,0 +1,34 @@
+# Le compte est relu sur le serveur à la connexion : déconnexion puis reconnexion du premier
+# compte (output.email), retour sur l'onglet Compte.
+appId: ${APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: logout
+    direction: DOWN
+- tapOn:
+    id: logout
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: auth-login
+    direction: UP
+- tapOn:
+    id: auth-login
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- hideKeyboard
+- tapOn:
+    id: auth-submit
+- runFlow: ../common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000

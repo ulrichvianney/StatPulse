@@ -1,0 +1,184 @@
+# Achats avec le faux SDK RevenueCat (#124) : l'app parle au faux RevenueCat
+# (tools/rehearsal-standins, service revenuecat), qui envoie à l'API locale les webhooks que
+# RevenueCat enverrait ; l'écran VIP relit les droits sur le serveur. Parcours : achat annulé,
+# paiement en attente, achat (VIP), résiliation (VIP gardé jusqu'à l'échéance), expiration
+# (plus de VIP), rien à restaurer, nouvel achat, restauration sur un second compte (TRANSFER).
+# STANDIN : le faux RevenueCat vu depuis le poste (http://localhost:8092). Comptes jetables.
+appId: ${APP_ID}
+name: Achats (faux RevenueCat)
+---
+- runScript:
+    file: ../scripts/account.js
+- runScript:
+    file: ../scripts/account2.js
+- runScript:
+    file: ../scripts/standin.js
+    env:
+      ACTION: reset
+- runFlow: ../common/launch.yaml
+- tapOn:
+    id: onboarding-skip
+- tapOn:
+    id: tab-account
+# ---- inscription du premier compte
+- tapOn:
+    id: auth-register
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- tapOn:
+    id: birth-date
+- inputText: "15/06/1990"
+- hideKeyboard
+- tapOn: "BE"
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- runFlow: ../common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: see-vip
+    timeout: 20000
+- tapOn:
+    id: see-vip
+- extendedWaitUntil:
+    visible:
+      id: vip-plan-MONTHLY
+    timeout: 20000
+# ---- achat annulé par l'utilisateur : aucun message d'erreur, toujours pas VIP
+- runScript:
+    file: ../scripts/standin.js
+    env:
+      ACTION: next
+      OUTCOME: cancelled
+- tapOn:
+    id: vip-buy
+- assertVisible:
+    id: vip-plan-MONTHLY
+- assertNotVisible:
+    id: vip-active
+# ---- paiement en attente : message, pas de VIP
+- runScript:
+    file: ../scripts/standin.js
+    env:
+      ACTION: next
+      OUTCOME: pending
+- tapOn:
+    id: vip-buy
+- extendedWaitUntil:
+    visible:
+      id: vip-message
+    timeout: 20000
+- assertNotVisible:
+    id: vip-active
+# ---- achat de la formule annuelle : VIP accordé par le serveur
+- tapOn:
+    id: vip-plan-ANNUAL
+- tapOn:
+    id: vip-buy
+- extendedWaitUntil:
+    visible:
+      id: vip-active
+    timeout: 30000
+# ---- résiliation dans le store : le serveur garde le VIP jusqu'à l'échéance
+- runScript:
+    file: ../scripts/standin.js
+    env:
+      ACTION: cancel
+- tapOn:
+    id: vip-close
+- runFlow: relire-le-compte.yaml
+- assertNotVisible:
+    id: see-vip
+# ---- expiration : plus de VIP après relecture du compte
+- runScript:
+    file: ../scripts/standin.js
+    env:
+      ACTION: expire
+- runFlow: relire-le-compte.yaml
+- extendedWaitUntil:
+    visible:
+      id: see-vip
+    timeout: 20000
+# ---- rien à restaurer, puis nouvel achat mensuel
+- tapOn:
+    id: see-vip
+- extendedWaitUntil:
+    visible:
+      id: vip-restore
+    timeout: 20000
+- tapOn:
+    id: vip-restore
+- extendedWaitUntil:
+    visible:
+      id: vip-message
+    timeout: 20000
+- assertNotVisible:
+    id: vip-active
+- tapOn:
+    id: vip-plan-MONTHLY
+- tapOn:
+    id: vip-buy
+- extendedWaitUntil:
+    visible:
+      id: vip-active
+    timeout: 30000
+- tapOn:
+    id: vip-close
+# ---- second compte sur le même téléphone : la restauration y transfère l'achat
+- scrollUntilVisible:
+    element:
+      id: logout
+    direction: DOWN
+- tapOn:
+    id: logout
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: auth-register
+    direction: UP
+- tapOn:
+    id: auth-register
+- tapOn:
+    id: email
+- inputText: ${output.email2}
+- tapOn:
+    id: password
+- inputText: ${output.password2}
+- tapOn:
+    id: birth-date
+- inputText: "15/06/1990"
+- hideKeyboard
+- tapOn: "BE"
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- runFlow: ../common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: see-vip
+    timeout: 20000
+- tapOn:
+    id: see-vip
+- extendedWaitUntil:
+    visible:
+      id: vip-restore
+    timeout: 20000
+- tapOn:
+    id: vip-restore
+- extendedWaitUntil:
+    visible:
+      id: vip-active
+    timeout: 30000
