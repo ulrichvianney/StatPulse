@@ -1,17 +1,24 @@
 // Scénario 6 de la répétition (docs/exploitation/repetition.md) : mot de passe oublié et
 // suppression du compte par le site, e-mails lus dans Mailpit, liens valables une fois et une heure.
-// Navigateur visible, profil temporaire isolé (Playwright), actions ralenties ; aucune donnée réelle.
+// Profil temporaire isolé (Playwright), sans fenêtre par défaut ; aucune donnée réelle.
 //
-//   node infra/rehearsal/scenarios/liens-email.cjs [dossier des captures]
+//   node infra/rehearsal/scenarios/liens-email.cjs [--headed] [dossier des captures]
 //
-// Prérequis : pile de répétition déployée (rehearsal.sh up, bootstrap, deploy), `pnpm install`
-// (Playwright de apps/web). Marche aussi sous l'horloge pilotée : l'API garde l'heure réelle des comptes.
+// --headed : navigateur visible, actions ralenties (E2E_SLOWMO, 900 ms par défaut), comme les
+// tests e2e de apps/web. Prérequis : pile de répétition déployée (rehearsal.sh up, bootstrap,
+// deploy), `pnpm install` (Playwright de apps/web), et le bash de Git Bash (sous Windows) ou de
+// Linux dans le PATH : les requêtes SQL passent par rehearsal.sh. Marche aussi sous l'horloge
+// pilotée : l'API garde l'heure réelle des comptes.
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const { execFileSync } = require("node:child_process");
 const REPO = path.resolve(__dirname, "../../..");
-const outDir = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), "statpulse-liens-"));
+const args = process.argv.slice(2);
+const headed = args.includes("--headed");
+const outArg = args.find((a) => a !== "--headed");
+const outDir = outArg || fs.mkdtempSync(path.join(os.tmpdir(), "statpulse-liens-"));
+fs.mkdirSync(outDir, { recursive: true });
 const { chromium, request } = require(path.join(REPO, "apps/web/node_modules/@playwright/test"));
 // Node ne résout pas *.localhost sous Windows (Chromium, si) : boucle locale, comme le navigateur
 const dns = require("node:dns");
@@ -52,11 +59,17 @@ async function mail(api, subjectPart, after) {
   throw new Error(`aucun e-mail « ${subjectPart} » pour ${email}`);
 }
 const linkOf = (text) => text.match(/https:\/\/\S+token=\S+/)[0];
+const RESET = "choisir un nouveau mot de passe";
+const DELETE = "confirmer la suppression de votre compte";
+// dernier jeton de CE compte (jamais celui d'un autre compte de la base de répétition)
+const lastToken = (purpose) =>
+  `(SELECT t.id FROM email_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = '${email}' ` +
+  `AND t.purpose = '${purpose}' ORDER BY t.id DESC LIMIT 1)`;
 // base de la répétition, par le VPS (durée de vie du jeton ; jeton vieilli d'une heure)
 function sql(query) {
   return execFileSync("bash", [
     "infra/rehearsal/rehearsal.sh", "vps", "server/compose.sh", "exec", "-T", "postgres", "sh", "-c",
-    `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "${query}"`,
+    `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -At -c "${query}"`,
   ], { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
@@ -69,7 +82,9 @@ function sql(query) {
   });
   expect(reg.status() === 201, `compte créé par l'API (${email})`);
 
-  const browser = await chromium.launch({ headless: false, slowMo: 900 });
+  const browser = await chromium.launch(
+    headed ? { headless: false, slowMo: Number(process.env.E2E_SLOWMO || 900) } : { headless: true },
+  );
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, locale: "fr-FR", viewport: { width: 1100, height: 800 } });
   const page = await ctx.newPage();
 
@@ -80,10 +95,10 @@ function sql(query) {
   await req.getByLabel("Adresse e-mail").fill(email);
   await req.getByRole("button", { name: "Recevoir le lien" }).click();
   await page.getByTestId("email-link-status").waitFor();
-  const reset = await mail(api, "", t0);
+  const reset = await mail(api, RESET, t0);
   log(`e-mail reçu dans Mailpit : « ${reset.subject} » de ${reset.from}`);
   expect(/60 minutes/.test(reset.text), "l'e-mail annonce un lien valable 60 minutes");
-  const life = sql(`SELECT round(extract(epoch FROM expires_at - created_at) / 60) FROM email_tokens ORDER BY id DESC LIMIT 1`);
+  const life = sql(`SELECT round(extract(epoch FROM expires_at - created_at) / 60) FROM email_tokens WHERE id = ${lastToken("reset")}`);
   expect(life === "60", `jeton en base : expire ${life} min après sa création`);
   const resetLink = linkOf(reset.text);
   await page.goto(resetLink);
@@ -109,8 +124,9 @@ function sql(query) {
   await page.goto(`${SITE}/fr/reset-password`);
   await page.getByTestId("request-reset").getByLabel("Adresse e-mail").fill(email);
   await page.getByTestId("request-reset").getByRole("button", { name: "Recevoir le lien" }).click();
-  const second = await mail(api, "", t0);
-  sql(`UPDATE email_tokens SET created_at = created_at - interval '61 minutes', expires_at = expires_at - interval '61 minutes' WHERE id = (SELECT max(id) FROM email_tokens)`);
+  const second = await mail(api, RESET, t0);
+  const aged = sql(`UPDATE email_tokens SET created_at = created_at - interval '61 minutes', expires_at = expires_at - interval '61 minutes' WHERE id = ${lastToken("reset")} RETURNING id`);
+  expect(/^\d+$/.test(aged), "un seul jeton vieilli d'une heure, celui de ce compte");
   await page.goto(linkOf(second.text));
   await page.getByLabel("Nouveau mot de passe").fill("repetition-mdp-expire");
   await page.getByLabel("Confirmer le mot de passe").fill("repetition-mdp-expire");
@@ -125,7 +141,7 @@ function sql(query) {
   await del.getByLabel("Adresse e-mail").fill(email);
   await del.getByRole("button", { name: "Recevoir le lien" }).click();
   await page.getByTestId("email-link-status").waitFor();
-  const deletion = await mail(api, "", t0);
+  const deletion = await mail(api, DELETE, t0);
   log(`e-mail reçu dans Mailpit : « ${deletion.subject} » de ${deletion.from}`);
   const delLink = linkOf(deletion.text);
   await page.goto(delLink);

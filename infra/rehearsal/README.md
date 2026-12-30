@@ -57,6 +57,11 @@ infra/rehearsal/rehearsal.sh clock 2027-01-03T12:00:00Z 1    # retour à la vite
 infra/rehearsal/rehearsal.sh clock real                       # heure réelle, si l'heure pilotée n'est pas en avance
 ```
 
+L'heure pilotée est gardée dans le `.env` du VPS ; celle du simulateur n'est qu'en mémoire :
+`down`, `up` ou un redémarrage de Docker la remettent à l'heure réelle, et `up` la réaligne
+alors sur le VPS. `clock` règle le VPS d'abord, attend qu'api et worker soient sains, puis le
+simulateur, et refuse toute heure antérieure à la plus avancée des deux horloges.
+
 Secrets, clés SSH et clés age privées : `STATPULSE_REHEARSAL_HOME` (par défaut
 `~/.statpulse-rehearsal`). Le script refuse un dossier situé dans le dépôt. Les secrets de
 l'application (`.env`) sont tirés dans le VPS, comme sur le serveur.
