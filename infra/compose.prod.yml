@@ -51,6 +51,8 @@ services:
       API_URL: http://api:8000
       PUBLIC_API_URL: https://${API_DOMAIN}
       SITE_URL: https://${SITE_DOMAIN}
+      # adresse affichée sur la page d'assistance (/support) ; vide : texte d'attente
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
       ADMIN_RELAY_SECRET: ${ADMIN_RELAY_SECRET:?ADMIN_RELAY_SECRET manquant dans .env}
     networks: [edge]
     healthcheck:
