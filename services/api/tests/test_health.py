@@ -9,6 +9,7 @@ from statpulse_core.settings import Settings
 def test_health_without_database(monkeypatch: pytest.MonkeyPatch) -> None:
     # Settings sans .env ni variable d'environnement : le test ne dépend pas du poste.
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("STATPULSE_VERSION", raising=False)
     monkeypatch.setattr(main, "get_settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
     with TestClient(app) as client:
         r = client.get("/health")
@@ -17,6 +18,17 @@ def test_health_without_database(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["version"] == "0.0.0"
     assert body["database"] == "unconfigured"
     assert body["status"] == "degraded"
+
+
+def test_health_gives_the_deployed_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sur le serveur, compose.prod.yml passe le tag en service (IMAGE_TAG) ; l'OpenAPI, lui,
+    garde la version du paquet (le client généré ne change pas d'un déploiement à l'autre)."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("STATPULSE_VERSION", "v0.2.0")
+    monkeypatch.setattr(main, "get_settings", lambda: Settings(_env_file=None))  # type: ignore[call-arg]
+    with TestClient(app) as client:
+        assert client.get("/health").json()["version"] == "v0.2.0"
+        assert client.get("/openapi.json").json()["info"]["version"] == "0.0.0"
 
 
 def test_health_is_503_when_the_database_is_down() -> None:

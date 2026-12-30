@@ -99,7 +99,7 @@ def create_app(
         if database == "error":
             response.status_code = 503
         return HealthResponse(
-            version=__version__,
+            version=rt.settings.statpulse_version or __version__,
             status="ok" if database == "ok" else "degraded",
             database=database,
             mode=rt.mode,

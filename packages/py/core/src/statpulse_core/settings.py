@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     # (docs/adr/0015) : lu comme `normal` (chaîne de production) avec `statpulse_production`,
     # qui interdit tout usage de la démo sur ce serveur.
     statpulse_mode: Literal["normal", "demo"] = "normal"
+    # Version en service (tag déployé, ex. v0.2.0), donnée par /health. Sur le serveur,
+    # compose.prod.yml la prend dans release.env (IMAGE_TAG) ; vide ailleurs : la version du
+    # paquet de l'API.
+    statpulse_version: str | None = None
     statpulse_production: bool = False
     statpulse_demo_start: datetime | None = None  # ex. 2025-01-15T08:00:00Z
     statpulse_demo_speed: float = 0.0  # 24 = 1 jour simulé par heure réelle ; 0 = manuel
