@@ -4,10 +4,13 @@ API-Sports renvoie le motif en anglais libre (« Knee Injury », « Red Card »�
 du texte d'origine un code (`reason_code`) que les apps traduisent ; un motif absent de la table
 garde un code nul, l'app affiche alors le texte d'origine, et l'ingestion le journalise pour qu'on
 complète la table. La table reprend les 41 motifs observés dans la base de développement (plan
-gratuit, 29/12/2026), plus dix de même forme (poignet, coude, côtes, adducteurs, virus…).
+gratuit, 29/12/2026), plus dix de même forme (poignet, coude, côtes, adducteurs, virus…), puis
+les vingt-deux relevés par la répétition générale sur toutes les réponses du plan gratuit
+(30/12/2026, issue #119), dont deux synonymes de codes existants (`ALIASES`).
 
 Ajouter un code : l'ajouter ici (au `Literal` et à `REASONS`), puis `pnpm gen:api` et sa traduction
-dans `apps/mobile/src/lib/messages.ts` (le typage refuse un code non traduit).
+dans `apps/mobile/src/lib/messages.ts` (le typage refuse un code non traduit). Un autre libellé
+d'un motif déjà codé va dans `ALIASES`, sans nouveau code.
 """
 
 import re
@@ -65,6 +68,26 @@ AbsenceReasonCode = Literal[
     "loan_agreement",
     "international_duty",
     "personal_reasons",
+    "shin_injury",
+    "tendon_injury",
+    "collarbone_injury",
+    "broken_collarbone",
+    "broken_rib",
+    "abdominal_strain",
+    "hernia",
+    "pelvis_injury",
+    "buttock_injury",
+    "forearm_injury",
+    "broken_hand",
+    "face_injury",
+    "eye_injury",
+    "broken_jawbone",
+    "broken_cheekbone",
+    "broken_calfbone",
+    "heart_problems",
+    "stomach_disorder",
+    "convalescence",
+    "doping",
 ]
 
 # Code -> libellé d'API-Sports (comparé sans tenir compte de la casse ni des espaces).
@@ -120,6 +143,32 @@ REASONS: dict[AbsenceReasonCode, str] = {
     "loan_agreement": "Loan agreement",
     "international_duty": "International duty",
     "personal_reasons": "Personal Reasons",
+    "shin_injury": "Shin Injury",
+    "tendon_injury": "Tendon Injury",
+    "collarbone_injury": "Collarbone Injury",
+    "broken_collarbone": "Broken Collarbone",
+    "broken_rib": "Broken Rib",
+    "abdominal_strain": "Abdominal Strain",
+    "hernia": "Hernia",
+    "pelvis_injury": "Pelvis Injury",
+    "buttock_injury": "Buttock Injury",
+    "forearm_injury": "Forearm Injury",
+    "broken_hand": "Broken Hand",
+    "face_injury": "Face Injury",
+    "eye_injury": "Eye Injury",
+    "broken_jawbone": "Broken Jawbone",
+    "broken_cheekbone": "Broken Cheekbone",
+    "broken_calfbone": "Broken Calfbone",
+    "heart_problems": "Heart Problems",
+    "stomach_disorder": "Stomach Disorder",
+    "convalescence": "Convalescence",
+    "doping": "Doping",
+}
+
+# Autres libellés d'API-Sports pour un motif déjà codé.
+ALIASES: dict[str, AbsenceReasonCode] = {
+    "Ribs Injury": "rib_injury",
+    "National Selection": "international_duty",
 }
 
 
@@ -129,7 +178,10 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().rstrip(".").strip()
 
 
-_BY_TEXT: dict[str, AbsenceReasonCode] = {normalize(label): code for code, label in REASONS.items()}
+_BY_TEXT: dict[str, AbsenceReasonCode] = {
+    **{normalize(label): code for label, code in ALIASES.items()},
+    **{normalize(label): code for code, label in REASONS.items()},
+}
 
 CODES: frozenset[str] = frozenset(get_args(AbsenceReasonCode))
 

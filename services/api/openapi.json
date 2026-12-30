@@ -2594,7 +2594,27 @@
                   "inactive",
                   "loan_agreement",
                   "international_duty",
-                  "personal_reasons"
+                  "personal_reasons",
+                  "shin_injury",
+                  "tendon_injury",
+                  "collarbone_injury",
+                  "broken_collarbone",
+                  "broken_rib",
+                  "abdominal_strain",
+                  "hernia",
+                  "pelvis_injury",
+                  "buttock_injury",
+                  "forearm_injury",
+                  "broken_hand",
+                  "face_injury",
+                  "eye_injury",
+                  "broken_jawbone",
+                  "broken_cheekbone",
+                  "broken_calfbone",
+                  "heart_problems",
+                  "stomach_disorder",
+                  "convalescence",
+                  "doping"
                 ]
               },
               {
