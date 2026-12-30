@@ -254,6 +254,17 @@ jobs:
           flock -n "$root/.deploy.lock" true # déploiement fini : verrou libre
           refused gate "shell"
 
+  bootstrap:
+    # bootstrap.sh joué à blanc dans un conteneur Ubuntu 24.04 avec systemd (l'image du « VPS »
+    # de la répétition), deux fois : le second passage ne doit rien changer ni rien signaler.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: bootstrap.sh à blanc (Ubuntu 24.04, deux passages)
+        run: infra/rehearsal/bootstrap-check.sh
+
   images:
     # Les images de production se construisent (sans être poussées) : un Dockerfile cassé se
     # voit dans la PR. Sur un tag, deploy.yml les construit et les pousse lui-même.
