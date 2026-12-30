@@ -30,3 +30,22 @@ export const BETTING_WORDS: readonly RegExp[] = [
   word("guaranteed? (?:wins?|profits?)"),
   word("bet365|unibet|betclic|winamax|1xbet|parions ?sport|pmu|fdj|betway|premier ?bet|sportybet|melbet"),
 ];
+
+// Interdits propres aux fiches des stores, en plus du vocabulaire de pari commun à l'app
+// (store-listings.test.ts, pnpm store:prereview).
+export const STORE_WORDS: readonly RegExp[] = [
+  word("paris?"), // « Paris Saint-Germain » est retiré avant le contrôle
+  word("gagnant(?:e|s|es)?"),
+  word("jeux d'argent"),
+  word("tips?"),
+  word("picks?"),
+  word("gambl(?:e|ing)"),
+  word("wager(?:s|ing)?"),
+  word("value bets?"),
+  word("pronos?"),
+  /(?<!sans )garanti/iu, // seule « sans garantie de résultat » est admise
+  /(?<!no )guarantee/iu, // seule « no guaranteed outcome » est admise
+];
+
+/** Noms de clubs retirés avant le contrôle des fiches (« Paris » y est interdit). */
+export const withoutClubNames = (text: string) => text.replace(/Paris Saint-Germain/g, "");
