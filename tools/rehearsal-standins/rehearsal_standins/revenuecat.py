@@ -66,6 +66,7 @@ class Subscription:
     owner: str  # app_user_id (compte StatPulse) qui a l'achat
     product_id: str
     expires_ms: int
+    purchased_ms: int
     will_renew: bool = True
 
 
@@ -97,13 +98,14 @@ class Store:
     def _send(self, kind: str, user: str, expires_ms: int | None, **extra: Any) -> None:
         sub = self.subscription
         event = {
-            "id": uuid.uuid4().hex,
+            "id": str(uuid.uuid4()),
             "type": kind,
             "app_user_id": user,
             "original_app_user_id": user,
             "aliases": [user],
             "entitlement_ids": [ENTITLEMENT],
             "product_id": sub.product_id if sub else None,
+            "purchased_at_ms": sub.purchased_ms if sub else None,
             "period_type": "NORMAL",
             "store": "PLAY_STORE",
             "environment": self.environment,
@@ -130,8 +132,8 @@ class Store:
     # -------------------------------------------------------------- ce que fait l'app
 
     def purchase(self, user: str, product_id: str) -> dict[str, Any]:
-        if product_id not in DAYS:
-            raise StoreError("23", f"produit inconnu : {product_id}")
+        if product_id not in DAYS:  # PRODUCT_NOT_AVAILABLE_FOR_PURCHASE du SDK
+            raise StoreError("5", f"produit inconnu : {product_id}")
         with self.lock:
             outcome, self.next_outcome = self.next_outcome, "ok"
             if outcome == "cancelled":
@@ -141,37 +143,53 @@ class Store:
             if outcome == "error":
                 raise StoreError("2", "erreur du store")
             current = self._active()
+            if current is not None and current.owner != user:
+                # même compte du store, autre compte StatPulse : RevenueCat transfère d'abord
+                # l'achat (comportement par défaut « transfer to new App User ID »)
+                self._transfer(current, user)
             if current is not None and current.product_id == product_id:
                 raise StoreError("6", "déjà acheté sur ce compte du store")
-            expires = self._now_ms() + DAYS[product_id] * DAY_MS
-            kind = "INITIAL_PURCHASE" if current is None else "PRODUCT_CHANGE"
-            self.subscription = Subscription(user, product_id, expires)
-            self._send(kind, user, expires)
+            now = self._now_ms()
+            expires = now + DAYS[product_id] * DAY_MS
+            self.subscription = Subscription(user, product_id, expires, now)
+            if current is None:
+                self._send("INITIAL_PURCHASE", user, expires)
+            else:  # chez RevenueCat, product_id est l'ancien produit, new_product_id le nouveau
+                self._send(
+                    "PRODUCT_CHANGE",
+                    user,
+                    expires,
+                    product_id=current.product_id,
+                    new_product_id=product_id,
+                )
             return self.customer_info(user)
+
+    def _transfer(self, sub: Subscription, user: str) -> None:
+        previous, sub.owner = sub.owner, user
+        self._send(
+            "TRANSFER",
+            user,
+            None,
+            transferred_from=[previous],
+            transferred_to=[user],
+            entitlement_ids=None,
+            product_id=None,
+        )
 
     def restore(self, user: str) -> dict[str, Any]:
         with self.lock:
             sub = self._active()
             if sub is not None and sub.owner != user:
-                previous, sub.owner = sub.owner, user
-                self._send(
-                    "TRANSFER",
-                    user,
-                    None,
-                    transferred_from=[previous],
-                    transferred_to=[user],
-                    entitlement_ids=None,
-                    product_id=None,
-                )
+                self._transfer(sub, user)
             return self.customer_info(user)
 
     # -------------------------------------------------------------- ce que fait le store
 
     def act(self, action: str) -> None:
         with self.lock:
-            sub = self.subscription
-            if sub is None:
-                raise StoreError("2", "aucun abonnement sur ce compte du store")
+            sub = self._active()
+            if sub is None:  # expiré : le store n'envoie plus rien pour cet abonnement
+                raise StoreError("2", "aucun abonnement actif sur ce compte du store")
             now = self._now_ms()
             if action == "cancel":  # résilié : le droit reste jusqu'à la fin de la période
                 sub.will_renew = False

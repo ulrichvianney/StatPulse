@@ -33,7 +33,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rehearsal_standins")
     parser.add_argument("service", choices=["github", "heartbeat", "revenuecat"])
     args = parser.parse_args(argv)
-    host = _env("STANDIN_HOST", "0.0.0.0")
+    # le faux RevenueCat envoie des webhooks authentifiés pour n'importe quel compte : boucle
+    # locale par défaut (l'émulateur Android la joint par 10.0.2.2)
+    host = _env("STANDIN_HOST", "127.0.0.1" if args.service == "revenuecat" else "0.0.0.0")
     if args.service == "github":
         repos = github.LedgerRepos(
             Path(_env("STANDIN_GITHUB_ROOT", "/data/ledger")), _env("STANDIN_GITHUB_BRANCH", "main")

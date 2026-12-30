@@ -377,6 +377,13 @@ async def test_fake_store_webhooks_drive_the_server_vip(
     assert not await vip(a) and await vip(b)
     store.act("refund")
     assert await flush() == ["applied"] and not await vip(b)
+    # achat par un autre compte sur le même téléphone pendant un abonnement actif : transfert,
+    # puis changement de formule (product_id = ancien produit, new_product_id = nouveau)
+    store.purchase(ida, "statpulse_vip_monthly")
+    assert await flush() == ["applied"] and await vip(a)
+    store.purchase(idb, "statpulse_vip_annual")
+    assert await flush() == ["applied", "applied"]
+    assert not await vip(a) and await vip(b)
 
 
 async def test_sandbox_purchase_never_grants_in_production(migrated: Any) -> None:

@@ -49,6 +49,37 @@ def test_purchase_outcomes_follow_the_sdk_error_codes() -> None:
     store.purchase("u1", "statpulse_vip_annual")
     assert [e["type"] for e in sent] == ["INITIAL_PURCHASE", "PRODUCT_CHANGE"]
     assert sent[0]["environment"] == "SANDBOX" and sent[0]["entitlement_ids"] == ["vip"]
+    assert len(sent[0]["id"]) == 36 and sent[0]["purchased_at_ms"] is not None
+    # comme RevenueCat : product_id est l'ancien produit, new_product_id le nouveau
+    assert sent[1]["product_id"] == "statpulse_vip_monthly"
+    assert sent[1]["new_product_id"] == "statpulse_vip_annual"
+    with pytest.raises(StoreError) as err:
+        store.purchase("u1", "statpulse_vip_lifetime")
+    assert err.value.code == "5"
+
+
+def test_another_account_buying_on_the_same_store_gets_the_purchase_transferred() -> None:
+    store, sent, _ = _store()
+    store.purchase("u1", "statpulse_vip_monthly")
+    store.purchase("u2", "statpulse_vip_annual")
+    assert [e["type"] for e in sent] == ["INITIAL_PURCHASE", "TRANSFER", "PRODUCT_CHANGE"]
+    assert sent[1]["transferred_from"] == ["u1"] and sent[1]["transferred_to"] == ["u2"]
+    assert store.customer_info("u1") == {"entitlements": {"active": {}}}
+    assert store.customer_info("u2")["entitlements"]["active"]
+    with pytest.raises(StoreError) as err:  # même produit : transfert, puis « déjà acheté »
+        store.purchase("u1", "statpulse_vip_annual")
+    assert err.value.code == "6"
+    assert sent[-1]["type"] == "TRANSFER" and sent[-1]["transferred_to"] == ["u1"]
+
+
+def test_an_expired_subscription_sends_nothing_more() -> None:
+    store, sent, _ = _store()
+    store.purchase("u1", "statpulse_vip_monthly")
+    store.act("expire")
+    for action in ("cancel", "uncancel", "renew", "billing-issue", "expire", "refund"):
+        with pytest.raises(StoreError):
+            store.act(action)
+    assert [e["type"] for e in sent] == ["INITIAL_PURCHASE", "EXPIRATION"]
 
 
 def test_store_actions_send_the_matching_webhooks() -> None:
