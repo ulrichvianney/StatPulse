@@ -1,9 +1,10 @@
 # Achats avec le faux SDK RevenueCat (#124) : l'app parle au faux RevenueCat
-# (tools/rehearsal-standins, service revenuecat), qui envoie à l'API locale les webhooks que
+# (python -m rehearsal_standins revenuecat, dans tools/rehearsal-standins), qui envoie à l'API locale les webhooks que
 # RevenueCat enverrait ; l'écran VIP relit les droits sur le serveur. Parcours : achat annulé,
 # paiement en attente, achat (VIP), résiliation (VIP gardé jusqu'à l'échéance), expiration
 # (plus de VIP), rien à restaurer, nouvel achat, restauration sur un second compte (TRANSFER).
-# STANDIN : le faux RevenueCat vu depuis le poste (http://localhost:8092). Comptes jetables.
+# STANDIN : le faux RevenueCat vu depuis le poste (http://localhost:8092). Les deux comptes
+# jetables sont supprimés à la fin.
 appId: ${APP_ID}
 name: Achats (faux RevenueCat)
 ---
@@ -59,8 +60,11 @@ name: Achats (faux RevenueCat)
       OUTCOME: cancelled
 - tapOn:
     id: vip-buy
+- waitForAnimationToEnd
 - assertVisible:
     id: vip-plan-MONTHLY
+- assertNotVisible:
+    id: "vip-message-.*"
 - assertNotVisible:
     id: vip-active
 # ---- paiement en attente : message, pas de VIP
@@ -73,7 +77,7 @@ name: Achats (faux RevenueCat)
     id: vip-buy
 - extendedWaitUntil:
     visible:
-      id: vip-message
+      id: vip-message-pending
     timeout: 20000
 - assertNotVisible:
     id: vip-active
@@ -117,7 +121,7 @@ name: Achats (faux RevenueCat)
     id: vip-restore
 - extendedWaitUntil:
     visible:
-      id: vip-message
+      id: vip-message-nothingToRestore
     timeout: 20000
 - assertNotVisible:
     id: vip-active
@@ -182,3 +186,52 @@ name: Achats (faux RevenueCat)
     visible:
       id: vip-active
     timeout: 30000
+- assertVisible:
+    id: vip-message-restored
+# ---- suppression des deux comptes jetables : le second (connecté), puis le premier
+- tapOn:
+    id: vip-close
+- scrollUntilVisible:
+    element:
+      id: delete-start
+    direction: DOWN
+- tapOn:
+    id: delete-start
+- tapOn:
+    id: delete-confirm
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: auth-login
+    direction: UP
+- tapOn:
+    id: auth-login
+- tapOn:
+    id: email
+- inputText: ${output.email}
+- tapOn:
+    id: password
+- inputText: ${output.password}
+- hideKeyboard
+- tapOn:
+    id: auth-submit
+- runFlow: ../common/dismiss-password-prompt.yaml
+- extendedWaitUntil:
+    visible:
+      id: profile
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: delete-start
+    direction: DOWN
+- tapOn:
+    id: delete-start
+- tapOn:
+    id: delete-confirm
+- extendedWaitUntil:
+    visible:
+      id: auth-submit
+    timeout: 20000
