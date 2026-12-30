@@ -39,6 +39,10 @@ const secret = execFileSync(
   { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
 ).trim();
 if (!secret) throw new Error("REVENUECAT_WEBHOOK_SECRET vide dans le .env du VPS");
+// En cas d'échec, Playwright recopie les en-têtes de la requête dans le message d'erreur
+// (« Call log ») : secret et jetons des comptes de test sont masqués avant tout affichage.
+const hidden = [secret];
+const mask = (text) => hidden.reduce((out, value) => out.split(value).join("***"), String(text));
 
 (async () => {
   const api = await request.newContext({ ignoreHTTPSErrors: true });
@@ -50,6 +54,7 @@ if (!secret) throw new Error("REVENUECAT_WEBHOOK_SECRET vide dans le .env du VPS
     });
     expect(r.status() === 201, `compte de test créé (${label})`);
     const token = (await r.json()).access_token;
+    hidden.push(token);
     const me = await (await api.get(`${API}/v1/me`, { headers: { Authorization: `Bearer ${token}` } })).json();
     return { token, id: me.id };
   };
@@ -91,26 +96,23 @@ if (!secret) throw new Error("REVENUECAT_WEBHOOK_SECRET vide dans le .env du VPS
     headers: { Authorization: `Bearer ${secret}` },
   });
   expect((await again.json()).status === "duplicate", "même événement livré deux fois : sans effet (duplicate)");
-  await hook("CANCELLATION", a, month, { cancel_reason: "UNSUBSCRIBE" });
-  expect(await vip(a), "résiliation : VIP gardé jusqu'à l'échéance");
-  await hook("RENEWAL", a, month + 30 * DAY);
-  expect(await vip(a), "renouvellement : VIP prolongé");
-  await hook("BILLING_ISSUE", a, Date.now() + 3 * DAY);
-  expect(await vip(a), "impayé : VIP gardé pendant la période de grâce");
-  await hook("EXPIRATION", a, month, { expiration_reason: "BILLING_ERROR" });
-  expect((await vip(a)) === false, "expiration : plus de VIP");
-  await hook("INITIAL_PURCHASE", a, month);
-  await hook("TRANSFER", a, null, { transferred_from: [a.id], transferred_to: [b.id], entitlement_ids: null });
-  expect((await vip(a)) === false && (await vip(b)), "restauration sur un autre compte : droit transféré (TRANSFER)");
+  // chaque webhook doit être appliqué par l'API, pas seulement laisser le VIP inchangé
+  const applied = (r) => r.status === 200 && r.body?.status === "applied";
+  expect(applied(await hook("CANCELLATION", a, month, { cancel_reason: "UNSUBSCRIBE" })) && (await vip(a)), "résiliation appliquée : VIP gardé jusqu'à l'échéance");
+  expect(applied(await hook("RENEWAL", a, month + 30 * DAY)) && (await vip(a)), "renouvellement appliqué : VIP prolongé");
+  expect(applied(await hook("BILLING_ISSUE", a, Date.now() + 3 * DAY)) && (await vip(a)), "impayé appliqué : VIP gardé pendant la période de grâce");
+  expect(applied(await hook("EXPIRATION", a, month, { expiration_reason: "BILLING_ERROR" })) && (await vip(a)) === false, "expiration appliquée : plus de VIP");
+  expect(applied(await hook("INITIAL_PURCHASE", a, month)) && (await vip(a)), "nouvel achat appliqué : VIP");
+  const moved = await hook("TRANSFER", a, null, { transferred_from: [a.id], transferred_to: [b.id], entitlement_ids: null });
+  expect(applied(moved) && (await vip(a)) === false && (await vip(b)), "restauration sur un autre compte : droit transféré (TRANSFER)");
   const refund = Date.now() - 1000;
   t = Math.max(t, refund);
-  await hook("CANCELLATION", b, t + 1000, { cancel_reason: "CUSTOMER_SUPPORT" });
-  expect((await vip(b)) === false, "remboursement : VIP retiré immédiatement");
+  expect(applied(await hook("CANCELLATION", b, t + 1000, { cancel_reason: "CUSTOMER_SUPPORT" })) && (await vip(b)) === false, "remboursement appliqué : VIP retiré immédiatement");
   for (const who of [a, b]) {
     const r = await api.delete(`${API}/v1/me`, { headers: { Authorization: `Bearer ${who.token}` } });
     expect(r.status() === 204, "compte de test supprimé");
   }
 })().catch((e) => {
-  console.error(e.message);
+  console.error(mask(e && e.message));
   process.exit(1);
 });
