@@ -6,7 +6,15 @@ import { LEGAL_COUNTRIES, legalCountry, legalPath, legalSections } from "./legal
 import { fill, messages } from "./messages";
 import { preferredLocale } from "./negotiate";
 import { PUBLIC_PATHS, supportEmail } from "./site";
-import { messages as mobile } from "../../../mobile/src/lib/messages";
+
+// Libellés de l'app cités par la page d'assistance. Chemin non littéral : l'image Docker du site
+// ne contient pas apps/mobile, et `next build` ne doit pas suivre cet import (vitest seul le fait).
+type AppLabels = {
+  vip: { restore: string };
+  account: { forgot: string; modes: { login: string }; deletion: { button: string }; feedback: { entry: string } };
+};
+const MOBILE_MESSAGES = new URL("../../../mobile/src/lib/messages.ts", import.meta.url).href;
+const appLabels = async () => ((await import(MOBILE_MESSAGES)) as { messages: Record<"fr" | "en", AppLabels> }).messages;
 
 // Règles de contenu (DESIGN.md, CLAUDE.md) : aucun vocabulaire de pari ni de promesse de résultat.
 const FORBIDDEN = [
@@ -155,11 +163,11 @@ describe("assistance", () => {
     }
   });
 
-  it.each(["fr", "en"] as const)("cite les libellés de l'app tels qu'ils sont (%s)", (locale) => {
+  it.each(["fr", "en"] as const)("cite les libellés de l'app tels qu'ils sont (%s)", async (locale) => {
     const t = messages[locale].support;
     expect(t.contact.split("{email}")).toHaveLength(2); // une seule fois : la page coupe le texte autour
     const text = strings(t).map(([, v]) => v).join(" ");
-    const app = mobile[locale];
+    const app = (await appLabels())[locale];
     for (const label of [app.vip.restore, app.account.deletion.button, app.account.feedback.entry, app.account.forgot, app.account.modes.login]) {
       expect(text).toContain(label);
     }
