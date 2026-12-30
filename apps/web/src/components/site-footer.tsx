@@ -9,6 +9,7 @@ export function SiteFooter({ locale }: { locale: Locale }) {
     { href: `/${locale}/legal/terms`, label: t.terms },
     { href: `/${locale}/responsible-gaming`, label: t.responsible },
     { href: `/${locale}/account-deletion`, label: t.deletion },
+    { href: `/${locale}/support`, label: t.support },
   ];
   return (
     <footer className="mt-16 border-t border-border bg-nav">

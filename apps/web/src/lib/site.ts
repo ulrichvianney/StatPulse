@@ -10,6 +10,13 @@ export function publicApiBase(): string {
   return `${(process.env.PUBLIC_API_URL || process.env.API_URL || "http://localhost:8000").replace(/\/+$/, "")}/v1`;
 }
 
+/** Adresse de contact de la page d'assistance (`SUPPORT_EMAIL`), ou null si elle est absente ou
+ * mal formée. Comme `publicApiBase`, à lire après `connection()`. */
+export function supportEmail(): string | null {
+  const value = (process.env.SUPPORT_EMAIL ?? "").trim();
+  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value) ? value : null;
+}
+
 /** Alternates hreflang d'une page (chemin sans la langue, ex. « /track-record »). */
 export function alternates(lang: string, path: string) {
   const suffix = path === "/" ? "" : path;
@@ -30,4 +37,5 @@ export const PUBLIC_PATHS = [
   ...LEGAL_DOCS.flatMap((doc) => [`/legal/${doc}`, ...LEGAL_COUNTRIES.map((c) => `/legal/${doc}/${c.toLowerCase()}`)]),
   "/responsible-gaming",
   "/account-deletion",
+  "/support",
 ];

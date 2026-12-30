@@ -5,7 +5,7 @@ import { binLabel, decimal, percent } from "./format";
 import { LEGAL_COUNTRIES, legalCountry, legalPath, legalSections } from "./legal";
 import { fill, messages } from "./messages";
 import { preferredLocale } from "./negotiate";
-import { PUBLIC_PATHS } from "./site";
+import { PUBLIC_PATHS, supportEmail } from "./site";
 
 // Règles de contenu (DESIGN.md, CLAUDE.md) : aucun vocabulaire de pari ni de promesse de résultat.
 const FORBIDDEN = [
@@ -127,6 +127,40 @@ describe("formatage", () => {
     expect(decimal(0.9772, "fr", 4)).toBe("0,9772");
     expect(binLabel("20-30 %", "fr")).toBe("20-30\u202f%");
     expect(binLabel("20-30 %", "en")).toBe("20-30%");
+  });
+});
+
+describe("assistance", () => {
+  it("adresse de contact lue dans SUPPORT_EMAIL, ignorée si elle est mal formée", () => {
+    const before = process.env.SUPPORT_EMAIL;
+    try {
+      process.env.SUPPORT_EMAIL = " support@statpulse.example ";
+      expect(supportEmail()).toBe("support@statpulse.example");
+      for (const bad of ["", "support", "a b@c.d", "<x@y.z>", "x@y"]) {
+        process.env.SUPPORT_EMAIL = bad;
+        expect(supportEmail()).toBeNull();
+      }
+    } finally {
+      if (before === undefined) delete process.env.SUPPORT_EMAIL;
+      else process.env.SUPPORT_EMAIL = before;
+    }
+  });
+
+  it("l'URL d'assistance des fiches Apple mène à une page du site", () => {
+    expect(PUBLIC_PATHS).toContain("/support");
+    for (const [store, lang] of [["fr-FR", "fr"], ["en-US", "en"]]) {
+      const url = readFileSync(new URL(`../../../mobile/store/apple/${store}/support_url.txt`, import.meta.url), "utf8").trim();
+      expect(url).toBe(`https://[DOMAINE]/${lang}/support`);
+    }
+  });
+
+  it.each(["fr", "en"] as const)("répond aux demandes que les stores attendent (%s)", (locale) => {
+    const t = messages[locale].support;
+    expect(t.contact).toContain("{email}");
+    const text = strings(t).map(([, v]) => v).join(" ");
+    for (const expected of locale === "fr" ? ["Restaurer mes achats", "Abonnements", "Supprimer mon compte", "Donner un avis"] : ["Restore purchases", "Subscriptions", "Delete my account", "Send feedback"]) {
+      expect(text).toContain(expected);
+    }
   });
 });
 
