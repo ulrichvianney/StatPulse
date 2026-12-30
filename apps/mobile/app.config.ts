@@ -23,7 +23,7 @@ const SUFFIX: Record<Variant, { id: string; name: string; scheme: string }> = {
 
 // Identifiant provisoire : à remplacer (APP_BUNDLE_ID) par un domaine inversé détenu avant la
 // première publication, il ne pourra plus changer ensuite.
-const DEFAULT_BUNDLE_ID = "app.statpulse.mobile";
+const DEFAULT_BUNDLE_ID = "app.statpulseafro.mobile";
 
 /** Hors développement, l'URL de l'API doit être fournie et en HTTPS (Android bloque le HTTP en clair). */
 function checkApiUrl(v: Variant) {
@@ -59,6 +59,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       ...config.android,
       package: id,
+      // google-services.json de Firebase (FCM, notifications), toujours hors du dépôt : chemin
+      // local, ou variable « fichier » d'EAS ; absent, la build se fait sans FCM
+      ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
     },
     // projectId EAS : nécessaire aux jetons Expo Push (getExpoPushTokenAsync) et à EAS Build
     // (pas de mises à jour OTA : expo-updates n'est pas installé)

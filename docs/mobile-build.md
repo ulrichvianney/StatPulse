@@ -13,8 +13,13 @@ l'émulateur ou un téléphone branché en USB.
   `EAS_PROJECT_ID`, sinon de `extra.eas.projectId` dans `app.json`. Hors développement,
   `EXPO_PUBLIC_API_URL` doit être une URL `https://` : la configuration refuse sinon de se
   charger (une app de store pointant sur `localhost` serait inutilisable).
-- L'identifiant par défaut `app.statpulse.mobile` est provisoire. Il devient définitif à la
-  première publication sur un store : choisir avant un domaine inversé que vous détenez.
+- L'identifiant de base `app.statpulseafro.mobile` est définitif (validé le 30/12/2026, domaine
+  `statpulseafro.app`) : il ne change plus une fois l'app Firebase et la fiche App Store Connect
+  créées. Les variantes de test sont `app.statpulseafro.mobile.dev` et
+  `app.statpulseafro.mobile.preview`.
+- `GOOGLE_SERVICES_JSON` : chemin du `google-services.json` de Firebase (notifications Android,
+  FCM), toujours hors du dépôt. Sur EAS, c'est une variable de type fichier ; sans elle, la
+  build se fait sans FCM (pas de jeton de notification sur Android).
 - `eas.json` : quatre profils, chacun lié à un environnement EAS (`environment`) :
   `development` pour les deux clients de développement, sinon l'environnement du même nom.
   - `development` : client de développement, APK interne, simulateur iOS.
@@ -41,9 +46,11 @@ eas init                      # crée le projet et affiche son projectId
 ```
 
 `eas init` écrit dans `app.json` le projectId (public, sous `expo.extra.eas.projectId`), mais
-aussi `owner`, à garder (`app.config.ts` le lit), et `extra.variant`, à retirer (cette valeur
-est calculée par `app.config.ts`). `app.json` entre ensuite dans le dépôt par une branche et une
-PR. Puis, pour chaque environnement EAS (`development`, `preview`, `production`), déclarer les
+aussi `owner`, et des valeurs calculées par `app.config.ts` ou les plugins (`extra.variant`,
+`extra.router`). Seul le projectId entre dans le dépôt, par une branche et une PR (fait le
+30/12/2026, #126) : le dépôt est public, et sans `owner` EAS prend le compte connecté
+(`eas whoami`), ou `EAS_OWNER`. Une fois la PR fusionnée, annuler la modification locale de
+`app.json` (`git checkout -- apps/mobile/app.json`) avant de mettre à jour la branche. Puis, pour chaque environnement EAS (`development`, `preview`, `production`), déclarer les
 variables publiques :
 
 ```powershell
@@ -98,6 +105,34 @@ Avant la production, il faut :
   client par identifiant de paquet (empreinte SHA-1). Côté serveur, `APPLE_CLIENT_IDS` et
   `GOOGLE_CLIENT_IDS` listent les identifiants acceptés, variantes `.dev` et `.preview` comprises.
 
+## Notifications Android (Firebase, build `preview`)
+
+Les notifications passent par Expo Push, qui les remet à Firebase Cloud Messaging (FCM). Tout se
+fait dans des comptes gratuits ; aucun fichier ni aucune clé ne passe par le dépôt ou par l'agent.
+
+1. Sur <https://console.firebase.google.com> : « Ajouter un projet », nom `StatPulse`, Google
+   Analytics désactivé.
+2. Dans ce projet, « Ajouter une application » Android, deux fois, avec les noms de package
+   `app.statpulseafro.mobile.preview` (build de test) et `app.statpulseafro.mobile` (production).
+   Les empreintes SHA-1 ne sont pas nécessaires pour FCM.
+3. Télécharger `google-services.json` (il contient les deux applications) et le placer hors du
+   dépôt, par exemple `C:\Users\<vous>\.statpulse-mobile\google-services.json`.
+4. Paramètres du projet → Comptes de service → « Générer une nouvelle clé privée » : un fichier
+   JSON, à garder au même endroit, hors du dépôt. C'est la clé d'envoi FCM V1.
+5. Donner ces deux fichiers à EAS, depuis `apps/mobile` :
+
+   ```powershell
+   eas env:create --name GOOGLE_SERVICES_JSON --type file --value "C:\Users\<vous>\.statpulse-mobile\google-services.json" --environment preview --visibility secret
+   eas credentials -p android   # profil preview → Google Service Account → FCM V1 → fichier de l'étape 4
+   ```
+
+6. La build `preview` (`eas build --profile preview --platform android`) donne un APK à
+   installer sur le téléphone. Elle exige `EXPO_PUBLIC_API_URL` en HTTPS (variable de
+   l'environnement EAS `preview`).
+
+En local (`npx expo run:android`), `GOOGLE_SERVICES_JSON` peut pointer directement sur le
+fichier ; sans elle, l'app se construit sans FCM et ne reçoit pas de jeton de notification.
+
 ## Client de développement sur iPhone
 
 L'app ne s'ouvre pas dans Expo Go : elle embarque des modules natifs (client de développement,
@@ -123,7 +158,7 @@ lui-même l'identifiant Apple, le mot de passe et le code de validation. L'API e
 construit ; le premier `uv run` y crée l'environnement Python.
 
 1. **Identifiant de l'app.** Le premier build enregistre `<APP_BUNDLE_ID>.dev` sur le compte
-   Apple ou, sans `APP_BUNDLE_ID`, l'identifiant provisoire `app.statpulse.mobile.dev`. De
+   Apple ou, sans `APP_BUNDLE_ID`, l'identifiant provisoire `app.statpulseafro.mobile.dev`. De
    préférence, déclarer d'abord l'identifiant de base retenu :
 
    ```powershell
@@ -207,7 +242,7 @@ construit ; le premier `uv run` y crée l'environnement Python.
    cas de refus, le rétablir dans Réglages > Confidentialité et sécurité > Réseau local.
 
 La connexion avec Apple demande en plus l'identifiant du client de développement dans
-`APPLE_CLIENT_IDS` (`.env` de l'API) : `<identifiant>.dev`, ou `app.statpulse.mobile.dev` sans
+`APPLE_CLIENT_IDS` (`.env` de l'API) : `<identifiant>.dev`, ou `app.statpulseafro.mobile.dev` sans
 `APP_BUNDLE_ID`. Relancer l'API après avoir modifié `.env`. La connexion par e-mail fonctionne
 sans.
 

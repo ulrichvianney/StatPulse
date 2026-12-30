@@ -41,3 +41,8 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase et clés de service : toujours hors du dépôt (docs/mobile-build.md)
+google-services.json
+GoogleService-Info.plist
+*-firebase-adminsdk-*.json

@@ -34,7 +34,7 @@ adb reverse tcp:8081 tcp:8081
 adb shell settings put secure autofill_service null
 
 # 4. Parcours (DEV_SERVER : Metro vu depuis l'émulateur)
-maestro test -e APP_ID=app.statpulse.mobile.dev -e DEV_SERVER=http://localhost:8081 .maestro
+maestro test -e APP_ID=app.statpulseafro.mobile.dev -e DEV_SERVER=http://localhost:8081 .maestro
 ```
 
 Le parcours `pays-de-lancement/` demande une API lancée avec `LAUNCH_COUNTRIES=CI,SN,CM`, et `02` et `03` une API
@@ -45,7 +45,7 @@ absences : `DAY` est son jour (calendrier), `MATCH_ID` son identifiant, et il do
 synthétique, `update absences set reason = …`) :
 
 ```powershell
-maestro test -e APP_ID=app.statpulse.mobile.dev -e DEV_SERVER=http://localhost:8081 `
+maestro test -e APP_ID=app.statpulseafro.mobile.dev -e DEV_SERVER=http://localhost:8081 `
   -e DAY=2025-01-18 -e MATCH_ID=1345 -e UNKNOWN_REASON="Synthetic Strain" `
   .maestro/pays-de-lancement
 ```
@@ -56,7 +56,7 @@ Prérequis et limites :
 - Ne définissez pas `EXPO_PUBLIC_REVENUECAT_*` : le parcours sans compte attend l'écran VIP « non
   disponible », affiché quand aucune clé RevenueCat n'est configurée.
 - Un build preview exige une API en `https://` (pas l'API démo locale) et s'identifie
-  `app.statpulse.mobile.preview` : `-e APP_ID=app.statpulse.mobile.preview`, sans `DEV_SERVER`.
+  `app.statpulseafro.mobile.preview` : `-e APP_ID=app.statpulseafro.mobile.preview`, sans `DEV_SERVER`.
 - Pour rétablir la saisie automatique de l'émulateur : `adb shell settings delete secure autofill_service`.
 
 `common/launch.yaml` démarre l'app à état vierge. Avec `DEV_SERVER`, il se connecte à Metro depuis
