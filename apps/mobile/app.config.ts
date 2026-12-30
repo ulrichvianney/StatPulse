@@ -21,8 +21,8 @@ const SUFFIX: Record<Variant, { id: string; name: string; scheme: string }> = {
   production: { id: "", name: "", scheme: "" },
 };
 
-// Identifiant provisoire : à remplacer (APP_BUNDLE_ID) par un domaine inversé détenu avant la
-// première publication, il ne pourra plus changer ensuite.
+// Identifiant définitif (validé le 30/12/2026, docs/mobile-build.md) : il ne change plus une fois
+// l'app Firebase et la fiche App Store Connect créées. APP_BUNDLE_ID ne sert qu'aux essais.
 const DEFAULT_BUNDLE_ID = "app.statpulseafro.mobile";
 
 /** Hors développement, l'URL de l'API doit être fournie et en HTTPS (Android bloque le HTTP en clair). */

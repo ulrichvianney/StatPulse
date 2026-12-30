@@ -50,7 +50,9 @@ aussi `owner`, et des valeurs calculées par `app.config.ts` ou les plugins (`ex
 `extra.router`). Seul le projectId entre dans le dépôt, par une branche et une PR (fait le
 30/12/2026, #126) : le dépôt est public, et sans `owner` EAS prend le compte connecté
 (`eas whoami`), ou `EAS_OWNER`. Une fois la PR fusionnée, annuler la modification locale de
-`app.json` (`git checkout -- apps/mobile/app.json`) avant de mettre à jour la branche. Puis, pour chaque environnement EAS (`development`, `preview`, `production`), déclarer les
+`app.json` (`git checkout -- apps/mobile/app.json`) avant de mettre à jour la branche.
+
+Puis, pour chaque environnement EAS (`development`, `preview`, `production`), déclarer les
 variables publiques :
 
 ```powershell
@@ -112,17 +114,21 @@ fait dans des comptes gratuits ; aucun fichier ni aucune clé ne passe par le d�
 
 1. Sur <https://console.firebase.google.com> : « Ajouter un projet », nom `StatPulse`, Google
    Analytics désactivé.
-2. Dans ce projet, « Ajouter une application » Android, deux fois, avec les noms de package
-   `app.statpulseafro.mobile.preview` (build de test) et `app.statpulseafro.mobile` (production).
-   Les empreintes SHA-1 ne sont pas nécessaires pour FCM.
-3. Télécharger `google-services.json` (il contient les deux applications) et le placer hors du
-   dépôt, par exemple `C:\Users\<vous>\.statpulse-mobile\google-services.json`.
+2. Dans ce projet, « Ajouter une application » Android, trois fois, avec les noms de package
+   `app.statpulseafro.mobile.dev` (client de développement), `app.statpulseafro.mobile.preview`
+   (build de test) et `app.statpulseafro.mobile` (production). Une variante absente du fichier
+   fait échouer sa build Android (« No matching client found for package name ») dès que
+   `GOOGLE_SERVICES_JSON` est défini. Les empreintes SHA-1 ne sont pas nécessaires pour FCM.
+3. Télécharger `google-services.json` **après** les trois ajouts (il contient alors les trois
+   applications) et le placer hors du dépôt, par exemple
+   `C:\Users\<vous>\.statpulse-mobile\google-services.json`.
 4. Paramètres du projet → Comptes de service → « Générer une nouvelle clé privée » : un fichier
    JSON, à garder au même endroit, hors du dépôt. C'est la clé d'envoi FCM V1.
 5. Donner ces deux fichiers à EAS, depuis `apps/mobile` :
 
    ```powershell
    eas env:create --name GOOGLE_SERVICES_JSON --type file --value "C:\Users\<vous>\.statpulse-mobile\google-services.json" --environment preview --visibility secret
+   # même commande plus tard avec --environment production (et development pour un client EAS)
    eas credentials -p android   # profil preview → Google Service Account → FCM V1 → fichier de l'étape 4
    ```
 
@@ -158,7 +164,7 @@ lui-même l'identifiant Apple, le mot de passe et le code de validation. L'API e
 construit ; le premier `uv run` y crée l'environnement Python.
 
 1. **Identifiant de l'app.** Le premier build enregistre `<APP_BUNDLE_ID>.dev` sur le compte
-   Apple ou, sans `APP_BUNDLE_ID`, l'identifiant provisoire `app.statpulseafro.mobile.dev`. De
+   Apple ou, sans `APP_BUNDLE_ID`, l'identifiant par défaut `app.statpulseafro.mobile.dev`. De
    préférence, déclarer d'abord l'identifiant de base retenu :
 
    ```powershell
