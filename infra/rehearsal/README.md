@@ -81,3 +81,6 @@ droits, propriétaire), ou si SSH, Docker, fail2ban, les mises à jour automatiq
 de sauvegarde ou UFW ne sont pas actifs. La CI le lance à chaque PR (job `bootstrap`) ; sur le
 poste, Docker démarré : `infra/rehearsal/bootstrap-check.sh` (une dizaine de minutes). Le
 conteneur et ses volumes sont supprimés à la fin, même en cas d'échec.
+L'image `statpulse-bootstrap-check:dev` est gardée (cache de construction). Non couverts, faute
+de pouvoir le faire dans un conteneur : le fichier d'échange (`SWAP_SIZE`), le redémarrage
+automatique et la saisie du mot de passe de `deploy`.

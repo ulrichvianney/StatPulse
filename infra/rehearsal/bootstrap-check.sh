@@ -41,7 +41,10 @@ for _ in $(seq 1 60); do
   [[ "$state" == running || "$state" == degraded ]] && break
   sleep 2
 done
-[[ "$state" == running || "$state" == degraded ]] || die "systemd ne démarre pas (état : ${state:-inconnu})"
+if [[ "$state" != running && "$state" != degraded ]]; then
+  docker logs "$NAME" 2>&1 | tail -n 40
+  die "systemd ne démarre pas (état : ${state:-inconnu})"
+fi
 echo "systemd : $state"
 # clés d'hôte SSH tirées au premier démarrage (vps.Dockerfile) : attendues avant de commencer,
 # comme sur un VPS neuf (sinon sshd -t échoue : « no hostkeys available »)
@@ -66,11 +69,16 @@ snapshot() {
   # shellcheck disable=SC2016 # développé dans le conteneur
   in_vps bash -c '
     paths=(/etc/ssh/sshd_config /etc/ssh/sshd_config.d /etc/ufw /etc/default/ufw /etc/docker
-      /etc/fail2ban/jail.d /etc/systemd/system /etc/apt/apt.conf.d /etc/sudoers.d
-      /usr/local/sbin /opt/statpulse /home/deploy/.ssh /etc/timezone /etc/localtime
-      /etc/fstab /etc/passwd /etc/group)
-    find "${paths[@]}" -xdev \( -type f -o -type l -o -type d \) -printf "%M %u:%g %p -> %l\n" 2>/dev/null | sort
-    find "${paths[@]}" -xdev -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum
+      /etc/fail2ban/jail.d /etc/systemd/system /etc/apt/apt.conf.d /etc/apt/sources.list.d
+      /etc/apt/keyrings /etc/sudoers.d /usr/local/sbin /opt/statpulse /home/deploy/.ssh
+      /etc/timezone /etc/localtime /etc/fstab /etc/passwd /etc/group /etc/shadow /etc/gshadow)
+    # chemin absent : noté dans l empreinte (une faute de frappe ne passe pas en silence)
+    present=()
+    for p in "${paths[@]}"; do
+      if [[ -e $p || -L $p ]]; then present+=("$p"); else echo "absent $p"; fi
+    done
+    find "${present[@]}" -xdev \( -type f -o -type l -o -type d \) -printf "%M %u:%g %p -> %l\n" | sort
+    find "${present[@]}" -xdev -type f -print0 | sort -z | xargs -0 -r sha256sum
   '
 }
 
