@@ -70,3 +70,14 @@ profil temporaire et `ignoreHTTPSErrors` suffisent.
 - Le conteneur `vps` est privilégié, ce qu'exigent systemd et Docker. Il a donc accès au noyau
   de la machine virtuelle de Docker Desktop. Rien ne limite sa mémoire ni son processeur : les
   ressources sont celles de Docker Desktop, pas celles de l'offre de VPS visée.
+
+## Contrôle de `bootstrap.sh` (CI)
+
+`infra/rehearsal/bootstrap-check.sh` joue `infra/server/bootstrap.sh` à blanc dans un conteneur
+Ubuntu 24.04 avec systemd (l'image du VPS de la répétition), deux fois de suite. Il échoue si
+un passage échoue, si le second affiche un avertissement (hors celui, attendu sans terminal,
+du mot de passe de `deploy`), si le second modifie un fichier que le script écrit (contenu,
+droits, propriétaire), ou si SSH, Docker, fail2ban, les mises à jour automatiques, le minuteur
+de sauvegarde ou UFW ne sont pas actifs. La CI le lance à chaque PR (job `bootstrap`) ; sur le
+poste, Docker démarré : `infra/rehearsal/bootstrap-check.sh` (une dizaine de minutes). Le
+conteneur et ses volumes sont supprimés à la fin, même en cas d'échec.

@@ -75,19 +75,19 @@ if ! docker compose version >/dev/null 2>&1; then
   apt-get update -q
   apt-get -y -q install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
-if [[ ! -f /etc/docker/daemon.json ]]; then
-  # journaux des conteneurs bornés (le disque ne se remplit pas) ; conteneurs gardés en vie
-  # pendant une mise à jour du démon
-  cat >/etc/docker/daemon.json <<'JSON'
-{
+# journaux des conteneurs bornés (le disque ne se remplit pas) ; conteneurs gardés en vie
+# pendant une mise à jour du démon
+daemon_json='{
   "log-driver": "json-file",
   "log-opts": { "max-size": "10m", "max-file": "5" },
   "live-restore": true
-}
-JSON
+}'
+if [[ ! -f /etc/docker/daemon.json ]]; then
+  printf '%s\n' "$daemon_json" >/etc/docker/daemon.json
   systemctl restart docker
-else
-  warn "/etc/docker/daemon.json existe déjà : laissé tel quel (vérifier la rotation des journaux)"
+elif [[ "$(cat /etc/docker/daemon.json)" != "$daemon_json" ]]; then
+  # fichier d'un autre (fournisseur, réglage à la main) : jamais écrasé
+  warn "/etc/docker/daemon.json existe déjà, différent : laissé tel quel (vérifier la rotation des journaux)"
 fi
 systemctl enable --now docker >/dev/null
 
