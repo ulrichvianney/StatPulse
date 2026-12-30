@@ -107,6 +107,34 @@ Avant la production, il faut :
   client par identifiant de paquet (empreinte SHA-1). Côté serveur, `APPLE_CLIENT_IDS` et
   `GOOGLE_CLIENT_IDS` listent les identifiants acceptés, variantes `.dev` et `.preview` comprises.
 
+## Achats sans store (faux RevenueCat)
+
+Tant qu'il n'y a ni compte Google Play ni compte Apple actif, les achats sont vérifiés avec un faux
+RevenueCat (`tools/rehearsal-standins`, service `revenuecat`). Il joue le rôle du SDK pour l'app
+et envoie à l'API les webhooks signés que RevenueCat enverrait.
+
+- **App** : avec `EXPO_PUBLIC_PURCHASES_STANDIN_URL`, la variante `development` remplace le SDK
+  RevenueCat par `src/lib/purchases-standin.ts`. `app.config.ts` refuse cette variable pour les
+  variantes `preview` et `production` : une build de test ou de production ne peut pas l'embarquer.
+  Même avec le faux SDK, l'app ne décide pas du VIP : elle relit les droits sur l'API.
+- **Émulateur** : le parcours Maestro `.maestro/achats/` (voir `.maestro/README.md`) va de l'achat
+  annulé à la restauration sur un second compte.
+- **Serveur** : `services/api/tests/test_accounts.py` rejoue le cycle de vie complet.
+  `infra/rehearsal/scenarios/achats-webhooks.cjs` envoie les mêmes webhooks à la pile de
+  production de la répétition, avec le secret de son `.env`. Il vérifie : mauvais secret refusé,
+  achat, doublon, résiliation, renouvellement, impayé, expiration, transfert et remboursement.
+
+Ces essais ne couvrent pas ce qui se passe chez Google, chez Apple et chez RevenueCat. C'est à
+vérifier à l'ouverture des comptes (`docs/exploitation/lancement.md`) :
+
+- les produits créés dans Google Play et App Store Connect, rattachés à l'offre courante de
+  RevenueCat et affichés avec leur vrai prix dans l'app ;
+- un achat de test : compte testeur de licence Google Play, et bac à sable Apple une fois
+  l'adhésion renouvelée. Le webhook de RevenueCat doit arriver à l'API de production et donner
+  le VIP ;
+- en production (`APP_ENV=production`), un événement `SANDBOX` ignoré par l'API ;
+- la résiliation et la restauration depuis le téléphone, avec les écrans des stores.
+
 ## Notifications Android (Firebase, build `preview`)
 
 Les notifications passent par Expo Push, qui les remet à Firebase Cloud Messaging (FCM). Tout se

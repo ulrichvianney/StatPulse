@@ -9,6 +9,7 @@ locale en mode démo.
 | `02-inscription.yaml` | Inscription par e-mail (majeur, pays choisi), déconnexion, reconnexion, suppression en deux temps, connexion refusée ensuite. |
 | `03-avis.yaml` | Inscription, Compte → Donner un avis : message vide refusé, envoi confirmé, suppression du compte jetable. |
 | `04-jours-calendrier.yaml` | Barre des jours (demain, retour à aujourd'hui), calendrier (jours avec matchs marqués, changement de mois, jour choisi, fermeture), logo ou initiales des clubs. |
+| `achats/achats-faux-sdk.yaml` | Achat annulé, paiement en attente, achat annuel (VIP accordé par le serveur), résiliation (VIP gardé), expiration (plus de VIP), rien à restaurer, achat mensuel, restauration sur un second compte (transfert). |
 | `pays-de-lancement/pays-pages-legales-absences.yaml` | Motifs d'absence traduits, motif inconnu gardé tel quel ; inscription limitée aux pays de lancement CI, SN, CM (sans saisie libre) ; confidentialité avec les dispositions du Sénégal ; suppression du compte jetable. |
 
 ## Lancer (PowerShell)
@@ -48,6 +49,32 @@ synthétique, `update absences set reason = …`) :
 maestro test -e APP_ID=app.statpulseafro.mobile.dev -e DEV_SERVER=http://localhost:8081 `
   -e DAY=2025-01-18 -e MATCH_ID=1345 -e UNKNOWN_REASON="Synthetic Strain" `
   .maestro/pays-de-lancement
+```
+
+Le parcours `achats/` se lance lui aussi à part. L'app y parle au faux RevenueCat
+(`tools/rehearsal-standins`, service `revenuecat`), qui envoie à l'API les webhooks signés que
+RevenueCat enverrait. Le secret est une valeur de test quelconque, la même des deux côtés, et
+l'API n'est pas en mode démo :
+
+```powershell
+# Terminal 1 : API sans mode démo (base de test), avec le secret des webhooks
+$env:REVENUECAT_WEBHOOK_SECRET = "<valeur de test>"
+uv run uvicorn statpulse_api.main:app --host 127.0.0.1 --port 8010
+
+# Terminal 2 : faux RevenueCat (port 8092)
+$env:PYTHONPATH = "tools/rehearsal-standins"
+$env:REVENUECAT_STANDIN_WEBHOOK_URL = "http://127.0.0.1:8010/v1/webhooks/revenuecat"
+$env:REVENUECAT_STANDIN_AUTH = "Bearer <valeur de test>"
+uv run python -m rehearsal_standins revenuecat
+
+# Terminal 3 : Metro, avec l'API et le faux RevenueCat vus depuis l'émulateur
+cd apps/mobile
+$env:EXPO_PUBLIC_API_URL = "http://10.0.2.2:8010"
+$env:EXPO_PUBLIC_PURCHASES_STANDIN_URL = "http://10.0.2.2:8092"
+npx expo start --dev-client
+
+maestro test -e APP_ID=app.statpulseafro.mobile.dev -e DEV_SERVER=http://localhost:8081 `
+  -e STANDIN=http://localhost:8092 .maestro/achats/achats-faux-sdk.yaml
 ```
 
 Prérequis et limites :
