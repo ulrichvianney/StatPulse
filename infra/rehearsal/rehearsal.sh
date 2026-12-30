@@ -13,6 +13,8 @@
 #   infra/rehearsal/rehearsal.sh deploy vX.Y.Z       déploiement par SSH, comme la CI
 #   infra/rehearsal/rehearsal.sh vps <commande>      commande dans /opt/statpulse, compte deploy
 #   infra/rehearsal/rehearsal.sh root <commande>     commande en root dans le VPS
+#   infra/rehearsal/rehearsal.sh clock <heure> [v]   heure de production pilotée (simulateur aussi),
+#                                                    vitesse 1 à 60 ; clock real : heure réelle
 #   infra/rehearsal/rehearsal.sh status | down | reset --yes
 #
 # Secrets, clés SSH et age (privées) : STATPULSE_REHEARSAL_HOME (défaut ~/.statpulse-rehearsal),
@@ -97,6 +99,7 @@ cmd_up() {
   step "Remplaçants et VPS"
   compose up -d --build --wait
   wait_vps
+  sync_sim_clock
   compose ps --format 'table {{.Service}}\t{{.Status}}'
 }
 
@@ -289,6 +292,120 @@ cmd_deploy() { # étapes du job deploy de .github/workflows/deploy.yml
   ssh_ci deploy "$tag" "$OWNER"
 }
 
+# --------------------------------------------------------------------------------------- horloge
+# L'heure pilotée vit à deux endroits : STATPULSE_REHEARSAL_CLOCK dans le .env du VPS (durable)
+# et l'horloge du simulateur (en mémoire : `down`/`up` la remet à l'heure réelle, `up` la
+# réaligne alors sur le VPS). Aucune des deux ne recule : le journal ne recule pas, et les
+# données déjà ingérées doivent rester antérieures à tout pronostic (point-in-time).
+epoch() { date -u -d "$1" +%s 2>/dev/null || die "heure illisible : $1 (ex. 2027-01-09T17:00:00Z)"; }
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+vps_deployed() { as_root test -f /opt/statpulse/release.env 2>/dev/null; }
+vps_clock_line() { # ligne STATPULSE_REHEARSAL_CLOCK du VPS (vide : heure réelle)
+  as_deploy sed -n 's/^STATPULSE_REHEARSAL_CLOCK=//p' .env | tr -d '\r'
+}
+piloted_epoch() { # « sim,réel[,vitesse] » -> heure pilotée actuelle, en secondes
+  local sim real speed s r
+  IFS=, read -r sim real speed <<<"$1"
+  s="$(epoch "$sim")" || return 1
+  r="$(epoch "$real")" || return 1
+  awk -v s="$s" -v r="$r" -v v="${speed:-1}" -v n="$(date -u +%s)" 'BEGIN { printf "%d\n", s + (n - r) * v }'
+}
+sim_clock_epoch() { # heure du simulateur, en secondes
+  local now
+  now="$(curl -fsS -m 5 http://127.0.0.1:8088/__mock/state | sed -n 's/.*"now": *"\([^"]*\)".*/\1/p')" ||
+    die "simulateur injoignable (http://127.0.0.1:8088)"
+  [[ -n "$now" ]] || die "simulateur : heure illisible dans /__mock/state"
+  epoch "$now"
+}
+set_sim_clock() { # $1 : corps JSON ; sortie jetée par le shell (un curl Windows recevrait « /dev/null » tel quel)
+  curl -fsS -m 5 -H 'Content-Type: application/json' --data-raw "$1" \
+    http://127.0.0.1:8088/__mock/clock >/dev/null
+}
+sync_sim_clock() { # après `up` : simulateur réaligné sur l'heure pilotée du VPS
+  vps_deployed || return 0
+  local line now speed
+  line="$(vps_clock_line)"
+  [[ -n "$line" ]] || return 0
+  now="$(piloted_epoch "$line")"
+  speed="${line##*,}"
+  [[ "$line" == *,*,* ]] || speed=1
+  set_sim_clock "{\"now\": \"$(iso "$now")\", \"speed\": $speed}" ||
+    die "simulateur non réaligné sur l'heure pilotée du VPS (relancer : rehearsal.sh up)"
+  echo "simulateur réaligné sur l'heure pilotée du VPS : $(iso "$now") (vitesse $speed)"
+}
+
+cmd_clock() {
+  local sim=${1:-} speed=${2:-1} line="" body real floor vps sim_now now
+  [[ -n "$sim" ]] || die "usage : clock <heure simulée ISO, UTC> [vitesse 1 à 60] | clock real"
+  vps_deployed || die "VPS non déployé : rehearsal.sh deploy <tag> d'abord"
+  if [[ "$sim" != real ]]; then
+    if ! [[ "$speed" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="$speed" 'BEGIN { exit !(v >= 1 && v <= 60) }'; then
+      die "vitesse entre 1 et 60 (au moins 1 : l'heure pilotée ne repasse pas derrière l'heure réelle ; au plus 60 : Beat relit l'heure chaque seconde)"
+    fi
+    speed="$(awk -v v="$speed" 'BEGIN { print v + 0 }')" # 007 -> 7 : nombre JSON valide
+    sim="$(epoch "$sim")"
+    # premier contrôle, avant d'arrêter quoi que ce soit (un refus ne coûte pas de redémarrage) ;
+    # il est refait après l'arrêt, sur le plancher exact
+    local pre
+    pre="$(sim_clock_epoch)"
+    line="$(vps_clock_line)"
+    if [[ -n "$line" ]]; then
+      vps="$(piloted_epoch "$line")" || die "heure pilotée du VPS illisible : $line"
+      if ((vps > pre)); then pre="$vps"; fi
+    fi
+    ((sim >= pre)) || die "l'heure pilotée ne recule pas (actuelle : $(iso "$pre"))"
+  fi
+  # api et worker arrêtés avant de relever le plancher : l'ancien worker n'avance plus à
+  # l'ancienne vitesse pendant le changement (sinon, baisser la vitesse ferait reculer l'heure)
+  as_deploy server/compose.sh stop api worker
+  refuse() { # api et worker relancés tels quels, puis refus
+    as_deploy server/compose.sh up -d --no-deps api worker >/dev/null 2>&1 || true
+    die "$@"
+  }
+  # instant réel d'ancrage relevé ensuite : l'heure simulée ne lui est jamais antérieure
+  real="$(date -u +%s)"
+  # plancher : la plus avancée des deux horloges pilotées, et au moins l'heure réelle
+  floor="$real"
+  line="$(vps_clock_line)" || refuse "STATPULSE_REHEARSAL_CLOCK illisible dans le .env du VPS"
+  if [[ -n "$line" ]]; then
+    vps="$(piloted_epoch "$line")" || refuse "heure pilotée du VPS illisible : $line"
+    if ((vps > floor)); then floor="$vps"; fi
+  fi
+  sim_now="$(sim_clock_epoch)" || refuse "simulateur injoignable (http://127.0.0.1:8088)"
+  if ((sim_now > floor)); then floor="$sim_now"; fi
+  line=""
+  if [[ "$sim" == real ]]; then
+    ((floor <= real + 60)) ||
+      refuse "l'heure pilotée ($(iso "$floor")) est en avance : revenir à l'heure réelle la ferait reculer (rehearsal.sh reset --yes pour repartir de zéro)"
+  else
+    ((sim >= floor)) || refuse "l'heure pilotée ne recule pas (actuelle : $(iso "$floor"))"
+    line="$(iso "$sim"),$(iso "$real"),$speed"
+  fi
+  # VPS d'abord (durable) : si le simulateur échoue ensuite, `up` ou un nouveau `clock` le
+  # réaligne, sans que l'heure de l'application ait reculé
+  # shellcheck disable=SC2016  # $1 développé dans le VPS
+  as_deploy bash -c 'sed -i "/^STATPULSE_REHEARSAL_CLOCK=/d" .env &&
+    if [[ -s .env && -n "$(tail -c 1 .env)" ]]; then echo >>.env; fi &&
+    if [[ -n "$1" ]]; then printf "STATPULSE_REHEARSAL_CLOCK=%s\n" "$1" >>.env; fi' _ "$line" ||
+    die ".env du VPS non écrit, api et worker arrêtés : vérifier STATPULSE_REHEARSAL_CLOCK (rehearsal.sh vps grep CLOCK .env) puis relancer clock"
+  # api et worker recréés (variables changées) et attendus sains ; Caddy, PostgreSQL et Redis
+  # ne bougent pas
+  as_deploy server/compose.sh up -d --no-deps --wait api worker ||
+    die "api ou worker non sains après le changement d'heure (server/compose.sh logs api worker)"
+  # heure du simulateur calculée au moment de l'envoi, depuis la ligne du VPS : l'attente
+  # ci-dessus (une minute et plus) ne le met pas en retard sur l'application
+  if [[ -n "$line" ]]; then
+    now="$(piloted_epoch "$line")"
+    body="{\"now\": \"$(iso "$now")\", \"speed\": $speed}"
+  else
+    body='{"now": null, "speed": 1}'
+  fi
+  set_sim_clock "$body" ||
+    die "VPS réglé (${line:-heure réelle}) mais pas le simulateur : relancer rehearsal.sh up pour le réaligner"
+  echo "heure pilotée : ${line:-heure réelle}"
+}
+
 # --------------------------------------------------------------------------------------- autres
 cmd_status() {
   compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
@@ -319,6 +436,7 @@ main() {
     deploy) cmd_deploy "$@" ;;
     vps) compose exec "$(tty_flag)" -u deploy -w /opt/statpulse vps "$@" ;;
     root) compose exec "$(tty_flag)" vps "$@" ;;
+    clock) cmd_clock "$@" ;;
     status) cmd_status ;;
     down) compose stop ;;
     reset)
@@ -327,7 +445,7 @@ main() {
       rm -f "$HOME_R/known_hosts" "$HOME_R/caddy-root.crt"
       echo "pile effacée (clés et stack.env gardés dans $HOME_R)"
       ;;
-    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
+    *) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
   esac
 }
 main "$@"

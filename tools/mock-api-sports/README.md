@@ -92,7 +92,7 @@ Variables d'environnement :
 | `MOCK_API_SPORTS_NOW` | heure réelle | heure de départ de l'horloge simulée (ISO) |
 | `MOCK_API_SPORTS_SPEED` | `1` | vitesse de l'horloge simulée |
 | `MOCK_API_SPORTS_PLAN` | `Pro` | plan annoncé par `/status` (`Free` imite ses refus) |
-| `MOCK_API_SPORTS_DAILY_LIMIT` | `7500` | quota du jour |
+| `MOCK_API_SPORTS_DAILY_LIMIT` | `7500` | quota du jour (jour UTC de l'horloge du simulateur, simulé quand elle est pilotée) |
 | `MOCK_API_SPORTS_PER_MINUTE` | `300` | limite par minute (`0` : aucune) |
 | `MOCK_API_SPORTS_LINEUP_LEAD_MINUTES` | `60` | délai de publication des compositions |
 | `MOCK_API_SPORTS_INJURY_LEAD_DAYS` | `3` | délai de publication des absences |

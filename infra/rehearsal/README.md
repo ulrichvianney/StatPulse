@@ -1,8 +1,8 @@
 # Répétition générale locale
 
 La production complète tourne sur le poste de développement, sans rien acheter ni déployer
-(phase 6 bis). Les scénarios et leurs sorties seront décrits dans
-`docs/exploitation/repetition.md` (issue #113).
+(phase 6 bis). Les sept scénarios de la répétition et leurs sorties sont dans
+`docs/exploitation/repetition.md`.
 
 ## Ce qui est réel, ce qui est remplacé
 
@@ -45,6 +45,24 @@ Avec les réponses réelles du plan gratuit (jamais dans le dépôt), au moment 
 ```bash
 MOCK_API_SPORTS_SOURCE_DIR="C:/Users/<vous>/Downloads/Pronostic/api_cache" infra/rehearsal/rehearsal.sh up
 ```
+
+Heure de production pilotée (`STATPULSE_REHEARSAL_CLOCK`) : le worker, la CLI et le
+simulateur passent à l'heure donnée et avancent à la vitesse choisie (1 à 60) ; l'API ne décale
+que l'heure de l'application (comptes et jetons à l'heure réelle). L'heure pilotée ne recule
+jamais. Les tâches planifiées demandent `STATPULSE_BEAT_ENABLED=true` dans le `.env` du VPS.
+
+```bash
+infra/rehearsal/rehearsal.sh clock 2027-01-01T17:50:00Z 60   # une minute réelle = une heure
+infra/rehearsal/rehearsal.sh clock 2027-01-03T12:00:00Z 1    # retour à la vitesse réelle
+infra/rehearsal/rehearsal.sh clock real                       # heure réelle, si l'heure pilotée n'est pas en avance
+```
+
+L'heure pilotée est gardée dans le `.env` du VPS ; celle du simulateur n'est qu'en mémoire :
+`down`, `up` ou un redémarrage de Docker la remettent à l'heure réelle, et `up` la réaligne
+alors sur le VPS. `clock` règle le VPS d'abord, attend qu'api et worker soient sains, puis le
+simulateur, et refuse toute heure antérieure à la plus avancée des deux horloges. Interrompu
+(Ctrl-C) pendant le changement, il laisse api et worker arrêtés : relancer `clock`, ou
+`rehearsal.sh vps server/compose.sh up -d api worker`.
 
 Secrets, clés SSH et clés age privées : `STATPULSE_REHEARSAL_HOME` (par défaut
 `~/.statpulse-rehearsal`). Le script refuse un dossier situé dans le dépôt. Les secrets de
