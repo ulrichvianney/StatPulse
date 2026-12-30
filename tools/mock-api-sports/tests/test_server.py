@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,7 @@ KEY = {"x-apisports-key": "cle-de-test"}
 def server(tmp_path: Path) -> Iterator[tuple[str, Simulator]]:
     clock = SimClock(datetime(2025, 6, 1, tzinfo=UTC), speed=0)
     world = World(load([write_source(tmp_path / "src")]), now=clock.now)
-    sim = Simulator(world, State(limit=50, per_minute=0), clock)
+    sim = Simulator(world, State(limit=50, per_minute=0, day=date(2025, 6, 1)), clock)
     httpd = serve(sim, "127.0.0.1", 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -83,6 +83,18 @@ def test_daily_quota_and_per_minute_limit(server: tuple[str, Simulator]) -> None
     assert not get(base, "/leagues", id=39).json()["errors"]
     assert not get(base, "/leagues", id=39).json()["errors"]
     assert "rateLimit" in get(base, "/leagues", id=39).json()["errors"]
+
+
+def test_daily_quota_follows_the_simulator_clock(server: tuple[str, Simulator]) -> None:
+    """Horloge pilotée : le quota repart à zéro à minuit simulé, comme l'application, qui
+    compte aussi en jours pilotés pendant la répétition."""
+    base, sim = server
+    sim.state.used = 50
+    assert "requests" in get(base, "/leagues", id=39).json()["errors"]
+    reply = httpx.post(base + "/__mock/clock", json={"now": "2025-06-02T00:01:00Z", "speed": 0})
+    assert reply.status_code == 200
+    assert not get(base, "/leagues", id=39).json()["errors"]
+    assert sim.state.day == date(2025, 6, 2) and sim.state.used == 1
 
 
 @pytest.mark.parametrize(

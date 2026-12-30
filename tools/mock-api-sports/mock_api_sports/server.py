@@ -96,8 +96,9 @@ class State:
     minute: deque[float] = field(default_factory=deque)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def roll_day(self) -> None:
-        today = datetime.now(UTC).date()  # le quota se compte en jours réels (UTC)
+    def roll_day(self, today: date) -> None:
+        """Quota par jour UTC de l'horloge du simulateur : jour réel, ou jour simulé quand
+        l'horloge est pilotée, comme l'application pendant la répétition (heure pilotée)."""
         if today != self.day:
             self.day, self.used = today, 0
             self.minute.clear()
@@ -393,7 +394,7 @@ def make_handler(sim: Simulator) -> type[BaseHTTPRequestHandler]:
                 self._admin("GET", path)
                 return
             with sim.state.lock:
-                sim.state.roll_day()
+                sim.state.roll_day(sim.clock.now().astimezone(UTC).date())
                 fault = sim.state.take_fault(path)
             if fault is not None:
                 log.info("GET %s %s -> panne simulée %s", path, sorted(params.items()), fault.mode)
