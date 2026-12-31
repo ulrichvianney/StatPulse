@@ -159,7 +159,7 @@ describe("assistance", () => {
     expect(PUBLIC_PATHS).toContain("/support");
     for (const [store, lang] of [["fr-FR", "fr"], ["en-US", "en"]]) {
       const url = readFileSync(new URL(`../../../mobile/store/apple/${store}/support_url.txt`, import.meta.url), "utf8").trim();
-      expect(url).toBe(`https://[DOMAINE]/${lang}/support`);
+      expect(url).toMatch(new RegExp(`^https://(\\[DOMAINE\\]|([a-z0-9-]+\\.)+[a-z]{2,})/${lang}/support$`));
     }
   });
 

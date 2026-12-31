@@ -6,7 +6,7 @@ import { type Apk, bundleHosts, checkApk, unzip } from "./android.ts";
 import { checkCaptures, playFormat, pngInfo, toRgb } from "./captures.ts";
 import { renderReport, summary, type Finding } from "./findings.ts";
 import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
-import { checkPaywall, type Sources } from "./obligations.ts";
+import { checkPaywall, siteHost, type Sources } from "./obligations.ts";
 import { checkQuestionnaires, LOCAL_ONLY } from "./questionnaires.ts";
 import { checkSite, SITE_PATHS } from "./site.ts";
 import { checkTexts, strings } from "./texts.ts";
@@ -136,6 +136,23 @@ describe("paywall", () => {
   it("signale le numéro d'aide français, à adapter aux pays de lancement", () => {
     const f = checkPaywall(sources(screen, "Renouvelé, 24 h avant. Appelez le 09 74 75 13 13."));
     expect(f.list.filter((x) => x.level === "warning")).toHaveLength(1);
+  });
+});
+
+describe("URL des fiches Apple", () => {
+  it("accepte le domaine provisoire ou un vrai domaine, avec le bon chemin", () => {
+    expect(siteHost("https://[DOMAINE]/fr/support", "/fr/support")).toBe("[DOMAINE]");
+    expect(siteHost("https://statpulseafro.app/en/legal/privacy", "/en/legal/privacy")).toBe("statpulseafro.app");
+    expect(siteHost("https://www.exemple-1.fr/fr/support", "/fr/support")).toBe("www.exemple-1.fr");
+  });
+
+  it("refuse HTTP, un autre chemin, un hôte invalide ou une URL absente", () => {
+    expect(siteHost("http://statpulseafro.app/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://statpulseafro.app/en/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://statpulseafro.app/x/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://localhost/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://user@statpulseafro.app/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost(undefined, "/fr/support")).toBeNull();
   });
 });
 
