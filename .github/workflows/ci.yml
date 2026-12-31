@@ -517,9 +517,15 @@ jobs:
           psql -d postgres -c "CREATE DATABASE statpulse_sans_demo"
           (cd "$GITHUB_WORKSPACE" && DATABASE_URL="$DB/statpulse_sans_demo" uv run alembic upgrade head)
           # remplie : données du schéma public de la base simulée (comptes, matchs), sans démo
-          "$compose" exec -T postgres sh -c 'pg_dump -U statpulse --data-only -n public \
-              -T public.alembic_version -T public.ci_after_backup statpulse \
-            | PGOPTIONS="-c session_replication_role=replica" psql -U statpulse -q -v ON_ERROR_STOP=1 -d statpulse_sans_demo'
+          # (horloge demo_clock exclue) ; tables déjà remplies par les migrations vidées d'abord
+          "$compose" exec -T postgres sh -s <<'SH'
+          set -e
+          { echo 'SET session_replication_role = replica;'
+            psql -U statpulse -At -d statpulse_sans_demo -c "SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') || ' CASCADE;' FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+            pg_dump -U statpulse --data-only -n public -T public.alembic_version -T public.ci_after_backup \
+              -T public.demo_clock statpulse
+          } | psql -U statpulse -q -v ON_ERROR_STOP=1 -d statpulse_sans_demo
+          SH
           users="$(psql -d statpulse_sans_demo -c "SELECT count(*) FROM users")"
           [[ "$users" -gt 0 ]]
           cp "$STATPULSE_ROOT/release.env" "$RUNNER_TEMP/release.env.ci"
@@ -564,7 +570,7 @@ jobs:
           [[ "$(psql -d statpulse -c "SELECT role FROM server_role")" == production ]]
           [[ "$(psql -d statpulse -c "SELECT count(*) FROM users")" == "$users" ]]
           cd "$GITHUB_WORKSPACE"
-          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify
+          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain normal
 
       - name: Démonstration sur le serveur (ADR 0020), sauvegardes à part, remplacement refusé
         run: |
