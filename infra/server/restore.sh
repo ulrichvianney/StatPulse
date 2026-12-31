@@ -129,6 +129,12 @@ UNION ALL SELECT 'fixtures', count(*) FROM fixtures
 UNION ALL SELECT 'prediction_ledger', count(*) FROM prediction_ledger
 UNION ALL SELECT 'ledger_daily_hashes', count(*) FROM ledger_daily_hashes;
 SQL
+if [[ "$chain" == demo ]]; then
+  query "$staging" <<'SQL'
+SELECT 'demo.prediction_ledger', count(*) FROM demo.prediction_ledger
+UNION ALL SELECT 'demo.ledger_daily_hashes', count(*) FROM demo.ledger_daily_hashes;
+SQL
+fi
 # rôle de la base sauvegardée (docs/adr/0020) ; « - » : sauvegarde d'avant le rôle des bases
 saved_role="$(query "$staging" <<<"SELECT CASE WHEN to_regclass('public.server_role') IS NULL THEN '-'
   ELSE coalesce((SELECT role FROM public.server_role WHERE id = 1), '-') END")" || saved_role="?"
