@@ -19,6 +19,7 @@ from statpulse_api.me import router as me_router
 from statpulse_api.media import router as media_router
 from statpulse_api.routes import router
 from statpulse_api.runtime import RedisStore, Runtime, Store, make_store
+from statpulse_core import server_role
 from statpulse_core.clock import Mode, set_clock
 from statpulse_core.db import check_database, create_engine
 from statpulse_core.settings import Settings, get_settings
@@ -58,6 +59,15 @@ def create_app(
             log.warning("horloge pilotée de répétition active : %s", conf.statpulse_rehearsal_clock)
         own_engine = engine is None and bool(conf.database_url)
         db = create_engine(conf, mode=chosen) if own_engine else engine
+        if own_engine and db is not None:
+            # serveur (production ou démo) : la base doit porter le rôle de cette pile
+            # (docs/adr/0020), sinon l'API ne démarre pas ; base injoignable au démarrage :
+            # même refus, le conteneur redémarre jusqu'à ce qu'elle réponde
+            try:
+                await server_role.ensure(db, conf.server_role)
+            except Exception as exc:
+                await db.dispose()
+                raise RuntimeError(f"rôle de la base non vérifié : {exc}") from exc
         st = store or await make_store(conf)
         app.state.runtime = Runtime(
             engine=db, mode=chosen, store=st, settings=conf, verifier=verifier, mailer=mailer

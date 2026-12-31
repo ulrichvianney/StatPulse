@@ -23,6 +23,7 @@ refuse() { echo "refusé : $*" >&2; exit 1; }
 declare -A MODES=(
   [compose.prod.yml]=644 [caddy/Caddyfile]=644 [server/lib.sh]=644
   [server/deploy.sh]=755 [server/backup.sh]=755 [server/restore.sh]=755 [server/compose.sh]=755
+  [server/switch-to-production.sh]=755
 )
 lock() { # verrou de server/deploy.sh (même fichier)
   exec 9>"$ROOT/.deploy.lock"

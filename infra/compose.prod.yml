@@ -1,6 +1,7 @@
 # Production : un seul serveur (VPS Hostinger, Ubuntu 24.04), docs/adr/0015.
 # Images construites en CI et tirées du registre : rien n'est construit sur le serveur.
-# Lancé depuis /opt/statpulse par server/compose.sh (secrets dans .env, version dans release.env).
+# Lancé depuis /opt/statpulse par server/compose.sh (secrets et mode dans .env, version et base
+# dans release.env). Même pile pour la démonstration et la production (docs/adr/0020).
 #
 # Réseaux : seul Caddy publie des ports (80, 443). PostgreSQL et Redis sont sur le réseau
 # `data`, interne (sans accès à Internet) et sans aucun port publié : ne jamais leur en ajouter
@@ -14,10 +15,15 @@ x-logging: &logging
     max-file: "5"
 
 x-database: &database
-  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?POSTGRES_USER manquant dans .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB manquant dans .env}
+  # base de la pile en service (release.env, écrit par server/deploy.sh) : POSTGRES_DB en
+  # production, <POSTGRES_DB>_demo en démonstration (docs/adr/0020)
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?POSTGRES_USER manquant dans .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@postgres:5432/${STATPULSE_DATABASE:-${POSTGRES_DB:?POSTGRES_DB manquant dans .env}}
   REDIS_URL: redis://redis:6379/0
-  # chaîne de production, démo interdite (docs/adr/0015)
-  STATPULSE_MODE: production
+  # mode choisi explicitement dans .env : production (chaîne de production, démo interdite,
+  # docs/adr/0015) ou demo (démonstration sur sa propre base, docs/adr/0020)
+  STATPULSE_MODE: ${STATPULSE_SERVER_MODE:?STATPULSE_SERVER_MODE manquant dans .env (demo ou production)}
+  # pile du serveur : la base doit porter le rôle de ce mode (vérifié au démarrage)
+  STATPULSE_SERVER: "true"
   # version en service (release.env), donnée par /health, retour arrière compris
   STATPULSE_VERSION: ${IMAGE_TAG}
 

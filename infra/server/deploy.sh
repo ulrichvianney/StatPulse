@@ -2,7 +2,8 @@
 # Met en service une version déjà construite par la CI (docs/adr/0015) :
 #   1. vérifie le Caddyfile et tire les images de la version (registre) ;
 #   2. sauvegarde la base hors serveur (obligatoire dès la deuxième version) ;
-#   3. applique les migrations Alembic (sauf retour vers une version antérieure) ;
+#   3. applique les migrations Alembic (sauf retour vers une version antérieure) et marque la
+#      base pour le mode du serveur (statpulse server claim, docs/adr/0020) ;
 #   4. redémarre les services sur la nouvelle version et recharge Caddy ;
 #   5. vérifie la santé (conteneurs, puis /health public en HTTPS).
 # Au moindre échec, les fichiers de la version précédente (compose.prod.yml, Caddyfile) sont
@@ -12,10 +13,21 @@
 # Un seul déploiement à la fois ; une session SSH coupée ne l'interrompt pas (journal complet
 # dans deploy-logs/, résumé dans releases.log).
 #
+# Mode du serveur (docs/adr/0020) : STATPULSE_SERVER_MODE du .env, choisi explicitement, demo
+# (démonstration sur la base <POSTGRES_DB>_demo) ou production (base POSTGRES_DB). Un serveur en
+# production ne repasse jamais en démonstration ; la démonstration ne passe en production que par
+# server/switch-to-production.sh, qui appelle ce script avec --from-demo.
+#
 # Usage : deploy.sh v1.2.3          (CI, ou retour arrière manuel : deploy.sh v1.2.2)
 set -Eeuo pipefail
 trap '' HUP # avant tout : hérité par tee et par les commandes lancées
 TAG="${1:-}"
+FROM_DEMO=""
+case "${2:-}" in
+  "") ;;
+  --from-demo) FROM_DEMO=1 ;;
+  *) echo "usage : deploy.sh vX.Y.Z [--from-demo]" >&2; exit 2 ;;
+esac
 ROOT="${STATPULSE_ROOT:-/opt/statpulse}"
 cd "$ROOT"
 # shellcheck source=lib.sh
@@ -34,17 +46,24 @@ exec > >(tee -p -a "deploy-logs/$(date -u +%Y%m%dT%H%M%SZ)-$TAG.log") 2>&1
 # shellcheck disable=SC2012
 ls -1t deploy-logs/*.log 2>/dev/null | tail -n +21 | xargs -r rm -f || true
 
-PREVIOUS="" OWNER_FROM_FILE=""
+PREVIOUS="" OWNER_FROM_FILE="" PREVIOUS_MODE="" PREVIOUS_DB=""
 if [[ -f release.env ]]; then
   PREVIOUS="$(load_env release.env && printf '%s' "${IMAGE_TAG:-}")" || exit 1
   OWNER_FROM_FILE="$(load_env release.env && printf '%s' "${IMAGE_OWNER:-}")" || exit 1
+  PREVIOUS_MODE="$(load_env release.env && printf '%s' "${SERVER_MODE:-}")" || exit 1
+  PREVIOUS_DB="$(load_env release.env && printf '%s' "${STATPULSE_DATABASE:-}")" || exit 1
 fi
+# version en service d'avant le mode du serveur (docs/adr/0020) : c'était la production
+if [[ -n "$PREVIOUS" && -z "$PREVIOUS_MODE" ]]; then PREVIOUS_MODE=production; fi
 export IMAGE_OWNER="${IMAGE_OWNER:-$OWNER_FROM_FILE}"
 export REGISTRY="${REGISTRY:-ghcr.io}"
+MODE="$(load_env .env && printf '%s' "${STATPULSE_SERVER_MODE:-}")" || exit 1
+BASE_DB="$(load_env .env && printf '%s' "${POSTGRES_DB:-}")" || exit 1
 
 compose() { docker compose --env-file .env -f compose.prod.yml "$@"; }
-write_release() { # version lancée : server/compose.sh (journaux, sauvegarde nocturne) la suit
-  printf 'IMAGE_TAG=%s\nIMAGE_OWNER=%s\nREGISTRY=%s\n' "$1" "$IMAGE_OWNER" "$REGISTRY" >release.env.tmp
+write_release() { # $1 version, $2 mode, $3 base : server/compose.sh (journaux, sauvegarde) les suit
+  printf 'IMAGE_TAG=%s\nIMAGE_OWNER=%s\nREGISTRY=%s\nSERVER_MODE=%s\nSTATPULSE_DATABASE=%s\n' \
+    "$1" "$IMAGE_OWNER" "$REGISTRY" "$2" "$3" >release.env.tmp
   mv release.env.tmp release.env
 }
 caddy_reload() { # le Caddyfile est monté par son dossier : la nouvelle version est visible
@@ -76,8 +95,8 @@ rollback() {
     fi
     if [[ "$stage" == "containers" ]]; then
       echo "!! Retour des conteneurs à $PREVIOUS (la base garde ses migrations)" >&2
-      export IMAGE_TAG="$PREVIOUS"
-      write_release "$PREVIOUS"
+      export IMAGE_TAG="$PREVIOUS" STATPULSE_DATABASE="${PREVIOUS_DB:-$STATPULSE_DATABASE}"
+      write_release "$PREVIOUS" "${PREVIOUS_MODE:-$MODE}" "$STATPULSE_DATABASE"
       if compose up -d --remove-orphans && caddy_reload; then
         running="$PREVIOUS"
       else
@@ -95,7 +114,33 @@ if [[ -z "$IMAGE_OWNER" ]]; then
   exit 2
 fi
 
-echo "== Version demandée : $TAG (en service : ${PREVIOUS:-aucune})"
+case "$MODE" in
+  demo | production) ;;
+  *)
+    echo "STATPULSE_SERVER_MODE (.env) : « demo » ou « production », à choisir explicitement (docs/exploitation/production.md)" >&2
+    exit 2
+    ;;
+esac
+[[ "$BASE_DB" =~ ^[a-z_][a-z0-9_]{0,39}$ ]] || { echo "POSTGRES_DB (.env) invalide : '$BASE_DB'" >&2; exit 2; }
+DATABASE="$BASE_DB"
+if [[ "$MODE" == demo ]]; then DATABASE="${BASE_DB}_demo"; fi
+if [[ -n "$FROM_DEMO" ]]; then
+  # bascule (switch-to-production.sh) : même version, base de production neuve
+  if [[ "$PREVIOUS_MODE" != demo || "$MODE" != production || "$PREVIOUS" != "$TAG" ]]; then
+    echo "--from-demo : réservé à server/switch-to-production.sh (démonstration en service en $TAG)" >&2
+    exit 2
+  fi
+elif [[ -n "$PREVIOUS_MODE" && "$PREVIOUS_MODE" != "$MODE" ]]; then
+  if [[ "$PREVIOUS_MODE" == production ]]; then
+    echo "serveur en production : il ne repasse jamais en démonstration (STATPULSE_SERVER_MODE=production dans .env)" >&2
+  else
+    echo "serveur en démonstration : la production démarre par server/switch-to-production.sh (sauvegarde puis suppression de la base de démonstration), pas par un déploiement" >&2
+  fi
+  exit 2
+fi
+export STATPULSE_DATABASE="$DATABASE"
+
+echo "== Version demandée : $TAG (en service : ${PREVIOUS:-aucune}), mode $MODE, base $DATABASE"
 export IMAGE_TAG="$TAG"
 
 echo "== Caddyfile"
@@ -117,7 +162,18 @@ fi
 # (image, options) ne s'applique qu'à la mise en service, que couvre le retour arrière ; les
 # migrations le trouvent prêt (run --no-deps, qui ne touche pas à ses dépendances)
 compose up -d --no-recreate --wait --wait-timeout 180 postgres
-if [[ -n "$PREVIOUS" ]]; then
+if [[ "$MODE" == demo ]]; then
+  # base dédiée à la démonstration, à côté de la base de production (vide tant qu'elle sert)
+  compose exec -T -e DB="$DATABASE" postgres sh -c '
+    if psql -U "$POSTGRES_USER" -d "$DB" -Atc "SELECT 1" >/dev/null 2>&1; then
+      echo "base de démonstration $DB présente"
+    else
+      createdb -U "$POSTGRES_USER" "$DB" && echo "base de démonstration $DB créée"
+    fi'
+fi
+if [[ -n "$FROM_DEMO" ]]; then
+  echo "== Sauvegarde avant migration : aucune (bascule : base de production neuve, démonstration sauvegardée par switch-to-production.sh)"
+elif [[ -n "$PREVIOUS" ]]; then
   # une version a déjà tourné : pas de migration sans sauvegarde fraîche hors serveur
   echo "== Sauvegarde avant migration"
   server/backup.sh "pre-$TAG" || {
@@ -139,11 +195,15 @@ if [[ -n "$PREVIOUS" ]] && older "$TAG" "$PREVIOUS"; then
 else
   echo "== Migrations"
   compose run --rm --no-deps migrate
+  # rôle de la base : écrit au premier déploiement, refusé si la base est celle de l'autre mode
+  # (l'API et le worker le vérifient au démarrage ; une version plus ancienne l'ignore)
+  echo "== Rôle de la base : $MODE"
+  compose run --rm --no-deps migrate statpulse server claim --role "$MODE"
 fi
 
 echo "== Mise en service"
 stage="containers"
-write_release "$TAG"
+write_release "$TAG" "$MODE" "$DATABASE"
 compose up -d --remove-orphans
 caddy_reload
 

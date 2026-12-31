@@ -51,7 +51,7 @@ async def publication_lock(sessions: Sessions) -> AsyncIterator[bool]:
 
 
 class PublicationDisabled(Exception):
-    """Dépôt ou jeton non configuré."""
+    """Dépôt ou jeton non configuré, ou serveur de démonstration (aucune publication)."""
 
 
 def day_path(day: date) -> str:
@@ -74,6 +74,11 @@ def day_document(day: date, last_seq: int, last_hash: str, entries: int) -> byte
 
 
 def build_publisher(settings: Settings) -> GitHubLedgerPublisher:
+    if settings.server_role == "demo":
+        # docs/adr/0020 : rien de la démonstration ne part vers le dépôt public des hashes
+        raise PublicationDisabled(
+            "publication des hashes désactivée sur le serveur de démonstration"
+        )
     token = settings.ledger_publish_token
     if not settings.ledger_publish_repo or token is None or not token.get_secret_value():
         raise PublicationDisabled("LEDGER_PUBLISH_REPO et LEDGER_PUBLISH_TOKEN non configurés")

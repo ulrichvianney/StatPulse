@@ -42,7 +42,8 @@ préparés ici. Aucun secret ne passe par le dépôt ni par l'agent qui écrit l
 
 ### Mode production
 
-`STATPULSE_MODE=production` (imposé par le fichier Compose) : chaîne de journal normale et
+`STATPULSE_MODE=production` (choisi par `STATPULSE_SERVER_MODE` du `.env` depuis l'ADR 0020,
+qui ajoute la démonstration sur le serveur) : chaîne de journal normale et
 `statpulse_production` vrai. Le mode démo est alors refusé partout : démarrage de l'API,
 commandes `statpulse demo …`, et `ledger verify` ne vérifie que la chaîne de production.
 `/health` répond 503 si la base est injoignable (contrôle externe et `deploy.sh`).

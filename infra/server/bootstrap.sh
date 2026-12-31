@@ -41,7 +41,7 @@ warn() { printf '!! %s\n' "$*" >&2; }
 die() { printf '!! %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "à lancer en root (sudo bash bootstrap.sh)"
-for f in lib.sh deploy.sh backup.sh restore.sh compose.sh ssh-gate.sh env.production.example backup.env.example; do
+for f in lib.sh deploy.sh backup.sh restore.sh compose.sh switch-to-production.sh ssh-gate.sh env.production.example backup.env.example; do
   [[ -f "$HERE/$f" ]] || die "fichier manquant à côté du script : $f (copier tout infra/server)"
 done
 [[ "$DEPLOY_USER" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "DEPLOY_USER invalide"
@@ -127,7 +127,7 @@ fi
 step "Dossier $ROOT"
 install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ROOT" "$ROOT/server" "$ROOT/caddy"
 install -m 644 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$HERE/lib.sh" "$ROOT/server/lib.sh"
-for f in deploy.sh backup.sh restore.sh compose.sh; do
+for f in deploy.sh backup.sh restore.sh compose.sh switch-to-production.sh; do
   install -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$HERE/$f" "$ROOT/server/$f"
 done
 # commande imposée de la clé de CI : hors du dossier modifiable par la CI, propriété de root

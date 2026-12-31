@@ -151,7 +151,7 @@ jobs:
           }
           upload infra/compose.prod.yml compose.prod.yml
           upload infra/Caddyfile caddy/Caddyfile
-          for f in lib.sh deploy.sh backup.sh restore.sh compose.sh; do
+          for f in lib.sh deploy.sh backup.sh restore.sh compose.sh switch-to-production.sh; do
             upload "infra/server/$f" "server/$f"
           done
 

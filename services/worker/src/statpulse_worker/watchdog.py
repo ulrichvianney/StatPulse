@@ -508,6 +508,7 @@ async def run(
     """Un passage : contrôles, alertes (nouvelles, rappels, résolues), battement de cœur."""
     now = now or clock.real_now()
     publication = bool(settings.ledger_publish_repo.strip() and settings.ledger_publish_token)
+    publication = publication and settings.server_role != "demo"  # jamais publié en démo
     problems: list[Problem] = []
     async with sessions() as session:
         if settings.statpulse_beat_enabled:

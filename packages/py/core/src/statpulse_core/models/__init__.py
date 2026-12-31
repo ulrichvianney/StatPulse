@@ -50,6 +50,7 @@ from statpulse_core.models.ops import (
     JobRun,
     ProviderQuota,
     RawPayload,
+    ServerRole,
     UnmatchedEntity,
 )
 from statpulse_core.models.reference import (
@@ -107,6 +108,7 @@ __all__ = [
     "ProviderQuota",
     "RawPayload",
     "Season",
+    "ServerRole",
     "Team",
     "TeamAlias",
     "TeamLogo",

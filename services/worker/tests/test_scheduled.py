@@ -73,6 +73,14 @@ def test_beat_is_enabled_only_by_configuration() -> None:
     }
     production = _settings(statpulse_mode="production", statpulse_beat_enabled=True)
     assert beat_schedule(production) == PRODUCTION_SCHEDULE
+    # démonstration sur le serveur (ADR 0020) : planning démo et surveillance, même avec
+    # STATPULSE_BEAT_ENABLED=false (gardé tel quel pour la bascule vers la production)
+    for enabled in (False, True):
+        server_demo = _settings(
+            statpulse_mode="demo", statpulse_server=True, statpulse_beat_enabled=enabled
+        )
+        assert beat_schedule(server_demo) == {**DEMO_SCHEDULE, **WATCHDOG_SCHEDULE}
+    assert "publish-hashes" not in beat_schedule(server_demo)
     assert WATCHDOG_SCHEDULE.items() <= PRODUCTION_SCHEDULE.items()
     for schedule_ in (PRODUCTION_SCHEDULE, DEMO_SCHEDULE):  # table commune aux deux modes
         assert RETENTION_SCHEDULE.items() <= schedule_.items()

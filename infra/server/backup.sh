@@ -7,6 +7,9 @@
 #   -> suppression des copies de plus de BACKUP_RETENTION_DAYS jours (30 par défaut).
 # Battement de cœur : BACKUP_HEARTBEAT_URL en cas de succès, BACKUP_HEARTBEAT_URL/fail sinon
 # (sans succès depuis 25 h, le service de surveillance alerte).
+# Serveur en démonstration (docs/adr/0020) : base <POSTGRES_DB>_demo, copiée dans
+# BACKUP_REMOTE/demo sous le nom statpulse-<date>-demo-<étiquette> ; jamais mélangée aux
+# sauvegardes de la production (restore.sh --latest ne lit que le dossier du mode en service).
 #
 # Usage : backup.sh [étiquette]      (défaut : nightly)
 set -Eeuo pipefail
@@ -42,13 +45,28 @@ for key in "${keys[@]}"; do
   recipients+=(-r "$key")
 done
 
+# pile en service (release.env de deploy.sh) : base et dossier de la démonstration à part
+mode="" database=""
+if [[ -f release.env ]]; then
+  mode="$(load_env release.env && printf '%s' "${SERVER_MODE:-}")" || fail "release.env illisible"
+  database="$(load_env release.env && printf '%s' "${STATPULSE_DATABASE:-}")" || fail "release.env illisible"
+fi
+[[ -z "$database" || "$database" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fail "STATPULSE_DATABASE invalide (release.env)"
+REMOTE="${BACKUP_REMOTE%/}"
+prefix=""
+if [[ "$mode" == demo ]]; then
+  REMOTE="$REMOTE/demo"
+  prefix="demo-"
+fi
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name="statpulse-$(date -u +%Y%m%dT%H%M%SZ)-$LABEL.dump.age"
+name="statpulse-$(date -u +%Y%m%dT%H%M%SZ)-$prefix$LABEL.dump.age"
 
-# pg_dump dans le conteneur PostgreSQL (même version que le serveur), identifiants du conteneur
-"$ROOT/server/compose.sh" exec -T postgres sh -c \
-  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner' \
+# pg_dump dans le conteneur PostgreSQL (même version que le serveur), identifiants du conteneur ;
+# base de la pile en service (défaut : POSTGRES_DB, version d'avant le mode du serveur)
+"$ROOT/server/compose.sh" exec -T -e DB="$database" postgres sh -c \
+  'pg_dump -U "$POSTGRES_USER" -d "${DB:-$POSTGRES_DB}" --format=custom --no-owner' \
   | age "${recipients[@]}" -o "$work/$name"
 
 size="$(stat -c %s "$work/$name")"
@@ -57,12 +75,12 @@ if (( size < 1024 )); then
   false
 fi
 
-rclone copyto "$work/$name" "$BACKUP_REMOTE/$name"
+rclone copyto "$work/$name" "$REMOTE/$name"
 if (( RETENTION > 0 )); then
-  # uniquement le dossier des sauvegardes, pas ses sous-dossiers
-  rclone delete "$BACKUP_REMOTE" --max-depth 1 --min-age "${RETENTION}d" --include "statpulse-*.dump.age"
+  # uniquement le dossier des sauvegardes du mode en service, pas ses sous-dossiers
+  rclone delete "$REMOTE" --max-depth 1 --min-age "${RETENTION}d" --include "statpulse-*.dump.age"
 fi
 
 human="$(numfmt --to=iec "$size")"
-echo "sauvegarde $name ($human) copiée vers $BACKUP_REMOTE"
+echo "sauvegarde $name ($human) copiée vers $REMOTE"
 beat "" "sauvegarde $name ($human)"

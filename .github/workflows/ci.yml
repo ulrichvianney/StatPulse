@@ -301,6 +301,16 @@ jobs:
               docker run --rm --network smoke -e DATABASE_URL="$db" statpulse-api:ci alembic upgrade head
               docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
                 statpulse-api:ci statpulse ledger verify
+              # rôle de la base (docs/adr/0020) : marquée pour la production par deploy.sh, elle
+              # est ensuite refusée à une pile de démonstration
+              docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
+                statpulse-api:ci statpulse server claim --role production
+              if docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=demo \
+                  -e STATPULSE_SERVER=true statpulse-api:ci statpulse server claim --role demo; then
+                echo "::error::base de production marquée pour la démonstration"; exit 1
+              fi
+              docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
+                statpulse-api:ci statpulse server status --expect production --no-demo-data
               docker run --rm statpulse-api:ci test -f data/seeds/team_aliases_api_sports.csv
               ;;
             worker)
@@ -372,6 +382,7 @@ jobs:
             echo "POSTGRES_USER=statpulse"
             echo "POSTGRES_PASSWORD=$pw"
             echo "POSTGRES_DB=statpulse"
+            echo "STATPULSE_SERVER_MODE=production"
             echo "SITE_DOMAIN=statpulse.invalid"
             echo "API_DOMAIN=api.statpulse.invalid"
             echo "ACME_EMAIL=ops@statpulse.invalid"

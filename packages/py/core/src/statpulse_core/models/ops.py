@@ -1,4 +1,5 @@
-"""Exploitation : drapeaux, traces de tâches, cache brut, quota, entités non rapprochées."""
+"""Exploitation : drapeaux, traces de tâches, cache brut, quota, entités non rapprochées, rôle de
+la base sur le serveur."""
 
 from datetime import date, datetime
 from typing import Any
@@ -6,10 +7,12 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -118,4 +121,22 @@ class UnmatchedEntity(Base):
     )
     resolved: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+
+
+class ServerRole(Base):
+    """Rôle de la base sur le serveur (une seule ligne, jamais modifiée ni supprimée) :
+    `production` ou `demo`, écrit au premier déploiement (`statpulse server claim`) et vérifié
+    au démarrage de l'API et du worker (docs/adr/0020)."""
+
+    __tablename__ = "server_role"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_server_role_single_row"),
+        CheckConstraint("role IN ('production', 'demo')", name="ck_server_role_role"),
+    )
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
