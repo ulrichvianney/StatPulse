@@ -30,7 +30,7 @@ from statpulse_core.models import (
     Team,
 )
 from statpulse_engine import ledger
-from statpulse_engine.codehash import engine_code_hash
+from statpulse_engine.codehash import engine_code_hash, library_versions
 from statpulse_engine.confidence import CONFIDENCE_RULE_VERSION
 from statpulse_engine.config import CONFIG_C, ModelConfig
 from statpulse_engine.contracts import MatchPrediction
@@ -205,6 +205,8 @@ async def ensure_model_version(session: AsyncSession, config: ModelConfig) -> Mo
             "elo_map_start": config.elo.map_start.date().isoformat(),
             "elo_map_end": config.elo.map_end.date().isoformat(),
             "retrained": "à chaque pronostic, sur les matchs terminés avant as_of",
+            # versions couvertes par `code_hash` (lisibles ici)
+            "libraries": library_versions(),
         },
         backtest_metrics=_reference_metrics() if config.name == "C" else None,
     )
