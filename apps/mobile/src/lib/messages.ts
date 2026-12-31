@@ -550,10 +550,10 @@ const en: DeepShape<Messages> = {
     expectedGoals: "Expected goals",
     doubleChance: "{home} win or draw",
     whyTitle: "What tips the prediction",
-    whyFootnote: "Impact in points on the probability of a {home} win.",
+    whyFootnote: "Impact in points on the probability of a win for {home}.",
     noFactors: "No notable factor for this match.",
     absencesFootnote:
-      "Impact in points on the probability of a {home} win. Each absent player is weighted by their importance last season (playing time, goals and assists, position).",
+      "Impact in points on the probability of a win for {home}. Each absent player is weighted by their importance last season (playing time, goals and assists, position).",
     noAbsence: "No known absence",
     absentCount: "{n} absent",
     absenceType: { missing: "Out", questionable: "Doubtful" },

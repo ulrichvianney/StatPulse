@@ -17,6 +17,7 @@ import { authError, countryChoices, isAdult, needsProfile, parseBirthDate, PASSW
 import { queryClient } from "@/lib/query";
 import { api, apiError } from "@/lib/api";
 import { localIsoDay, shortDateTime } from "@/lib/format";
+import { countryName } from "@/lib/legal";
 import { fill } from "@/lib/messages";
 import { enablePush, type PushResult, unregisterDevice } from "@/lib/notifications";
 import { useAppConfig, useNotificationPreferences, useResponsibleGaming } from "@/lib/queries";
@@ -79,7 +80,7 @@ function ProfileFields({
   const other = !choices.includes(country);
   return (
     <>
-      <Field label={t.account.birthDate} value={birth} onChangeText={setBirth} keyboardType="numbers-and-punctuation" placeholder="31/12/2000" testID="birth-date" />
+      <Field label={t.account.birthDate} value={birth} onChangeText={setBirth} keyboardType="numbers-and-punctuation" testID="birth-date" />
       <View className="gap-1.5">
         <Text className="font-body-semibold text-md text-soft">{t.account.country}</Text>
         <View className="flex-row flex-wrap gap-2">
@@ -88,6 +89,7 @@ function ProfileFields({
               key={c}
               onPress={() => setCountry(c)}
               accessibilityRole="radio"
+              accessibilityLabel={countryName(t, c)}
               accessibilityState={{ checked: country === c }}
               className={`min-h-11 min-w-12 items-center justify-center rounded-chip border px-3 ${
                 country === c ? "border-primary bg-primary" : "border-border bg-surface"

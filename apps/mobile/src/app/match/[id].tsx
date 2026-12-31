@@ -293,16 +293,20 @@ function Probabilities({ fixture, prediction }: { fixture: FixtureDetail; predic
           <Tile key={m.label} label={m.label} value={percent(m.value, locale)} />
         ))}
         {xg ? (
-          <Tile label={t.match.expectedGoals} value={`${decimal(xg.home, locale)} – ${decimal(xg.away, locale)}`} />
+          <Tile
+            label={t.match.expectedGoals}
+            value={`${decimal(xg.home, locale)} – ${decimal(xg.away, locale)}`}
+            spoken={`${t.match.expectedGoals}, ${fixture.home.name} ${decimal(xg.home, locale)}, ${fixture.away.name} ${decimal(xg.away, locale)}`}
+          />
         ) : null}
       </View>
     </View>
   );
 }
 
-function Tile({ label, value }: { label: string; value: string }) {
+function Tile({ label, value, spoken }: { label: string; value: string; spoken?: string }) {
   return (
-    <View className="min-w-[46%] flex-1 gap-1 rounded-card border border-border bg-surface p-4" accessible accessibilityLabel={`${label} ${value}`}>
+    <View className="min-w-[46%] flex-1 gap-1 rounded-card border border-border bg-surface p-4" accessible accessibilityLabel={spoken ?? `${label} ${value}`}>
       <Text className="font-body text-sm text-muted">{label}</Text>
       <Text className="font-display text-2xl text-foreground">{value}</Text>
     </View>
@@ -429,7 +433,8 @@ function Quality({ prediction }: { prediction: Prediction }) {
       <Text className="font-body-semibold text-md text-foreground">{t.match.qualityTitle}</Text>
       {notes.length ? (
         notes.map((n) => (
-          <Text key={n} className="font-body text-sm text-warning">
+          // puce décorative : lue sans elle
+          <Text key={n} className="font-body text-sm text-warning" accessibilityLabel={n}>
             · {n}
           </Text>
         ))

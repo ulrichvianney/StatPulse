@@ -134,6 +134,8 @@ describe("connexion", () => {
       await render(<AuthForm />);
       expect(screen.getAllByRole("radio")).toHaveLength(3);
       for (const code of ["CI", "SN", "CM"]) expect(screen.getByText(code)).toBeTruthy();
+      // lecteurs d'écran : le nom du pays, pas le code épelé
+      for (const name of ["Côte d'Ivoire", "Sénégal", "Cameroun"]) expect(screen.getByRole("radio", { name })).toBeTruthy();
       expect(screen.queryByText("FR")).toBeNull();
       expect(screen.queryByLabelText(messages.fr.account.countryOther)).toBeNull();
       await fireEvent.changeText(screen.getByTestId("email"), "lecteur@example.com");
@@ -152,9 +154,20 @@ describe("connexion", () => {
     }
   });
 
+  it("lecteurs d'écran : libellé lu une fois, par le champ ; pas de texte indicatif à la place du libellé", async () => {
+    await render(<AuthForm />);
+    expect(screen.getByLabelText(messages.fr.account.email)).toBeTruthy();
+    // le texte visible existe, mais masqué aux lecteurs d'écran
+    expect(screen.queryByText(messages.fr.account.email)).toBeNull();
+    expect(screen.getByText(messages.fr.account.email, { includeHiddenElements: true })).toHaveProp("importantForAccessibility", "no");
+    expect(screen.getByTestId("birth-date")).toHaveProp("accessibilityLabel", messages.fr.account.birthDate);
+    expect(screen.getByTestId("birth-date").props.placeholder).toBeUndefined();
+  });
+
   it("sans pays de lancement : liste courante et saisie libre", async () => {
     await render(<AuthForm />);
     expect(screen.getByText("FR")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "FR" })).toBeTruthy(); // pas de nom traduit : le code
     expect(screen.getByLabelText(messages.fr.account.countryOther)).toBeTruthy();
   });
 });

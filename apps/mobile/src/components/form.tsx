@@ -9,9 +9,13 @@ export function Field({
   hint,
   ...props
 }: React.ComponentProps<typeof TextInput> & { label: string; hint?: string }) {
+  // libellé et consigne portés par le champ : leur texte visible est masqué aux lecteurs d'écran,
+  // sinon TalkBack les lit deux fois (« E-mail », puis « E-mail, zone de modification »)
   return (
     <View className="gap-1.5">
-      <Text className="font-body-semibold text-md text-soft">{label}</Text>
+      <Text className="font-body-semibold text-md text-soft" importantForAccessibility="no" accessibilityElementsHidden>
+        {label}
+      </Text>
       <TextInput
         accessibilityLabel={label}
         accessibilityHint={hint}
@@ -19,7 +23,11 @@ export function Field({
         className="min-h-12 rounded-md border border-border bg-raised px-3 font-body text-base text-foreground"
         {...props}
       />
-      {hint ? <Text className="font-body text-xs text-faint">{hint}</Text> : null}
+      {hint ? (
+        <Text className="font-body text-xs text-faint" importantForAccessibility="no" accessibilityElementsHidden>
+          {hint}
+        </Text>
+      ) : null}
     </View>
   );
 }

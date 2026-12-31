@@ -6,6 +6,11 @@ export const LEGAL_PAGES = ["methodology", "terms", "privacy", "legal"] as const
 export type LegalPage = (typeof LEGAL_PAGES)[number];
 type Provisions = Messages["legalCountries"]["SN"];
 
+/** Nom du pays pour les lecteurs d'écran (« Sénégal » plutôt que « S N ») ; le code à défaut. */
+export function countryName(t: Messages, code: string): string {
+  return (t.legalCountries as unknown as Partial<Record<string, Provisions>>)[code.toUpperCase()]?.name ?? code;
+}
+
 /** Dispositions propres au pays pour une page légale, ou `null` (méthodologie, pays sans version). */
 export function countryProvisions(
   t: Messages,
