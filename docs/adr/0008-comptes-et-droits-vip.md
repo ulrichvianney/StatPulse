@@ -113,6 +113,40 @@ suppression de compte. Enfin, l'app est réservée aux personnes de 18 ans et pl
 - Le `nonce` des jetons Apple/Google n'est pas encore vérifié. L'app devra l'envoyer en
   phase 4.
 
+## Révocation Sign in with Apple (31/12/2026)
+
+Apple exige qu'une app qui propose Sign in with Apple révoque l'autorisation de la personne quand
+son compte est supprimé. L'app envoie donc, avec le jeton d'identité, le code d'autorisation
+d'Apple (`authorization_code`, usage unique, 5 minutes), aussi au second envoi d'une première
+connexion (date de naissance et pays). L'API l'échange contre un jeton de rafraîchissement
+(`/auth/token`), gardé dans `auth_identities` avec l'identifiant de l'app qui l'a obtenu
+(variante `.dev`, `.preview` ou production), et le plus récent remplace le précédent. La
+suppression du compte, quelle qu'en soit l'origine (app, site, back-office), le révoque d'abord
+(`/auth/revoke`). Code : `services/api/src/statpulse_api/apple.py`.
+
+- Chaque appel s'authentifie par un JWT ES256 de 5 minutes signé avec la clé « Sign in with
+  Apple » (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY`). Le jeton gardé ne sert à
+  rien sans cette clé ; il n'est donc pas chiffré en base.
+- Un échec chez Apple (code expiré, Apple injoignable, attente dépassée) ne bloque ni la
+  connexion ni la suppression : il est journalisé, sans jeton ni code. Un compte sans jeton (clé
+  absente, code échoué, compte antérieur) est supprimé sans révocation, avec un avertissement
+  « compte sans jeton » ; la connexion Apple suivante avec un code lui en donne un.
+- Une clé incomplète (une des trois variables manque) ou illisible (pas une clé EC P-256), ou un
+  `APPLE_AUTH_URL` mal formé, arrête
+  l'API au démarrage, avec un message qui ne cite pas la clé : mal saisie, elle ferait sinon
+  échouer chaque échange.
+- Limites connues : le code expire en 5 minutes, donc une première connexion dont le profil
+  (date de naissance, pays) prend plus longtemps n'obtient pas de jeton (`invalid_grant`,
+  journalisé) avant la connexion Apple suivante ; un échange réussi suivi d'un échec de la
+  transaction perd le jeton (même effet). Les appels à Apple se font pendant la transaction de
+  connexion ou de suppression : 5 secondes au plus par étape de l'appel (connexion, envoi,
+  réponse). Une fuite de la base seule ne
+  permet rien : le jeton n'est utilisable qu'avec la clé, qui vit hors de la base.
+- `APPLE_AUTH_URL` remplace l'hôte d'Apple pour les tests et la répétition ; il est refusé sur le
+  serveur hors répétition, comme les hôtes du fournisseur de données.
+- Tests : `services/api/tests/test_apple.py` (Apple simulé, clé EC générée pour le test),
+  `apps/mobile/src/components/social-sign-in.test.tsx`.
+
 ## Conséquences
 
 - Sans `JWT_SECRET`, les routes de compte répondent 503. La lecture publique fonctionne.

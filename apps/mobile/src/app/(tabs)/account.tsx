@@ -12,7 +12,7 @@ import { ForwardIcon } from "@/components/icons";
 import { LiveText, useAnnounce, useLiveMessage } from "@/components/live-text";
 import { Screen } from "@/components/screen";
 import { LoadingNote, SkeletonCard } from "@/components/states";
-import { SocialButtons, type SocialPending } from "@/components/social-sign-in";
+import { SocialButtons, socialBody, type SocialPending } from "@/components/social-sign-in";
 import { authError, countryChoices, isAdult, needsProfile, parseBirthDate, PASSWORD_MIN, validCountry, validEmail } from "@/lib/account";
 import { queryClient } from "@/lib/query";
 import { api, apiError } from "@/lib/api";
@@ -197,7 +197,7 @@ export function AuthForm() {
     setError(null);
     try {
       const path = pending.provider === "apple" ? "/v1/auth/apple" : "/v1/auth/google";
-      const result = await api.POST(path, { body: { id_token: pending.idToken, locale, ...checked } });
+      const result = await api.POST(path, { body: { ...socialBody(pending), locale, ...checked } });
       if (result.data) {
         setPending(null);
         await signIn(result.data);

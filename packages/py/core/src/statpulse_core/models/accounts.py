@@ -74,6 +74,11 @@ class AuthIdentity(Base):
     # empreinte HMAC (EMAIL_HASH_KEY) de l'adresse vérifiée fournie par Apple/Google, jamais
     # l'adresse : retrouve le compte quand la personne tape son adresse (suppression sur le web)
     email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # Apple seulement : jeton de rafraîchissement obtenu en échange du code d'autorisation, et
+    # identifiant de l'app (variante) qui l'a obtenu ; sert uniquement à révoquer l'autorisation
+    # à la suppression du compte. Inutilisable sans la clé Sign in with Apple du serveur.
+    apple_refresh_token: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    apple_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = _created()
 
 

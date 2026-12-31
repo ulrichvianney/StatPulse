@@ -5978,6 +5978,18 @@
             "maxLength": 8192,
             "title": "Id Token"
           },
+          "authorization_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorization Code"
+          },
           "birth_date": {
             "anyOf": [
               {

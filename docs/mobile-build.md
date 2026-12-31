@@ -263,9 +263,10 @@ public), puis, depuis `/opt/statpulse`, `server/compose.sh up -d --no-deps --wai
    mon compte » dans l'app, puis Réglages > [votre nom] > Connexion et sécurité > Se connecter
    avec Apple > StatPulse (preview) > Arrêter d'utiliser.
 
-   Écart connu : Apple demande qu'une suppression de compte révoque aussi les jetons Sign in
-   with Apple (API REST `auth/revoke`, avec une clé Sign in with Apple). L'API ne le fait pas
-   encore : à trancher avant la soumission à la revue.
+   La suppression du compte révoque aussi l'autorisation chez Apple (exigence d'Apple, ADR
+   0008) une fois la clé Sign in with Apple en place sur le serveur (étape 5). Sans elle, la
+   suppression se fait, et le journal de l'API indique « compte sans jeton, autorisation non
+   révoquée ».
 4. **Notifications (clé APNs).**
 
    ```powershell
@@ -287,7 +288,33 @@ public), puis, depuis `/opt/statpulse`, `server/compose.sh up -d --no-deps --wai
    `.dev` et `.preview`. Créer d'abord l'identifiant de production à la main :
    developer.apple.com > Certificates, Identifiers & Profiles > Identifiers > « + » > App IDs >
    App, identifiant explicite `app.statpulseafro.mobile`, capacités « Sign in with Apple » et
-   « Push Notifications ». Puis la fiche (appstoreconnect.apple.com > Apps > « + » > Nouvelle
+   « Push Notifications ».
+
+   **Clé Sign in with Apple** (révocation à la suppression d'un compte) : Certificates,
+   Identifiers & Profiles > Keys > « + », nom « StatPulse Sign in with Apple », cocher « Sign in
+   with Apple » > Configure > Primary App ID `app.statpulseafro.mobile`, puis « Register » et
+   « Download » : le fichier `.p8` ne se télécharge qu'une fois, à garder hors du dépôt. Dans les
+   identifiants `.dev` et `.preview` (Identifiers > l'identifiant > Sign in with Apple > Edit),
+   choisir « Group with an existing primary App ID » > `app.statpulseafro.mobile`, pour qu'une
+   seule clé serve aux trois variantes : supprimer avant ce regroupement les comptes de test
+   créés aux étapes 1 à 4 (identifiant Apple de la personne peut-être différent ensuite), et
+   vérifier à la première suppression `.preview` que la révocation réussit. Une variable
+   manquante ou une clé illisible arrête l'API au démarrage (message dans
+   `server/compose.sh logs api`). Puis, sur le serveur :
+
+   ```bash
+   nano /opt/statpulse/.env   # APPLE_TEAM_ID (Membership details), APPLE_KEY_ID (page de la clé),
+                              # APPLE_SIGNIN_PRIVATE_KEY : contenu du .p8 sur une seule ligne
+   cd /opt/statpulse && server/compose.sh up -d --no-deps --wait api
+   ```
+
+   Résultat : après une suppression de compte Apple dans l'app, le journal de l'API
+   (`server/compose.sh logs api`) indique « Sign in with Apple : autorisation révoquée », et
+   StatPulse disparaît de Réglages > [votre nom] > Connexion et sécurité > Se connecter avec
+   Apple. Retour arrière : vider les trois variables et relancer l'API (connexion sans
+   révocation), révoquer la clé dans Keys.
+
+   Puis la fiche (appstoreconnect.apple.com > Apps > « + » > Nouvelle
    app) : plateforme iOS, nom retenu (« StatPulse » peut être déjà pris), langue principale
    français, identifiant de lot `app.statpulseafro.mobile`, SKU `statpulse`. L'accord « Apps
    payantes » (Accords, taxes et banque) doit être **actif** : signature, coordonnées bancaires

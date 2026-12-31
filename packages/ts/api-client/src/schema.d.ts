@@ -2462,6 +2462,8 @@ export interface components {
         SocialLoginRequest: {
             /** Id Token */
             id_token: string;
+            /** Authorization Code */
+            authorization_code?: string | null;
             /** Birth Date */
             birth_date?: string | null;
             /** Country */

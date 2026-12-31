@@ -29,6 +29,7 @@ from statpulse_core.models import (
     AdminSession,
     AdminUser,
     AuditLog,
+    AuthIdentity,
     FeatureFlag,
     LedgerEntry,
     Team,
@@ -37,6 +38,24 @@ from statpulse_core.models import (
 )
 from statpulse_core.settings import Settings
 from statpulse_engine import service
+
+APP = "app.statpulseafro.mobile.preview"
+
+
+class Revoker:
+    """Faux Sign in with Apple : garde les révocations demandées (aucun appel à Apple)."""
+
+    configured = True
+
+    def __init__(self) -> None:
+        self.revoked: list[tuple[str, str]] = []
+
+    async def exchange(self, client_id: str, code: str) -> str:
+        raise AssertionError("aucun échange attendu")
+
+    async def revoke(self, client_id: str, refresh_token: str) -> None:
+        self.revoked.append((client_id, refresh_token))
+
 
 KEY = "k" * 40
 PASSWORD = "un mot de passe assez long"
@@ -97,9 +116,13 @@ async def admin_api(
     admins = Admins(engine)
     clients: list[Any] = []
 
-    async def make(**overrides: Any) -> httpx.AsyncClient:
+    async def make(apple: Any = None, **overrides: Any) -> httpx.AsyncClient:
         app = create_app(
-            engine=engine, mode="normal", settings=settings(**overrides), store=MemoryStore()
+            engine=engine,
+            mode="normal",
+            settings=settings(**overrides),
+            store=MemoryStore(),
+            apple=apple,
         )
         ctx = app.router.lifespan_context(app)
         await ctx.__aenter__()
@@ -510,7 +533,17 @@ async def test_users_search_and_deletion_on_request(admin_api: Any) -> None:
         session.add_all([user, other])
         await session.flush()
         user_id = user.id
-    client = await make()
+        session.add(
+            AuthIdentity(
+                user_id=user_id,
+                provider="apple",
+                subject="s-admin",
+                apple_refresh_token="r-admin",
+                apple_client_id=APP,
+            )
+        )
+    apple = Revoker()
+    client = await make(apple=apple)
     csrf = await _login(client, admins, "support@example.org")
     found = (await client.get("/v1/admin/users", params={"q": "client_"})).json()
     assert [u["id"] for u in found] == [str(user_id)]
@@ -525,6 +558,7 @@ async def test_users_search_and_deletion_on_request(admin_api: Any) -> None:
     assert r.status_code == 204
     deletions = (await client.get("/v1/admin/users/deletions")).json()
     assert [d["source"] for d in deletions] == ["admin"]
+    assert apple.revoked == [(APP, "r-admin")]  # autorisation Sign in with Apple révoquée
     [row] = await _audit(engine, "user_delete")
     assert row.reason == "Demande par e-mail au support"
     assert "client_1" not in str(row.before)  # pas d'e-mail dans l'audit

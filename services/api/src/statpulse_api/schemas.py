@@ -206,6 +206,9 @@ class LoginRequest(BaseModel):
 
 class SocialLoginRequest(BaseModel):
     id_token: Annotated[str, Field(max_length=8192)]
+    # Apple seulement : code d'autorisation (usage unique), échangé contre un jeton de
+    # rafraîchissement révoqué à la suppression du compte
+    authorization_code: Annotated[str | None, Field(max_length=1024)] = None
     # obligatoires à la première connexion (création du compte)
     birth_date: date | None = None
     country: Country | None = None

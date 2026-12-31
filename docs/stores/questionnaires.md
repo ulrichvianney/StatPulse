@@ -19,6 +19,7 @@ L'app reste utilisable **sans compte** : rien n'est alors envoyé, sauf les requ
 | Empreinte de l'adresse transmise par Apple ou Google (HMAC avec une clé du serveur ; l'adresse en clair n'est jamais conservée) | connexion avec Apple ou Google | `auth_identities.email_hash` (sert à retrouver le compte pour la suppression sur le site) | idem |
 | Nom et lien de la photo du profil Google (contenus dans le jeton d'identité) | connexion avec Google | **non conservés** : le serveur ne lit que l'identifiant et l'adresse vérifiée | durée de la requête |
 | Identifiants de compte : UUID StatPulse, identifiant Apple ou Google (`subject`) | compte créé | `users`, `auth_identities` | idem |
+| Jeton de rafraîchissement d'Apple et identifiant de l'app qui l'a obtenu | connexion avec Apple | `auth_identities` (sert seulement à révoquer l'autorisation Apple à la suppression du compte, ADR 0008) | idem ; révoqué chez Apple à la suppression |
 | Pays de résidence (déclaré), langue | compte créé | `users` | idem |
 | Date de naissance | inscription | **non conservée** : sert au seul contrôle 18+ | durée de la requête |
 | Sessions : empreinte du jeton de renouvellement (jamais le jeton en clair), famille, échéance (30 jours), révocation | connexion | `refresh_tokens` | jusqu'à la suppression du compte (les sessions échues ou révoquées restent en base, inutilisables) |

@@ -590,7 +590,7 @@ async def admin_delete_user(
     if user is None:
         raise HTTPException(404, "compte introuvable")
     [before] = await _users_out(db, [user], runtime(request).settings)
-    await delete_account(db, user, source="admin")
+    await delete_account(db, user, source="admin", apple=runtime(request).apple_tokens())
     audit(
         db,
         ctx,
