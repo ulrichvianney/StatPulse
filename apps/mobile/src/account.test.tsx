@@ -160,6 +160,7 @@ describe("connexion", () => {
     // le texte visible existe, mais masqué aux lecteurs d'écran
     expect(screen.queryByText(messages.fr.account.email)).toBeNull();
     expect(screen.getByText(messages.fr.account.email, { includeHiddenElements: true })).toHaveProp("importantForAccessibility", "no");
+    expect(screen.getByText(messages.fr.account.email, { includeHiddenElements: true })).toHaveProp("accessibilityElementsHidden", true);
     expect(screen.getByTestId("birth-date")).toHaveProp("accessibilityLabel", messages.fr.account.birthDate);
     expect(screen.getByTestId("birth-date").props.placeholder).toBeUndefined();
   });

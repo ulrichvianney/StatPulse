@@ -296,7 +296,12 @@ function Probabilities({ fixture, prediction }: { fixture: FixtureDetail; predic
           <Tile
             label={t.match.expectedGoals}
             value={`${decimal(xg.home, locale)} – ${decimal(xg.away, locale)}`}
-            spoken={`${t.match.expectedGoals}, ${fixture.home.name} ${decimal(xg.home, locale)}, ${fixture.away.name} ${decimal(xg.away, locale)}`}
+            spoken={fill(t.match.expectedGoalsSpoken, {
+              home: fixture.home.name,
+              h: decimal(xg.home, locale),
+              away: fixture.away.name,
+              a: decimal(xg.away, locale),
+            })}
           />
         ) : null}
       </View>

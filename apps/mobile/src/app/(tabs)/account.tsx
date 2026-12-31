@@ -88,6 +88,7 @@ function ProfileFields({
             <Pressable
               key={c}
               onPress={() => setCountry(c)}
+              testID={`country-${c}`}
               accessibilityRole="radio"
               accessibilityLabel={countryName(t, c)}
               accessibilityState={{ checked: country === c }}

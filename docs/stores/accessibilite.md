@@ -63,12 +63,18 @@ Règles retenues pour la suite du développement :
 - un réglage côte à côte s'empile à partir de `STACK_FONT_SCALE` (×1,3), lu avec `useLargeText` ;
 - un bouton occupé garde son libellé ;
 - un message d'état passe par `LiveText` ou `useAnnounce`, et par `useLiveMessage` s'il peut se
-  répéter à l'identique.
+  répéter à l'identique ;
+- un champ porte son libellé (`Field`), dont le texte visible est masqué aux lecteurs d'écran ;
+  jamais de texte indicatif à la place d'un libellé (Android le lit à sa place quand le champ est
+  vide).
 
 ## Tests automatisés
 
 Les tests Jest de l'app vérifient :
 
+- le formulaire de compte : libellé d'un champ lu une fois (texte visible masqué sous Android et
+  iOS), date de naissance sans texte indicatif, pays lus par leur nom ;
+- sur la fiche match, les buts attendus lus avec les équipes et les notes de qualité sans puce ;
 - le libellé d'une carte (match à venir, match terminé réservé au VIP) et l'absence de la barre dans l'arbre d'accessibilité ;
 - sur la fiche match, les initiales masquées, et les libellés de la forme, du score probable, des facteurs et des absences ;
 - les onglets segmentés côte à côte à ×1 et empilés au palier 1,3 tel qu'Android le transmet ;
@@ -82,7 +88,8 @@ Les tests Jest de l'app vérifient :
 
 ## Reste à vérifier sur appareils réels
 
-- **TalkBack réel : fait sur l'émulateur** (voir Méthode), en anglais, sur l'accueil, les Matchs
+- **TalkBack réel : fait sur l'émulateur** (voir Méthode), système et app en anglais (messages
+  cités ici dans leur version française), sur l'accueil, les Matchs
   (barre des jours, filtre, cartes), le calendrier, la fiche match (onglets Probabilités, Pourquoi,
   Absences), le Track record, le Compte (sans compte, création, connecté), le VIP. Les messages qui
   apparaissent sont bien lus à leur apparition, en « alerte » : « Connectez-vous… pour suivre un
@@ -96,6 +103,11 @@ Les tests Jest de l'app vérifient :
   - l'app en français sur un téléphone réglé en anglais est lue avec la voix anglaise (pas de
     langue par texte sous Android) ;
   - un passage sur un vrai téléphone, en français, reste utile avant la bêta.
+  - compromis assumés : un pays est lu par son nom (« Sénégal ») mais affiché par son code
+    (« SN ») ; une commande vocale (Voice Access) doit donc dire le nom. Toucher le texte visible
+    d'un libellé de champ ne pose plus le focus : il faut toucher le champ. Sous iOS, un choix de
+    pays n'expose plus son code aux parcours Maestro : y viser `country-SN` (à reprendre avec
+    l'iPhone, #80).
 - **VoiceOver et tailles de texte d'accessibilité iOS** (jusqu'à environ ×3) sur iPhone, avec le client de développement iPhone (#80), dont la lecture des onglets du bas (« Matchs, onglet 1 sur 3, bouton ») et la loupe à l'appui long.
 - **Contrastes** : non mesurés dans cette revue. À contrôler sur les textes atténués (`text-faint`) et les tranches de calibration estompées.
 - **Hors accessibilité, relevé en passant** :
