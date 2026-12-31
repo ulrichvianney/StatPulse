@@ -89,6 +89,14 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 10
     apple_client_ids: str = ""
     google_client_ids: str = ""
+    # Révocation Sign in with Apple à la suppression du compte (exigence d'Apple) : clé « Sign in
+    # with Apple » du compte Apple Developer (identifiant d'équipe, identifiant de la clé, contenu
+    # du fichier .p8, sur une ligne ou en PEM). Sans elle, la connexion marche, sans révocation.
+    # `apple_auth_url` : hôte remplacé pour la répétition seulement (garde ci-dessous).
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_signin_private_key: SecretStr | None = None
+    apple_auth_url: str | None = None
     revenuecat_vip_entitlement: str = "vip"
     # E-mails transactionnels (docs/adr/0014) : SMTP générique (Brevo, Resend, Postmark…).
     # Sans SMTP_HOST, aucun e-mail ne part (journalisé, sans l'adresse). `site_url` : adresse
@@ -221,12 +229,16 @@ class Settings(BaseSettings):
         hôtes : un hôte remplacé (simulateur) n'est accepté que pour la répétition locale,
         déclarée explicitement."""
         replaced = (
-            self.api_sports_base_url or self.api_sports_media_url or self.ledger_publish_api_url
+            self.api_sports_base_url
+            or self.api_sports_media_url
+            or self.ledger_publish_api_url
+            or self.apple_auth_url
         )
         if self.statpulse_server and replaced and not self.statpulse_rehearsal:
             raise ValueError(
-                "API_SPORTS_BASE_URL, API_SPORTS_MEDIA_URL et LEDGER_PUBLISH_API_URL sont interdits"
-                " en production (répétition locale seulement, avec STATPULSE_REHEARSAL=true)"
+                "API_SPORTS_BASE_URL, API_SPORTS_MEDIA_URL, LEDGER_PUBLISH_API_URL et"
+                " APPLE_AUTH_URL sont interdits en production (répétition locale seulement,"
+                " avec STATPULSE_REHEARSAL=true)"
             )
         return self
 

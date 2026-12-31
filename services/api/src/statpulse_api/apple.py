@@ -1,0 +1,138 @@
+"""Jetons Sign in with Apple : échange du code d'autorisation, révocation à la suppression.
+
+Apple exige qu'une app qui propose Sign in with Apple révoque l'autorisation de la personne quand
+son compte est supprimé (règles de l'App Store, suppression de compte). À la connexion, l'app
+transmet le code d'autorisation d'Apple avec le jeton d'identité ; l'API l'échange contre un
+jeton de rafraîchissement (`/auth/token`), gardé dans `auth_identities`, puis le révoque
+(`/auth/revoke`) à la suppression du compte, quelle qu'en soit l'origine (app, site, back-office).
+
+Chaque appel s'authentifie par un `client_secret` : un JWT ES256 signé avec la clé « Sign in with
+Apple » du compte Apple Developer (`APPLE_TEAM_ID`, `APPLE_KEY_ID`,
+`APPLE_SIGNIN_PRIVATE_KEY`). Sans cette clé, la connexion fonctionne, sans révocation. Un échec
+chez Apple ne bloque ni la connexion ni la suppression : il est journalisé, sans jeton ni code.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import timedelta
+from typing import Any, Protocol
+
+import httpx
+import jwt
+
+from statpulse_core.clock import real_now
+from statpulse_core.settings import Settings
+
+log = logging.getLogger(__name__)
+
+APPLE = "https://appleid.apple.com"  # hôte et audience du client_secret
+SECRET_TTL = timedelta(minutes=5)
+TIMEOUT = httpx.Timeout(10.0)
+_ERROR = re.compile(r"^[a-z_]{1,64}$")
+
+
+class AppleTokenError(Exception):
+    """Échange ou révocation refusés, ou Apple injoignable (message sans jeton ni code)."""
+
+
+def private_key_pem(raw: str) -> str:
+    """Contenu du fichier `.p8`, tel que collé dans `.env` : PEM complet, PEM sur une ligne avec
+    des `\\n`, ou corps seul. Rendu en PEM (lignes de 64 caractères)."""
+    body = re.sub(r"-----(BEGIN|END) PRIVATE KEY-----", "", raw.replace("\\n", "\n"))
+    body = "".join(body.split())
+    if not body or not re.fullmatch(r"[A-Za-z0-9+/]+=*", body):
+        raise ValueError("APPLE_SIGNIN_PRIVATE_KEY illisible : contenu du fichier .p8 attendu")
+    lines = "\n".join(body[i : i + 64] for i in range(0, len(body), 64))
+    return f"-----BEGIN PRIVATE KEY-----\n{lines}\n-----END PRIVATE KEY-----\n"
+
+
+class AppleTokens(Protocol):
+    @property
+    def configured(self) -> bool: ...
+
+    async def exchange(self, client_id: str, code: str) -> str: ...
+
+    async def revoke(self, client_id: str, refresh_token: str) -> None: ...
+
+
+class AppleTokenClient:
+    """Client de `appleid.apple.com` (hôte remplaçable en répétition : `APPLE_AUTH_URL`)."""
+
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
+        self.team_id = settings.apple_team_id.strip()
+        self.key_id = settings.apple_key_id.strip()
+        raw = settings.apple_signin_private_key
+        self._key = private_key_pem(raw.get_secret_value()) if raw else None
+        self.base = (settings.apple_auth_url or APPLE).rstrip("/")
+        self.transport = transport
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.team_id and self.key_id and self._key)
+
+    def client_secret(self, client_id: str) -> str:
+        if not (self.team_id and self.key_id and self._key):
+            raise AppleTokenError("révocation Sign in with Apple non configurée")
+        now = real_now()
+        claims = {
+            "iss": self.team_id,
+            "iat": int(now.timestamp()),
+            "exp": int((now + SECRET_TTL).timestamp()),
+            "aud": APPLE,
+            "sub": client_id,
+        }
+        return jwt.encode(claims, self._key, algorithm="ES256", headers={"kid": self.key_id})
+
+    async def _post(self, path: str, data: dict[str, str]) -> httpx.Response:
+        async with httpx.AsyncClient(
+            base_url=self.base, timeout=TIMEOUT, transport=self.transport
+        ) as client:
+            try:
+                response = await client.post(path, data=data)
+            except httpx.HTTPError as exc:
+                raise AppleTokenError(f"Apple injoignable ({type(exc).__name__})") from exc
+        if response.status_code != 200:
+            raise AppleTokenError(f"Apple a répondu {response.status_code} ({_error(response)})")
+        return response
+
+    async def exchange(self, client_id: str, code: str) -> str:
+        """Code d'autorisation (usage unique, 5 minutes) -> jeton de rafraîchissement."""
+        response = await self._post(
+            "/auth/token",
+            {
+                "client_id": client_id,
+                "client_secret": self.client_secret(client_id),
+                "code": code,
+                "grant_type": "authorization_code",
+            },
+        )
+        try:
+            token = response.json().get("refresh_token")
+        except ValueError as exc:
+            raise AppleTokenError("réponse d'Apple illisible") from exc
+        if not isinstance(token, str) or not token or len(token) > 1024:
+            raise AppleTokenError("réponse d'Apple sans jeton de rafraîchissement")
+        return token
+
+    async def revoke(self, client_id: str, refresh_token: str) -> None:
+        await self._post(
+            "/auth/revoke",
+            {
+                "client_id": client_id,
+                "client_secret": self.client_secret(client_id),
+                "token": refresh_token,
+                "token_type_hint": "refresh_token",
+            },
+        )
+
+
+def _error(response: httpx.Response) -> str:
+    """Code d'erreur d'Apple (`invalid_grant`…), jamais le corps entier."""
+    try:
+        body: Any = response.json()
+    except ValueError:
+        return "sans détail"
+    code = body.get("error") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and _ERROR.match(code) else "sans détail"

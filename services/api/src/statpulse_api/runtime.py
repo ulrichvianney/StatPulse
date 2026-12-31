@@ -122,6 +122,7 @@ class Runtime:
     sessions: async_sessionmaker[AsyncSession] | None = None
     verifier: Any = None  # vérificateur des jetons Apple/Google (tests : un faux)
     mailer: Any = None  # envoi des e-mails (tests : OutboxMailer)
+    apple: Any = None  # jetons Sign in with Apple, échange et révocation (tests : un faux)
 
     def __post_init__(self) -> None:
         if self.engine is not None and self.sessions is None:
@@ -133,6 +134,13 @@ class Runtime:
 
             self.verifier = JwksVerifier(self.settings)
         return self.verifier
+
+    def apple_tokens(self) -> Any:
+        if self.apple is None:
+            from statpulse_api.apple import AppleTokenClient
+
+            self.apple = AppleTokenClient(self.settings)
+        return self.apple
 
     def email_sender(self) -> Any:
         if self.mailer is None:

@@ -13,6 +13,7 @@ from statpulse_api import __version__
 from statpulse_api.account_email import router as account_email_router
 from statpulse_api.accounts import router as accounts_router
 from statpulse_api.admin_routes import router as admin_router
+from statpulse_api.apple import AppleTokens
 from statpulse_api.auth import IdTokenVerifier
 from statpulse_api.feedback import router as feedback_router
 from statpulse_api.me import router as me_router
@@ -43,6 +44,7 @@ def create_app(
     settings: Settings | None = None,
     verifier: IdTokenVerifier | None = None,
     mailer: Mailer | None = None,
+    apple: AppleTokens | None = None,
 ) -> FastAPI:
     """Construit l'API. Les tests passent un moteur, un mode et un stockage ; sinon `.env`."""
 
@@ -70,7 +72,13 @@ def create_app(
                 raise RuntimeError(f"rôle de la base non vérifié : {exc}") from exc
         st = store or await make_store(conf)
         app.state.runtime = Runtime(
-            engine=db, mode=chosen, store=st, settings=conf, verifier=verifier, mailer=mailer
+            engine=db,
+            mode=chosen,
+            store=st,
+            settings=conf,
+            verifier=verifier,
+            mailer=mailer,
+            apple=apple,
         )
         yield
         if own_engine and db is not None:

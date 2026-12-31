@@ -223,10 +223,12 @@ async def request_deletion(
     dependencies=[Depends(auth_rate_limit)],
     responses={410: {"description": "Lien invalide, expiré ou déjà utilisé"}},
 )
-async def confirm_deletion(body: schemas.EmailLinkConfirm, session: Session) -> Response:
+async def confirm_deletion(
+    request: Request, body: schemas.EmailLinkConfirm, session: Session
+) -> Response:
     """Supprime le compte du lien (même effet que dans l'app) ; trace anonymisée `web`."""
     user = await _consume(session, body.token, "delete")
-    await delete_account(session, user, source="web")
+    await delete_account(session, user, source="web", apple=runtime(request).apple_tokens())
     await session.commit()
     return Response(status_code=204)
 

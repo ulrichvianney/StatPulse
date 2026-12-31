@@ -184,6 +184,7 @@ class Identity:
     provider: Provider
     subject: str
     email: str | None = None  # adresse vérifiée par le fournisseur (jamais stockée en clair)
+    audience: str | None = None  # identifiant de l'app qui a reçu le jeton (variante iOS…)
 
 
 def email_hash(email: str | None, settings: Settings) -> str | None:
@@ -247,7 +248,10 @@ class JwksVerifier:
             raise HTTPException(503, f"connexion {provider} momentanément indisponible") from exc
         except jwt.PyJWTError as exc:
             raise AuthError("jeton d'identité invalide") from exc
-        return Identity(provider, str(claims["sub"]), verified_email(claims))
+        audience = claims["aud"]
+        if isinstance(audience, list):
+            audience = next((a for a in audience if a in audiences), None)
+        return Identity(provider, str(claims["sub"]), verified_email(claims), audience)
 
 
 # --------------------------------------------------------------------------- lecteur courant

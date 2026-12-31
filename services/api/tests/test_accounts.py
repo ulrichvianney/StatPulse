@@ -464,7 +464,7 @@ async def test_jwks_verifier_checks_signature_issuer_audience_and_expiry() -> No
 
     verifier.clients["apple"] = FakeJwks()  # type: ignore[assignment]
     identity = await verifier.verify("apple", _signed(private))
-    assert identity == auth.Identity("apple", "s-1")
+    assert identity == auth.Identity("apple", "s-1", audience="com.statpulse.app")
     now = int(datetime.now(UTC).timestamp())
     for bad in (
         _signed(other),  # mauvaise signature

@@ -13,6 +13,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from statpulse_api import auth, revenuecat, schemas
+from statpulse_api.apple import AppleTokenError, AppleTokens
 from statpulse_api.runtime import (
     auth_rate_limit,
     login_rate_limit,
@@ -146,6 +147,7 @@ async def _social(
     email_hash = auth.email_hash(identity.email, settings)
     if found is not None:
         user_id = found.user_id
+        row = found
         if email_hash and found.email_hash != email_hash:
             found.email_hash = email_hash  # adresse changée chez le fournisseur, ou ancien compte
     else:  # première connexion : création du compte, profil obligatoire
@@ -162,23 +164,66 @@ async def _social(
         user = User(country=body.country, locale=body.locale, adult_confirmed_at=real_now())
         session.add(user)
         await session.flush()
-        session.add(
-            AuthIdentity(
-                user_id=user.id,
-                provider=provider,
-                subject=identity.subject,
-                email_hash=email_hash,
-            )
+        row = AuthIdentity(
+            user_id=user.id,
+            provider=provider,
+            subject=identity.subject,
+            email_hash=email_hash,
         )
+        session.add(row)
         try:
             await session.flush()
         except IntegrityError as exc:  # deux premières connexions simultanées
             await session.rollback()
             raise HTTPException(409, "connexion en cours : réessayer") from exc
         user_id = user.id
+    if provider == "apple" and body.authorization_code:
+        await _keep_apple_token(rt.apple_tokens(), row, identity.audience, body.authorization_code)
     tokens = await _tokens(session, user_id, settings)
     await session.commit()
     return tokens
+
+
+async def _keep_apple_token(
+    apple: AppleTokens, row: AuthIdentity, client_id: str | None, code: str
+) -> None:
+    """Échange le code d'autorisation d'Apple contre le jeton révoqué à la suppression du
+    compte. Un échec ne bloque pas la connexion : le compte n'aura simplement pas de jeton à
+    révoquer (journalisé)."""
+    if not apple.configured or not client_id:
+        log.warning("Sign in with Apple : révocation non configurée, code non échangé")
+        return
+    try:
+        row.apple_refresh_token = await apple.exchange(client_id, code)
+    except AppleTokenError as exc:
+        log.warning("Sign in with Apple : code non échangé, %s", exc)
+        return
+    row.apple_client_id = client_id
+
+
+async def _revoke_apple(session: AsyncSession, user_id: uuid.UUID, apple: AppleTokens) -> None:
+    """Révoque chez Apple les autorisations du compte (exigence d'Apple). Un échec n'empêche
+    jamais la suppression : il est journalisé, sans jeton."""
+    rows = (
+        await session.execute(
+            select(AuthIdentity).where(
+                AuthIdentity.user_id == user_id,
+                AuthIdentity.provider == "apple",
+                AuthIdentity.apple_refresh_token.is_not(None),
+            )
+        )
+    ).scalars()
+    for row in rows:
+        assert row.apple_refresh_token is not None
+        if not apple.configured or not row.apple_client_id:
+            log.warning("Sign in with Apple : autorisation non révoquée (non configurée)")
+            continue
+        try:
+            await apple.revoke(row.apple_client_id, row.apple_refresh_token)
+        except AppleTokenError as exc:
+            log.warning("Sign in with Apple : autorisation non révoquée, %s", exc)
+            continue
+        log.info("Sign in with Apple : autorisation révoquée")
 
 
 @router.post(
@@ -290,24 +335,30 @@ async def me(request: Request, user_id: CurrentUser, session: Session) -> schema
     dependencies=[Depends(rate_limit)],
     responses=UNAUTHORIZED,
 )
-async def delete_me(user_id: CurrentUser, session: Session) -> Response:
+async def delete_me(request: Request, user_id: CurrentUser, session: Session) -> Response:
     """Supprime le compte et ses données personnelles (e-mail, connexions, jetons, droits).
 
     Le journal des webhooks garde les identifiants d'événements (idempotence), vidés de leur
     contenu. L'abonnement lui-même se résilie dans l'App Store ou Google Play.
     """
     user = await auth.load_user(session, user_id)
-    await delete_account(session, user, source="self")
+    await delete_account(session, user, source="self", apple=runtime(request).apple_tokens())
     await session.commit()
     return Response(status_code=204)
 
 
 async def delete_account(
-    session: AsyncSession, user: User, *, source: Literal["self", "web", "admin"]
+    session: AsyncSession,
+    user: User,
+    *,
+    source: Literal["self", "web", "admin"],
+    apple: AppleTokens,
 ) -> None:
     """Efface le compte et ses données personnelles ; garde une trace sans donnée personnelle
-    (empreinte de l'identifiant, date, origine). L'appelant valide la transaction."""
+    (empreinte de l'identifiant, date, origine). Révoque d'abord les autorisations Sign in with
+    Apple. L'appelant valide la transaction."""
     user_id = user.id
+    await _revoke_apple(session, user_id, apple)
     await revenuecat.scrub_user(session, user_id)
     await session.delete(user)  # identités, jetons et droits : ON DELETE CASCADE
     session.add(AccountDeletion(user_ref=admin_security.user_ref(user_id), source=source))
