@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import urllib.parse
 from collections.abc import AsyncIterator
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -17,12 +17,17 @@ import jwt
 import pytest
 import pytest_asyncio
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from statpulse_api import auth
-from statpulse_api.apple import AppleTokenClient, AppleTokenError, private_key_pem
+from statpulse_api.apple import (
+    AppleConfigError,
+    AppleTokenClient,
+    AppleTokenError,
+    private_key_pem,
+)
 from statpulse_api.main import create_app
 from statpulse_api.runtime import MemoryStore
 from statpulse_core.models import AuthIdentity, User
@@ -35,6 +40,13 @@ PEM = KEY.private_bytes(
 ).decode()
 BODY = "".join(line for line in PEM.splitlines() if not line.startswith("-----"))
 APP = "app.statpulseafro.mobile.preview"
+
+
+def _pem(key: Any) -> str:
+    raw: bytes = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    return raw.decode()
 
 
 def settings(**overrides: Any) -> Settings:
@@ -54,8 +66,32 @@ def settings(**overrides: Any) -> Settings:
 def test_private_key_accepts_pem_one_line_or_body() -> None:
     for raw in (PEM, PEM.replace("\n", "\\n"), BODY, f"  {BODY[:30]} {BODY[30:]}  "):
         assert private_key_pem(raw) == PEM
-    with pytest.raises(ValueError):
+    with pytest.raises(AppleConfigError):
         private_key_pem("pas une clé !")
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"apple_signin_private_key": _pem(rsa.generate_private_key(65537, 2048))},
+        {"apple_signin_private_key": _pem(ec.generate_private_key(ec.SECP384R1()))},
+        {"apple_signin_private_key": "QUJDREVGR0hJSktMTU5PUA=="},
+        {"apple_team_id": ""},
+        {"apple_key_id": ""},
+    ],
+    ids=["rsa", "p384", "base64", "sans-equipe", "sans-identifiant"],
+)
+async def test_a_wrong_or_partial_key_stops_the_api_at_start(overrides: dict[str, Any]) -> None:
+    """Mal saisie, la clé ferait échouer chaque échange : refus au démarrage, sans la citer."""
+    conf = settings(**overrides)
+    with pytest.raises(AppleConfigError) as info:
+        AppleTokenClient(conf)
+    raw = conf.apple_signin_private_key
+    assert raw is None or raw.get_secret_value()[:20] not in str(info.value)
+    app = create_app(settings=conf, store=MemoryStore())
+    with pytest.raises(RuntimeError, match="APPLE_|clé Sign in with Apple"):
+        async with app.router.lifespan_context(app):
+            pass
 
 
 class Apple:
@@ -109,13 +145,18 @@ async def test_apple_errors_never_carry_the_code_or_the_token() -> None:
     empty = AppleTokenClient(settings(), transport=httpx.MockTransport(Apple(200, {})))
     with pytest.raises(AppleTokenError, match="sans jeton"):
         await empty.exchange(APP, "code")
+    listed = AppleTokenClient(settings(), transport=httpx.MockTransport(Apple(200, ["x"])))
+    with pytest.raises(AppleTokenError, match="sans jeton"):
+        await listed.exchange(APP, "code")
 
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("injoignable")
 
     with pytest.raises(AppleTokenError, match="injoignable"):
         await AppleTokenClient(settings(), transport=httpx.MockTransport(down)).revoke(APP, "t")
-    unset = AppleTokenClient(settings(apple_signin_private_key=None))
+    unset = AppleTokenClient(
+        settings(apple_team_id="", apple_key_id="", apple_signin_private_key=None)
+    )
     assert not unset.configured
     with pytest.raises(AppleTokenError, match="non configurée"):
         unset.client_secret(APP)
@@ -127,15 +168,6 @@ def test_apple_host_replaced_only_in_rehearsal() -> None:
             apple_auth_url="http://10.89.0.40:8093", statpulse_server=True, statpulse_mode="demo"
         )
     assert settings(apple_auth_url="http://localhost:8093").apple_auth_url
-
-
-class Verifier:
-    """Jeton d'identité factice `ok:<sub>`, reçu par la variante preview."""
-
-    async def verify(self, provider: auth.Provider, token: str) -> auth.Identity:
-        if not token.startswith("ok:"):
-            raise auth.AuthError("jeton d'identité invalide")
-        return auth.Identity(provider, token[3:], audience=APP)
 
 
 class FakeApple:
@@ -155,6 +187,15 @@ class FakeApple:
         if self.fail:
             raise AppleTokenError("Apple injoignable (ConnectError)")
         self.revoked.append((client_id, refresh_token))
+
+
+class Verifier:
+    """Jeton d'identité factice `ok:<sub>`, reçu par la variante preview."""
+
+    async def verify(self, provider: auth.Provider, token: str) -> auth.Identity:
+        if not token.startswith("ok:"):
+            raise auth.AuthError("jeton d'identité invalide")
+        return auth.Identity(provider, token[3:], audience=APP)
 
 
 @pytest_asyncio.fixture
@@ -237,7 +278,9 @@ async def test_apple_failures_block_neither_sign_in_nor_deletion(
     assert "secret-code" not in logged and "refresh-old" not in logged
 
 
-async def test_without_the_apple_key_sign_in_works_without_revocation(make_api: Any) -> None:
+async def test_without_the_apple_key_sign_in_works_without_revocation(
+    make_api: Any, caplog: pytest.LogCaptureFixture
+) -> None:
     make, engine = make_api
     apple = FakeApple(configured=False)
     client = await make(apple)
@@ -245,9 +288,32 @@ async def test_without_the_apple_key_sign_in_works_without_revocation(make_api: 
     r = await client.post("/v1/auth/apple", json={**body, "country": "FR"})
     assert r.status_code == 200 and apple.exchanged == []
     assert (await _identity(engine)).apple_refresh_token is None
+    # suppression d'un compte Apple sans jeton : faite, et signalée dans le journal
+    caplog.set_level(logging.WARNING)
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert (await client.delete("/v1/me", headers=headers)).status_code == 204
+    assert "compte sans jeton, autorisation non révoquée" in caplog.text
     # Google : le code n'est jamais échangé, même avec la révocation configurée
     apple.configured = True
     r = await client.post(
         "/v1/auth/google", json={**body, "id_token": "ok:google-1", "country": "FR"}
     )
     assert r.status_code == 200 and apple.exchanged == []
+
+
+async def test_audience_in_a_list_gives_the_app_identifier() -> None:
+    private = rsa.generate_private_key(65537, 2048)
+    verifier = auth.JwksVerifier(settings(apple_client_ids=APP))
+
+    class Key:
+        key = private.public_key()
+
+    class Jwks:
+        def get_signing_key_from_jwt(self, token: str) -> Any:
+            return Key()
+
+    verifier.clients["apple"] = Jwks()  # type: ignore[assignment]
+    now = int(datetime.now(UTC).timestamp())
+    claims = {"iss": "https://appleid.apple.com", "sub": "s-1", "iat": now, "exp": now + 600}
+    token = jwt.encode({**claims, "aud": ["autre.app", APP]}, private, algorithm="RS256")
+    assert (await verifier.verify("apple", token)).audience == APP

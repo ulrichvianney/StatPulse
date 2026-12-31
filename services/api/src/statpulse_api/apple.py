@@ -8,8 +8,10 @@ jeton de rafraîchissement (`/auth/token`), gardé dans `auth_identities`, puis 
 
 Chaque appel s'authentifie par un `client_secret` : un JWT ES256 signé avec la clé « Sign in with
 Apple » du compte Apple Developer (`APPLE_TEAM_ID`, `APPLE_KEY_ID`,
-`APPLE_SIGNIN_PRIVATE_KEY`). Sans cette clé, la connexion fonctionne, sans révocation. Un échec
-chez Apple ne bloque ni la connexion ni la suppression : il est journalisé, sans jeton ni code.
+`APPLE_SIGNIN_PRIVATE_KEY`). Sans cette clé, la connexion fonctionne, sans révocation. Une clé
+incomplète ou illisible arrête l'API au démarrage (`AppleConfigError`, message sans la clé) :
+mal saisie, elle ferait sinon échouer chaque échange. Un échec chez Apple ne bloque ni la
+connexion ni la suppression : il est journalisé, sans jeton ni code.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from typing import Any, Protocol
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from statpulse_core.clock import real_now
 from statpulse_core.settings import Settings
@@ -29,12 +33,16 @@ log = logging.getLogger(__name__)
 
 APPLE = "https://appleid.apple.com"  # hôte et audience du client_secret
 SECRET_TTL = timedelta(minutes=5)
-TIMEOUT = httpx.Timeout(10.0)
+TIMEOUT = httpx.Timeout(5.0)  # appel fait pendant la transaction de connexion ou de suppression
 _ERROR = re.compile(r"^[a-z_]{1,64}$")
 
 
 class AppleTokenError(Exception):
     """Échange ou révocation refusés, ou Apple injoignable (message sans jeton ni code)."""
+
+
+class AppleConfigError(Exception):
+    """Clé Sign in with Apple incomplète ou illisible (message sans la clé)."""
 
 
 def private_key_pem(raw: str) -> str:
@@ -43,9 +51,26 @@ def private_key_pem(raw: str) -> str:
     body = re.sub(r"-----(BEGIN|END) PRIVATE KEY-----", "", raw.replace("\\n", "\n"))
     body = "".join(body.split())
     if not body or not re.fullmatch(r"[A-Za-z0-9+/]+=*", body):
-        raise ValueError("APPLE_SIGNIN_PRIVATE_KEY illisible : contenu du fichier .p8 attendu")
+        raise AppleConfigError(
+            "APPLE_SIGNIN_PRIVATE_KEY illisible : contenu du fichier .p8 attendu"
+        )
     lines = "\n".join(body[i : i + 64] for i in range(0, len(body), 64))
     return f"-----BEGIN PRIVATE KEY-----\n{lines}\n-----END PRIVATE KEY-----\n"
+
+
+def signin_key(raw: str) -> str:
+    """PEM d'une clé EC P-256 (ES256), seule forme des clés Sign in with Apple."""
+    pem = private_key_pem(raw)
+    try:
+        key = serialization.load_pem_private_key(pem.encode("ascii"), password=None)
+    except (ValueError, TypeError):
+        key = None
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
+        raise AppleConfigError(
+            "APPLE_SIGNIN_PRIVATE_KEY illisible : clé EC P-256 attendue (fichier .p8 de la clé"
+            " Sign in with Apple)"
+        )
+    return pem
 
 
 class AppleTokens(Protocol):
@@ -64,7 +89,19 @@ class AppleTokenClient:
         self.team_id = settings.apple_team_id.strip()
         self.key_id = settings.apple_key_id.strip()
         raw = settings.apple_signin_private_key
-        self._key = private_key_pem(raw.get_secret_value()) if raw else None
+        given = {
+            "APPLE_TEAM_ID": bool(self.team_id),
+            "APPLE_KEY_ID": bool(self.key_id),
+            "APPLE_SIGNIN_PRIVATE_KEY": bool(raw and raw.get_secret_value().strip()),
+        }
+        if any(given.values()) and not all(given.values()):
+            missing = ", ".join(name for name, ok in given.items() if not ok)
+            raise AppleConfigError(f"clé Sign in with Apple incomplète : {missing} manquant")
+        self._key = (
+            signin_key(raw.get_secret_value())
+            if raw and given["APPLE_SIGNIN_PRIVATE_KEY"]
+            else None
+        )
         self.base = (settings.apple_auth_url or APPLE).rstrip("/")
         self.transport = transport
 
@@ -83,7 +120,10 @@ class AppleTokenClient:
             "aud": APPLE,
             "sub": client_id,
         }
-        return jwt.encode(claims, self._key, algorithm="ES256", headers={"kid": self.key_id})
+        try:
+            return jwt.encode(claims, self._key, algorithm="ES256", headers={"kid": self.key_id})
+        except (ValueError, TypeError, jwt.PyJWTError) as exc:
+            raise AppleTokenError(f"client_secret non signé ({type(exc).__name__})") from None
 
     async def _post(self, path: str, data: dict[str, str]) -> httpx.Response:
         async with httpx.AsyncClient(
@@ -91,7 +131,7 @@ class AppleTokenClient:
         ) as client:
             try:
                 response = await client.post(path, data=data)
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 raise AppleTokenError(f"Apple injoignable ({type(exc).__name__})") from exc
         if response.status_code != 200:
             raise AppleTokenError(f"Apple a répondu {response.status_code} ({_error(response)})")
@@ -109,9 +149,10 @@ class AppleTokenClient:
             },
         )
         try:
-            token = response.json().get("refresh_token")
+            body = response.json()
         except ValueError as exc:
             raise AppleTokenError("réponse d'Apple illisible") from exc
+        token = body.get("refresh_token") if isinstance(body, dict) else None
         if not isinstance(token, str) or not token or len(token) > 1024:
             raise AppleTokenError("réponse d'Apple sans jeton de rafraîchissement")
         return token

@@ -265,7 +265,8 @@ public), puis, depuis `/opt/statpulse`, `server/compose.sh up -d --no-deps --wai
 
    La suppression du compte révoque aussi l'autorisation chez Apple (exigence d'Apple, ADR
    0008) une fois la clé Sign in with Apple en place sur le serveur (étape 5). Sans elle, la
-   suppression se fait, et le journal de l'API indique « autorisation non révoquée ».
+   suppression se fait, et le journal de l'API indique « compte sans jeton, autorisation non
+   révoquée ».
 4. **Notifications (clé APNs).**
 
    ```powershell
@@ -295,7 +296,11 @@ public), puis, depuis `/opt/statpulse`, `server/compose.sh up -d --no-deps --wai
    « Download » : le fichier `.p8` ne se télécharge qu'une fois, à garder hors du dépôt. Dans les
    identifiants `.dev` et `.preview` (Identifiers > l'identifiant > Sign in with Apple > Edit),
    choisir « Group with an existing primary App ID » > `app.statpulseafro.mobile`, pour qu'une
-   seule clé serve aux trois variantes. Puis, sur le serveur :
+   seule clé serve aux trois variantes : supprimer avant ce regroupement les comptes de test
+   créés aux étapes 1 à 4 (identifiant Apple de la personne peut-être différent ensuite), et
+   vérifier à la première suppression `.preview` que la révocation réussit. Une variable
+   manquante ou une clé illisible arrête l'API au démarrage (message dans
+   `server/compose.sh logs api`). Puis, sur le serveur :
 
    ```bash
    nano /opt/statpulse/.env   # APPLE_TEAM_ID (Membership details), APPLE_KEY_ID (page de la clé),

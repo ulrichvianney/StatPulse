@@ -13,7 +13,7 @@ from statpulse_api import __version__
 from statpulse_api.account_email import router as account_email_router
 from statpulse_api.accounts import router as accounts_router
 from statpulse_api.admin_routes import router as admin_router
-from statpulse_api.apple import AppleTokens
+from statpulse_api.apple import AppleConfigError, AppleTokenClient, AppleTokens
 from statpulse_api.auth import IdTokenVerifier
 from statpulse_api.feedback import router as feedback_router
 from statpulse_api.me import router as me_router
@@ -59,6 +59,11 @@ def create_app(
             # comptes et jetons à l'heure réelle (real_now n'est pas décalé dans l'API)
             set_clock(conf.piloted_clock)
             log.warning("horloge pilotée de répétition active : %s", conf.statpulse_rehearsal_clock)
+        try:  # clé Sign in with Apple incomplète ou illisible : refus au démarrage, pas à la
+            # première suppression de compte
+            apple_tokens = apple or AppleTokenClient(conf)
+        except AppleConfigError as exc:
+            raise RuntimeError(str(exc)) from None
         own_engine = engine is None and bool(conf.database_url)
         db = create_engine(conf, mode=chosen) if own_engine else engine
         if own_engine and db is not None:
@@ -78,7 +83,7 @@ def create_app(
             settings=conf,
             verifier=verifier,
             mailer=mailer,
-            apple=apple,
+            apple=apple_tokens,
         )
         yield
         if own_engine and db is not None:

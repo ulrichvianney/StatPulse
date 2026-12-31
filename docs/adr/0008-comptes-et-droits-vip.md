@@ -127,10 +127,19 @@ suppression du compte, quelle qu'en soit l'origine (app, site, back-office), le 
 - Chaque appel s'authentifie par un JWT ES256 de 5 minutes signé avec la clé « Sign in with
   Apple » (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY`). Le jeton gardé ne sert à
   rien sans cette clé ; il n'est donc pas chiffré en base.
-- Un échec chez Apple (code expiré, Apple injoignable) ne bloque ni la connexion ni la
-  suppression : il est journalisé, sans jeton ni code. Un compte sans jeton (clé absente, code
-  échoué, compte antérieur) est supprimé sans révocation ; la connexion Apple suivante avec un
-  code lui en donne un.
+- Un échec chez Apple (code expiré, Apple injoignable, délai de 5 secondes) ne bloque ni la
+  connexion ni la suppression : il est journalisé, sans jeton ni code. Un compte sans jeton (clé
+  absente, code échoué, compte antérieur) est supprimé sans révocation, avec un avertissement
+  « compte sans jeton » ; la connexion Apple suivante avec un code lui en donne un.
+- Une clé incomplète (une des trois variables manque) ou illisible (pas une clé EC P-256) arrête
+  l'API au démarrage, avec un message qui ne cite pas la clé : mal saisie, elle ferait sinon
+  échouer chaque échange.
+- Limites connues : le code expire en 5 minutes, donc une première connexion dont le profil
+  (date de naissance, pays) prend plus longtemps n'obtient pas de jeton (`invalid_grant`,
+  journalisé) avant la connexion Apple suivante ; un échange réussi suivi d'un échec de la
+  transaction perd le jeton (même effet). Les appels à Apple se font pendant la transaction de
+  connexion ou de suppression : 5 secondes au plus par appel. Une fuite de la base seule ne
+  permet rien : le jeton n'est utilisable qu'avec la clé, qui vit hors de la base.
 - `APPLE_AUTH_URL` remplace l'hôte d'Apple pour les tests et la répétition ; il est refusé sur le
   serveur hors répétition, comme les hôtes du fournisseur de données.
 - Tests : `services/api/tests/test_apple.py` (Apple simulé, clé EC générée pour le test),

@@ -207,14 +207,14 @@ async def _revoke_apple(session: AsyncSession, user_id: uuid.UUID, apple: AppleT
     rows = (
         await session.execute(
             select(AuthIdentity).where(
-                AuthIdentity.user_id == user_id,
-                AuthIdentity.provider == "apple",
-                AuthIdentity.apple_refresh_token.is_not(None),
+                AuthIdentity.user_id == user_id, AuthIdentity.provider == "apple"
             )
         )
     ).scalars()
     for row in rows:
-        assert row.apple_refresh_token is not None
+        if row.apple_refresh_token is None:  # clé absente ou code échoué à la connexion
+            log.warning("Sign in with Apple : compte sans jeton, autorisation non révoquée")
+            continue
         if not apple.configured or not row.apple_client_id:
             log.warning("Sign in with Apple : autorisation non révoquée (non configurée)")
             continue

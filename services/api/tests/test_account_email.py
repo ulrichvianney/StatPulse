@@ -25,6 +25,24 @@ from statpulse_core.models import AccountDeletion, AuthIdentity, EmailToken, Ref
 from statpulse_core.settings import Settings
 from statpulse_providers.mailer import OutboxMailer
 
+APP = "app.statpulseafro.mobile.preview"
+
+
+class Revoker:
+    """Faux Sign in with Apple : garde les révocations demandées (aucun appel à Apple)."""
+
+    configured = True
+
+    def __init__(self) -> None:
+        self.revoked: list[tuple[str, str]] = []
+
+    async def exchange(self, client_id: str, code: str) -> str:
+        raise AssertionError("aucun échange attendu")
+
+    async def revoke(self, client_id: str, refresh_token: str) -> None:
+        self.revoked.append((client_id, refresh_token))
+
+
 ADULT = (date.today() - timedelta(days=365 * 30)).isoformat()
 SITE = "https://statpulse.example"
 HASH_KEY = "h" * 40
@@ -66,7 +84,9 @@ class MailVerifier:
 Api = tuple[httpx.AsyncClient, AsyncEngine, OutboxMailer]
 
 
-def _app(engine: AsyncEngine | None, outbox: OutboxMailer, **overrides: Any) -> Any:
+def _app(
+    engine: AsyncEngine | None, outbox: OutboxMailer, apple: Any = None, **overrides: Any
+) -> Any:
     base = {"site_url": SITE, "email_hash_key": HASH_KEY, **overrides}
     return create_app(
         engine=engine,
@@ -75,6 +95,7 @@ def _app(engine: AsyncEngine | None, outbox: OutboxMailer, **overrides: Any) -> 
         store=MemoryStore(),
         verifier=MailVerifier(),
         mailer=outbox,
+        apple=apple,
     )
 
 
@@ -130,6 +151,33 @@ async def test_web_deletion_of_an_email_account(api: Api) -> None:
         assert (await session.execute(select(func.count()).select_from(EmailToken))).scalar() == 0
         [trace] = (await session.execute(select(AccountDeletion))).scalars()
         assert trace.source == "web"
+
+
+async def test_web_deletion_revokes_the_apple_authorization(
+    migrated: tuple[AsyncEngine, str],
+) -> None:
+    engine, _ = migrated
+    outbox, apple = OutboxMailer(), Revoker()
+    app = _app(engine, outbox, apple=apple)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        r = await client.post(
+            "/v1/auth/apple",
+            json={"id_token": "ok:a-1:apple@example.com", "birth_date": ADULT, "country": "SN"},
+        )
+        assert r.status_code == 200, r.text
+        async with AsyncSession(engine) as session:
+            await session.execute(
+                update(AuthIdentity).values(apple_refresh_token="r-web", apple_client_id=APP)
+            )
+            await session.commit()
+        await _ask(client, "/v1/account/deletion-request", "apple@example.com")
+        token = _token(outbox, "account-deletion/confirm")
+        r = await client.post("/v1/account/deletion-confirm", json={"token": token})
+        assert r.status_code == 204
+    assert apple.revoked == [(APP, "r-web")]
 
 
 async def test_web_deletion_of_a_social_account_uses_the_email_hash(api: Api) -> None:
