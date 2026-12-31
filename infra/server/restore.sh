@@ -8,7 +8,9 @@
 #
 # Remplacement de la production, en cas de sinistre seulement : --replace-production.
 #   1. La sauvegarde est restaurée et vérifiée dans une base à part (<base>_restauration),
-#      pendant que la production tourne : une archive illisible ne touche à rien.
+#      pendant que la production tourne : une archive illisible ne touche à rien. Sauvegarde
+#      d'avant le rôle des bases (docs/adr/0020) : migrée et marquée « production » à ce stade,
+#      refus (données de démonstration) sans toucher la production.
 #   2. Refus si la production a des lignes de journal plus récentes que la sauvegarde (elles
 #      seraient effacées) ou si son journal est illisible, sauf --accept-ledger-loss. Refus
 #      aussi pendant un déploiement (verrou de deploy.sh).

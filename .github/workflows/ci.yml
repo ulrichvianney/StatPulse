@@ -516,6 +516,12 @@ jobs:
           # bases), la plus récente
           psql -d postgres -c "CREATE DATABASE statpulse_sans_demo"
           (cd "$GITHUB_WORKSPACE" && DATABASE_URL="$DB/statpulse_sans_demo" uv run alembic upgrade head)
+          # remplie : données du schéma public de la base simulée (comptes, matchs), sans démo
+          "$compose" exec -T postgres sh -c 'pg_dump -U statpulse --data-only -n public \
+              -T public.alembic_version -T public.ci_after_backup statpulse \
+            | PGOPTIONS="-c session_replication_role=replica" psql -U statpulse -q -v ON_ERROR_STOP=1 -d statpulse_sans_demo'
+          users="$(psql -d statpulse_sans_demo -c "SELECT count(*) FROM users")"
+          [[ "$users" -gt 0 ]]
           cp "$STATPULSE_ROOT/release.env" "$RUNNER_TEMP/release.env.ci"
           echo STATPULSE_DATABASE=statpulse_sans_demo >> "$STATPULSE_ROOT/release.env"
           "$STATPULSE_ROOT/server/backup.sh" sans-demo
@@ -556,6 +562,7 @@ jobs:
           no_staging
           # base restaurée marquée « production » avant la bascule, chaîne intacte
           [[ "$(psql -d statpulse -c "SELECT role FROM server_role")" == production ]]
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM users")" == "$users" ]]
           cd "$GITHUB_WORKSPACE"
           DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify
 
