@@ -179,7 +179,7 @@ fichier ; sans elle, l'app se construit sans FCM et ne reçoit pas de jeton de n
 
 L'adhésion Apple Developer n'est pas active : rien n'est créé chez Apple ni dans App Store Connect
 avant son renouvellement. Tout ce qui se prépare sans compte est prêt, et les étapes ci-dessous se
-reprendront dans `docs/exploitation/lancement.md` (à écrire), juste après le renouvellement. Chaque commande
+reprendront dans `docs/exploitation/lancement.md` (étape 6), juste après le renouvellement. Chaque commande
 `eas` se lance depuis `apps/mobile`, dans la copie propre de « Premiers pas EAS », par le
 titulaire des comptes. EAS demande lui-même l'identifiant Apple, le mot de passe et le code de
 validation, et crée les certificats et les profils. Aucune clé ne passe par le dépôt.

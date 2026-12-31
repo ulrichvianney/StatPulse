@@ -184,6 +184,7 @@ async function main() {
     ),
     webPages: files(WEB_APP, (n) => n === "page.tsx").map((p) => posix(relative(WEB_APP, p))),
     listings,
+    questionnaires: read(join(REPO, "docs/stores/questionnaires.md")),
   };
 
   const texts: TextSource[] = [

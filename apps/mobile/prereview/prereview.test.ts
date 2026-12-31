@@ -6,7 +6,7 @@ import { type Apk, bundleHosts, checkApk, unzip } from "./android.ts";
 import { checkCaptures, playFormat, pngInfo, toRgb } from "./captures.ts";
 import { renderReport, summary, type Finding } from "./findings.ts";
 import { BUNDLE_ID, checkIos, type Introspect } from "./ios.ts";
-import { checkPaywall, type Sources } from "./obligations.ts";
+import { checkObligations, checkPaywall, siteHost, type Sources } from "./obligations.ts";
 import { checkQuestionnaires, LOCAL_ONLY } from "./questionnaires.ts";
 import { checkSite, SITE_PATHS } from "./site.ts";
 import { checkTexts, strings } from "./texts.ts";
@@ -136,6 +136,56 @@ describe("paywall", () => {
   it("signale le numéro d'aide français, à adapter aux pays de lancement", () => {
     const f = checkPaywall(sources(screen, "Renouvelé, 24 h avant. Appelez le 09 74 75 13 13."));
     expect(f.list.filter((x) => x.level === "warning")).toHaveLength(1);
+  });
+});
+
+describe("URL des fiches Apple", () => {
+  it("accepte le domaine provisoire ou un vrai domaine, avec le bon chemin", () => {
+    expect(siteHost("https://[DOMAINE]/fr/support", "/fr/support")).toBe("[DOMAINE]");
+    expect(siteHost("https://statpulseafro.app/en/legal/privacy", "/en/legal/privacy")).toBe("statpulseafro.app");
+    expect(siteHost("https://www.exemple-1.fr/fr/support", "/fr/support")).toBe("www.exemple-1.fr");
+  });
+
+  it("refuse HTTP, un autre chemin, un hôte invalide ou une URL absente", () => {
+    expect(siteHost("http://statpulseafro.app/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://statpulseafro.app/en/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://statpulseafro.app/x/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://localhost/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost("https://user@statpulseafro.app/fr/support", "/fr/support")).toBeNull();
+    expect(siteHost(undefined, "/fr/support")).toBeNull();
+  });
+
+  const urls = (fr: string, en: string): Sources => ({
+    app: { fr: {}, en: {} },
+    web: { fr: {}, en: {} },
+    appFiles: {},
+    webPages: [],
+    listings: {
+      "apple/fr-FR/support_url": `https://${fr}/fr/support`,
+      "apple/fr-FR/privacy_url": `https://${fr}/fr/legal/privacy`,
+      "apple/en-US/support_url": `https://${en}/en/support`,
+      "apple/en-US/privacy_url": `https://${en}/en/legal/privacy`,
+    },
+  });
+  const messages = (s: Sources) => checkObligations(s).list.map((f) => `${f.level} ${f.message}`);
+  const placeholder = (list: string[]) => list.some((m) => m.includes("[DOMAINE] reste à remplacer"));
+
+  it("un seul domaine pour toutes les URL, sans erreur en double", () => {
+    const ok = messages(urls("statpulseafro.app", "statpulseafro.app"));
+    expect(ok.filter((m) => m.includes("URL") && m.startsWith("error"))).toEqual([]);
+    const split = messages(urls("statpulseafro.app", "autre.app"));
+    expect(split.filter((m) => m.startsWith("error") && m.includes("URL"))).toEqual([
+      "error URL d'assistance et de confidentialité Apple sur un seul domaine : statpulseafro.app, autre.app",
+    ]);
+    const missing = urls("statpulseafro.app", "statpulseafro.app");
+    delete missing.listings["apple/fr-FR/privacy_url"];
+    expect(messages(missing).filter((m) => m.startsWith("error") && m.includes("URL"))).toHaveLength(1);
+  });
+
+  it("rappelle [DOMAINE] tant qu'il reste dans une fiche ou dans les questionnaires", () => {
+    expect(placeholder(messages(urls("[DOMAINE]", "[DOMAINE]")))).toBe(true);
+    expect(placeholder(messages(urls("statpulseafro.app", "statpulseafro.app")))).toBe(false);
+    expect(placeholder(messages({ ...urls("statpulseafro.app", "statpulseafro.app"), questionnaires: "https://[DOMAINE]/fr" }))).toBe(true);
   });
 });
 

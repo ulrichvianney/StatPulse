@@ -17,6 +17,8 @@ export type Sources = {
   webPages: readonly string[];
   /** fiches des stores : « apple/fr-FR/description » → texte */
   listings: Record<string, string>;
+  /** docs/stores/questionnaires.md (absent : non lu) */
+  questionnaires?: string;
 };
 
 const ACCOUNT = "src/app/(tabs)/account.tsx";
@@ -25,6 +27,16 @@ const VIP = "src/app/vip.tsx";
 const LANGS = { fr: "fr-FR", en: "en-US" } as const;
 const DRAFT = /\[(?:À COMPLÉTER|TO BE COMPLETED)[^\]]*\]/u;
 const ADULT = /18 ans et plus|\(18\+\)|18\+/u;
+
+const PLACEHOLDER = "[DOMAINE]";
+const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+
+/** Domaine d'une URL `https://<domaine><path>` du site (`[DOMAINE]` tant qu'il n'est pas acheté), sinon null. */
+export function siteHost(url: string | undefined, path: string): string | null {
+  if (!url?.startsWith("https://") || !url.endsWith(path)) return null;
+  const host = url.slice("https://".length, url.length - path.length);
+  return host === PLACEHOLDER || HOSTNAME.test(host) ? host : null;
+}
 
 function get(texts: Texts, path: string): string {
   let value: unknown = texts;
@@ -48,6 +60,7 @@ export function checkObligations(s: Sources): Findings {
     "suppression du compte sur le site, sans l'app (/account-deletion, exigée par Google)",
   );
 
+  const hosts = new Set<string>();
   for (const lang of ["fr", "en"] as const) {
     const t = s.app[lang];
     f.check(ADULT.test(get(t, "account.adultNotice")), `inscription : mention 18+ (${lang})`);
@@ -60,18 +73,28 @@ export function checkObligations(s: Sources): Findings {
       f.check(get(t, `legal.${page}.body`).length > 0, `page « ${page} » dans l'app (${lang})`);
     }
     const support = s.listings[`apple/${LANGS[lang]}/support_url`]?.trim();
-    f.check(support === `https://[DOMAINE]/${lang}/support`, `URL d'assistance Apple (${lang}) : ${support ?? "absente"}`);
-    const privacy = s.listings[`apple/${LANGS[lang]}/privacy_url`]?.trim();
+    const supportHost = siteHost(support, `/${lang}/support`);
     f.check(
-      privacy === `https://[DOMAINE]/${lang}/legal/privacy`,
-      `URL de confidentialité Apple (${lang}) : ${privacy ?? "absente"}`,
+      supportHost !== null,
+      `URL d'assistance Apple (${lang}) : ${support ?? "absente"} (attendu : https://<domaine en minuscules>/${lang}/support)`,
     );
+    const privacy = s.listings[`apple/${LANGS[lang]}/privacy_url`]?.trim();
+    const privacyHost = siteHost(privacy, `/${lang}/legal/privacy`);
+    f.check(
+      privacyHost !== null,
+      `URL de confidentialité Apple (${lang}) : ${privacy ?? "absente"} (attendu : https://<domaine en minuscules>/${lang}/legal/privacy)`,
+    );
+    if (supportHost !== null) hosts.add(supportHost);
+    if (privacyHost !== null) hosts.add(privacyHost);
   }
+  f.check(hosts.size <= 1, `URL d'assistance et de confidentialité Apple sur un seul domaine : ${[...hosts].join(", ")}`);
   f.check(s.webPages.includes("[lang]/support/page.tsx"), "page d'assistance /support sur le site");
   f.check(s.webPages.includes("[lang]/legal/[doc]/page.tsx"), "pages légales sur le site (/legal/privacy, /legal/terms)");
-  f.warn(
-    "[DOMAINE] reste à remplacer par le domaine dans les fiches et les questionnaires, une fois le domaine acheté",
-  );
+  if ([...Object.values(s.listings), s.questionnaires ?? ""].some((text) => text.includes(PLACEHOLDER))) {
+    f.warn(
+      "[DOMAINE] reste à remplacer par le domaine dans les fiches et les questionnaires, une fois le domaine acheté",
+    );
+  }
 
   // brouillons juridiques : décision et rédaction à la charge de l'éditeur, pas du code
   for (const [name, texts] of [
