@@ -18,9 +18,9 @@ from statpulse_core.models import (
     ModelVersion,
     Prediction,
 )
-from statpulse_engine import ledger, service
+from statpulse_engine import codehash, ledger, service
 from statpulse_engine.cli_support import parse_as_of, render_text
-from statpulse_engine.codehash import engine_code_hash
+from statpulse_engine.codehash import engine_code_hash, library_versions
 from statpulse_engine.features import FeatureError
 from statpulse_engine.hashing import canonical_hash
 
@@ -54,6 +54,7 @@ async def test_publish_writes_model_snapshot_prediction_and_ledger(
         mv = (await session.execute(select(ModelVersion))).scalar_one()
         assert mv.model_version == "C-1" and mv.code_hash == engine_code_hash()
         assert mv.config_hash == computed.config.config_hash()
+        assert mv.training_period["libraries"] == library_versions()
         assert mv.backtest_metrics is not None and mv.backtest_metrics == reference.model_metrics()
 
         prediction = (await session.execute(select(Prediction))).scalar_one()
@@ -186,6 +187,19 @@ async def test_text_rendering_is_french_and_analytical(
 
 def test_engine_code_hash_is_stable() -> None:
     assert engine_code_hash() == engine_code_hash() and len(engine_code_hash()) == 64
+
+
+def test_engine_code_hash_covers_numeric_library_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Une autre version de numpy, pandas, scikit-learn ou scipy = une autre version de modèle."""
+    installed = library_versions()
+    assert set(installed) == {"numpy", "pandas", "scikit-learn", "scipy"}
+    assert all(installed.values())
+    before = engine_code_hash()
+    for name in installed:
+        monkeypatch.setattr(codehash, "library_versions", lambda n=name: {**installed, n: "0.0.1"})
+        assert engine_code_hash() != before, name
+    monkeypatch.setattr(codehash, "library_versions", lambda: dict(installed))
+    assert engine_code_hash() == before
 
 
 async def test_one_live_prediction_per_fixture_without_supersede(
