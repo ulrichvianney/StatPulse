@@ -19,7 +19,10 @@ pronostic, avec quel code, quelle configuration et quelles variables il a été 
    `hash = sha256(JSON canonique de la ligne + prev_hash)`. La ligne hachée contient `seq`,
    `entry_type`, `prediction_id`, `references_seq`, `reason`, `payload` et `created_at`
    (UTC, microsecondes). `prev_hash` est unique : la chaîne ne peut pas bifurquer. Les
-   écritures sont sérialisées par un verrou consultatif PostgreSQL.
+   écritures sont sérialisées par un verrou consultatif PostgreSQL. Le JSON canonique écrit les
+   nombres comme une colonne JSONB les rendra (`-0.0` devient `0.0`, un flottant d'au moins 1e16
+   devient un entier), pour qu'une empreinte recalculée sur le contenu relu reste la même
+   (`tests/test_jsonb_roundtrip.py`).
 3. **Contenu du journal** : la ligne `publish` porte les empreintes du pronostic
    (`output_hash`), des variables figées (`feature_hash`), de la configuration
    (`config_hash`) et du code du moteur (`code_hash`), plus les probabilités publiées.
@@ -44,7 +47,9 @@ pronostic, avec quel code, quelle configuration et quelles variables il a été 
    et signale la première rupture (code de sortie 1).
 9. **Registre des modèles** (`model_versions`) : configuration complète, empreinte de la
    configuration, **empreinte du code** (`engine_code_hash`, modules qui déterminent un
-   pronostic, fins de ligne normalisées), période d'entraînement et métriques de backtest.
+   pronostic, fins de ligne normalisées, plus les versions de numpy, pandas, scikit-learn et
+   scipy, lisibles dans `training_period.libraries`), période d'entraînement et métriques de
+   backtest.
    Un changement de configuration ou de code crée une nouvelle ligne ; l'ancienne reste.
 
 ## Limites assumées
@@ -62,4 +67,6 @@ pronostic, avec quel code, quelle configuration et quelles variables il a été 
 - Publier deux fois le même calcul est sans effet ; publier un résultat différent pour le
   même match, modèle et `as_of` est refusé (utiliser `supersede` avec motif).
 - Toute évolution du calcul d'un pronostic change `code_hash` et donc crée une version de
-  modèle distincte dans le registre.
+  modèle distincte dans le registre. Une montée de version d'une bibliothèque de calcul aussi :
+  `config_hash` ne change pas, la ligne vivante d'un match reste donc la même (pas de
+  republication).
