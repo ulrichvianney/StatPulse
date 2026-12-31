@@ -95,10 +95,10 @@ back_to_demo() {
   if [[ "$stage" == demo ]]; then
     echo "!! Bascule interrompue : retour à la démonstration ($TAG, base $demo_db)" >&2
     cp -p .env.demo .env && mv release.env.demo release.env
-    if compose up -d --remove-orphans; then
+    if compose up -d --remove-orphans --wait --wait-timeout 360; then
       echo "!! démonstration remise en service ; corriger la cause, puis relancer la bascule" >&2
     else
-      echo "!! démonstration non relancée : server/compose.sh up -d" >&2
+      echo "!! démonstration relancée mais pas encore saine : server/compose.sh ps" >&2
     fi
     rm -f .env.demo
   else
