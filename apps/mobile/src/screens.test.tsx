@@ -148,8 +148,10 @@ describe("fiche match", () => {
     expect(screen.getByTestId("most-likely-score")).toHaveTextContent("2 – 1");
     expect(screen.getByText("58\u202f%")).toBeTruthy();
     expect(screen.getByText("1,72 – 1,18")).toBeTruthy();
+    expect(screen.getByLabelText(/^Buts attendus, .+ 1,72, .+ 1,18$/)).toBeTruthy();
     expect(screen.getByText("· Modèle sans tirs cadrés")).toBeTruthy();
     expect(screen.getByText("· Absences estimées")).toBeTruthy();
+    expect(screen.getByLabelText("Absences estimées")).toBeTruthy(); // puce muette
     expect(screen.getByText(/Analyse finale · confiance moyenne/)).toBeTruthy();
   });
 

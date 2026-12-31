@@ -14,6 +14,14 @@ corrections et ce qui reste à vérifier sur de vrais appareils.
   d'accessibilité vu par TalkBack est relevé avec `uiautomator dump` : libellé (`content-desc`),
   éléments focalisables, ordre de lecture. La variante `--compressed`, qui ne garde que les nœuds
   importants pour l'accessibilité, vérifie que les éléments décoratifs sont bien ignorés.
+- **TalkBack réel** (phase 6 bis, 31/12/2026) : Android Accessibility Suite 7.2 installé depuis le
+  Play Store de l'émulateur. Les gestes passent par la console de l'émulateur (`event mouse`),
+  comme un vrai doigt : `adb shell input` contourne l'exploration au toucher et active
+  directement l'élément touché. Balayage droite ou gauche pour l'élément suivant ou précédent,
+  double appui pour activer, avec un minutage précis (une seule connexion à la console). Ce que
+  TalkBack prononce est lu dans son journal (réglages développeur : niveau `VERBOSE`, lignes
+  « Speaking fragment text »). Un pilote Maestro ou une UiAutomation connectés suspendent
+  TalkBack : le relancer après un lancement par Maestro.
 - **Tailles de texte** : réglage système `font_scale` à 1,0, 1,15, 1,3 et 2,0 sur l'émulateur,
   avec captures à chaque palier. Android transmet le palier 1,3 (le plus grand des réglages
   d'Android 13) en float, 1,2999999523… : le seuil d'empilement garde donc une marge, et les tests
@@ -42,6 +50,10 @@ corrections et ce qui reste à vérifier sur de vrais appareils.
 | Barre d'onglets | À ×2 sous Android, libellés tronqués (« Track reco… ») et collés à la barre de gestes. Sous iOS, notre libellé privait VoiceOver de « onglet, 1 sur 3 », que la barre ne compose qu'en anglais et pour un libellé texte. | Android : libellés grossis jusqu'à ×1,3, entiers. iOS : taille fixe comme la barre native, avec la loupe du système (Large Content Viewer) à l'appui long ; VoiceOver lit « Matchs, onglet 1 sur 3, bouton », traduit (la barre d'iOS donne le rôle de bouton). La loupe ne s'ouvre qu'avec les tailles de texte d'accessibilité activées. |
 | Bandeau démo | Date simulée tronquée. | Le texte passe à la ligne, jamais tronqué. |
 | Titre (anglais) | « Today's matches » s'affichait aussi les autres jours. | « Matches of the day ». |
+| Champs (TalkBack réel) | Chaque libellé était lu deux fois : le texte visible, puis le champ (« E-mail », « E-mail, zone de modification ») ; la consigne du mot de passe aussi. | Libellé et consigne portés par le champ ; leur texte visible est masqué aux lecteurs d'écran. |
+| Date de naissance (TalkBack réel) | Champ vide lu « 31/12/2000, zone de modification » : sous Android, le texte indicatif d'un champ vide remplace son libellé. | Texte indicatif retiré ; le libellé donne déjà le format (JJ/MM/AAAA). |
+| Pays (TalkBack réel) | Choix lus lettre par lettre (« C I », « S N », « C M »). | Nom du pays lu (« Côte d'Ivoire », « Sénégal », « Cameroun ») ; le code à défaut de nom traduit. |
+| Fiche match (TalkBack réel) | Buts attendus lus « 1,41 – 1,44 » sans les équipes ; puce « · » lue devant chaque note de qualité des données. | « Buts attendus, Alaves 1,41, Girona 1,44 » ; puce muette. En anglais, « probability of a win for {home} » au lieu de « of a {home} win ». |
 
 Règles retenues pour la suite du développement :
 
@@ -51,12 +63,18 @@ Règles retenues pour la suite du développement :
 - un réglage côte à côte s'empile à partir de `STACK_FONT_SCALE` (×1,3), lu avec `useLargeText` ;
 - un bouton occupé garde son libellé ;
 - un message d'état passe par `LiveText` ou `useAnnounce`, et par `useLiveMessage` s'il peut se
-  répéter à l'identique.
+  répéter à l'identique ;
+- un champ porte son libellé (`Field`), dont le texte visible est masqué aux lecteurs d'écran ;
+  jamais de texte indicatif à la place d'un libellé (Android le lit à sa place quand le champ est
+  vide).
 
 ## Tests automatisés
 
 Les tests Jest de l'app vérifient :
 
+- le formulaire de compte : libellé d'un champ lu une fois (texte visible masqué sous Android et
+  iOS), date de naissance sans texte indicatif, pays lus par leur nom ;
+- sur la fiche match, les buts attendus lus avec les équipes et les notes de qualité sans puce ;
 - le libellé d'une carte (match à venir, match terminé réservé au VIP) et l'absence de la barre dans l'arbre d'accessibilité ;
 - sur la fiche match, les initiales masquées, et les libellés de la forme, du score probable, des facteurs et des absences ;
 - les onglets segmentés côte à côte à ×1 et empilés au palier 1,3 tel qu'Android le transmet ;
@@ -70,7 +88,26 @@ Les tests Jest de l'app vérifient :
 
 ## Reste à vérifier sur appareils réels
 
-- **TalkBack réel** sur un téléphone Android : ordre de lecture, gestes, onglets empilés. L'émulateur n'en fournit que l'arbre. En priorité, les messages qui apparaissent (erreurs, confirmations) : TalkBack lit sûrement le changement d'une région live, moins sûrement son apparition. C'est déjà le cas d'un message qui en remplace un autre ; si un message n'est pas lu à son apparition, garder son conteneur affiché et ne changer que le texte.
+- **TalkBack réel : fait sur l'émulateur** (voir Méthode), système et app en anglais (messages
+  cités ici dans leur version française), sur l'accueil, les Matchs
+  (barre des jours, filtre, cartes), le calendrier, la fiche match (onglets Probabilités, Pourquoi,
+  Absences), le Track record, le Compte (sans compte, création, connecté), le VIP. Les messages qui
+  apparaissent sont bien lus à leur apparition, en « alerte » : « Connectez-vous… pour suivre un
+  match », erreur d'e-mail (relue à un second envoi identique), échec d'inscription aux
+  notifications ; le plafond réglé est annoncé ; un interrupteur annonce son nouvel état.
+  Reste, sans gravité :
+  - après un chargement, le focus revient en haut de l'écran (l'indicateur « Chargement… » qui
+    l'avait disparaît) ;
+  - « Passer VIP » est annoncé comme un lien, les titres d'équipe des absences et « Résultat du
+    match » ne sont pas des titres ;
+  - l'app en français sur un téléphone réglé en anglais est lue avec la voix anglaise (pas de
+    langue par texte sous Android) ;
+  - un passage sur un vrai téléphone, en français, reste utile avant la bêta.
+  - compromis assumés : un pays est lu par son nom (« Sénégal ») mais affiché par son code
+    (« SN ») ; une commande vocale (Voice Access) doit donc dire le nom. Toucher le texte visible
+    d'un libellé de champ ne pose plus le focus : il faut toucher le champ. Sous iOS, un choix de
+    pays n'expose plus son code aux parcours Maestro : y viser `country-SN` (à reprendre avec
+    l'iPhone, #80).
 - **VoiceOver et tailles de texte d'accessibilité iOS** (jusqu'à environ ×3) sur iPhone, avec le client de développement iPhone (#80), dont la lecture des onglets du bas (« Matchs, onglet 1 sur 3, bouton ») et la loupe à l'appui long.
 - **Contrastes** : non mesurés dans cette revue. À contrôler sur les textes atténués (`text-faint`) et les tranches de calibration estompées.
 - **Hors accessibilité, relevé en passant** :
