@@ -75,11 +75,16 @@ def test_private_key_accepts_pem_one_line_or_body() -> None:
     [
         {"apple_signin_private_key": _pem(rsa.generate_private_key(65537, 2048))},
         {"apple_signin_private_key": _pem(ec.generate_private_key(ec.SECP384R1()))},
-        {"apple_signin_private_key": "QUJDREVGR0hJSktMTU5PUA=="},
+        {
+            "apple_signin_private_key": "-----BEGIN PRIVATE KEY-----"
+            "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVoxMjM0NTY3ODkwYWJjZGVmZ2hpamtsbW5vcA=="
+            "-----END PRIVATE KEY-----"
+        },
+        {"apple_auth_url": "http://a:b"},
         {"apple_team_id": ""},
         {"apple_key_id": ""},
     ],
-    ids=["rsa", "p384", "base64", "sans-equipe", "sans-identifiant"],
+    ids=["rsa", "p384", "base64", "url", "sans-equipe", "sans-identifiant"],
 )
 async def test_a_wrong_or_partial_key_stops_the_api_at_start(overrides: dict[str, Any]) -> None:
     """Mal saisie, la clé ferait échouer chaque échange : refus au démarrage, sans la citer."""
@@ -87,11 +92,13 @@ async def test_a_wrong_or_partial_key_stops_the_api_at_start(overrides: dict[str
     with pytest.raises(AppleConfigError) as info:
         AppleTokenClient(conf)
     raw = conf.apple_signin_private_key
-    assert raw is None or raw.get_secret_value()[:20] not in str(info.value)
+    body = "".join(raw.get_secret_value().split("-----")[2].split()) if raw else ""
     app = create_app(settings=conf, store=MemoryStore())
-    with pytest.raises(RuntimeError, match="APPLE_|clé Sign in with Apple"):
+    with pytest.raises(RuntimeError, match="APPLE_|clé Sign in with Apple") as started:
         async with app.router.lifespan_context(app):
             pass
+    for message in (str(info.value), str(started.value)):
+        assert not body or body[10:40] not in message  # jamais un extrait de la clé
 
 
 class Apple:
@@ -160,6 +167,16 @@ async def test_apple_errors_never_carry_the_code_or_the_token() -> None:
     assert not unset.configured
     with pytest.raises(AppleTokenError, match="non configurée"):
         unset.client_secret(APP)
+
+
+async def test_a_signature_failure_is_an_apple_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*args: Any, **kwargs: Any) -> str:
+        raise jwt.InvalidKeyError("clé refusée")
+
+    monkeypatch.setattr(jwt, "encode", broken)
+    client = AppleTokenClient(settings(), transport=httpx.MockTransport(Apple()))
+    with pytest.raises(AppleTokenError, match="client_secret non signé"):
+        await client.exchange(APP, "code")
 
 
 def test_apple_host_replaced_only_in_rehearsal() -> None:

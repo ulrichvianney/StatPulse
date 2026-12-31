@@ -23,6 +23,7 @@ from typing import Any, Protocol
 
 import httpx
 import jwt
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -33,7 +34,9 @@ log = logging.getLogger(__name__)
 
 APPLE = "https://appleid.apple.com"  # hôte et audience du client_secret
 SECRET_TTL = timedelta(minutes=5)
-TIMEOUT = httpx.Timeout(5.0)  # appel fait pendant la transaction de connexion ou de suppression
+# appel fait pendant la transaction de connexion ou de suppression : 5 s par étape (connexion,
+# envoi, réponse)
+TIMEOUT = httpx.Timeout(5.0)
 _ERROR = re.compile(r"^[a-z_]{1,64}$")
 
 
@@ -63,7 +66,7 @@ def signin_key(raw: str) -> str:
     pem = private_key_pem(raw)
     try:
         key = serialization.load_pem_private_key(pem.encode("ascii"), password=None)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, UnsupportedAlgorithm):
         key = None
     if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
         raise AppleConfigError(
@@ -103,6 +106,12 @@ class AppleTokenClient:
             else None
         )
         self.base = (settings.apple_auth_url or APPLE).rstrip("/")
+        try:
+            url: httpx.URL | None = httpx.URL(self.base)
+        except httpx.InvalidURL:
+            url = None
+        if url is None or url.scheme not in ("http", "https") or not url.host:
+            raise AppleConfigError("APPLE_AUTH_URL invalide : adresse http(s) attendue")
         self.transport = transport
 
     @property
@@ -126,13 +135,13 @@ class AppleTokenClient:
             raise AppleTokenError(f"client_secret non signé ({type(exc).__name__})") from None
 
     async def _post(self, path: str, data: dict[str, str]) -> httpx.Response:
-        async with httpx.AsyncClient(
-            base_url=self.base, timeout=TIMEOUT, transport=self.transport
-        ) as client:
-            try:
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.base, timeout=TIMEOUT, transport=self.transport
+            ) as client:
                 response = await client.post(path, data=data)
-            except (httpx.HTTPError, httpx.InvalidURL) as exc:
-                raise AppleTokenError(f"Apple injoignable ({type(exc).__name__})") from exc
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise AppleTokenError(f"Apple injoignable ({type(exc).__name__})") from exc
         if response.status_code != 200:
             raise AppleTokenError(f"Apple a répondu {response.status_code} ({_error(response)})")
         return response
