@@ -10,7 +10,7 @@ Le serveur applique les réglages du compte :
 - préférences (sans ligne : matchs suivis oui, nouveaux pronostics non) ;
 - pause de jeu responsable (heure réelle : c'est une décision de la vraie vie) : rien n'est
   envoyé, la notification est sautée ;
-- plafond par 24 h glissantes (horloge du mode) : au-delà, sautée ;
+- plafond par 24 h glissantes (heure réelle, comme la pause) : au-delà, sautée ;
 - jamais la nuit (22 h – 8 h) dans le fuseau de l'appareil : la notification attend le matin
   et expire si le moment est passé.
 
