@@ -77,7 +77,9 @@ Appareil Android (émulateur, ou téléphone en USB) : il ne connaît ni ces nom
 locale. `node infra/rehearsal/api-relay.cjs` relaie l'API en HTTP sur `127.0.0.1:8096`, que
 l'appareil joint par `adb reverse tcp:8096 tcp:8096` ; le client de développement y pointe avec
 `EXPO_PUBLIC_API_URL=http://localhost:8096` (seule la variante development accepte le HTTP).
-C'est ainsi que se font les captures des stores (`apps/mobile/.maestro/captures/run.sh`).
+C'est ainsi que se font les captures des stores (`apps/mobile/.maestro/captures/run.sh`). Pour
+un téléphone hors USB (APK preview, en HTTPS), le relais est exposé le temps d'un essai par un
+tunnel ngrok : `docs/exploitation/repetition.md`, section 9.
 
 ## Écarts connus avec la production
 

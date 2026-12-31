@@ -7,7 +7,9 @@
 //   adb reverse tcp:8096 tcp:8096                 # l'appareil joint localhost:8096
 //   EXPO_PUBLIC_API_URL=http://localhost:8096     # pour Metro (apps/mobile)
 //
-// N'écoute que la boucle locale : rien n'est exposé au réseau. Aucun en-tête n'est journalisé
+// N'écoute que la boucle locale : rien n'est exposé au réseau, sauf exposition volontaire par un
+// tunnel (ngrok, docs/exploitation/repetition.md section 9), qui doit alors présenter
+// `--host-header=localhost:8096` pour passer le contrôle du Host. Aucun en-tête n'est journalisé
 // (jetons des comptes de test). RELAY_PORT, STATPULSE_REHEARSAL_HOME (caddy-root.crt) au besoin.
 const fs = require("node:fs");
 const http = require("node:http");
