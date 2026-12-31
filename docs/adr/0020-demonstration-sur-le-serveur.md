@@ -44,7 +44,8 @@ Jusqu'ici `compose.prod.yml` imposait `STATPULSE_MODE=production` (ADR 0015).
   la même vérification (`ledger verify` et `server claim|status` exceptés). Hors serveur (poste,
   tests), aucune vérification.
 - `restore.sh --replace-production` avec une sauvegarde d'avant ce rôle (non marquée) : migrations
-  puis marque `production` avant de relancer les services, refusée si la base contient de la démo.
+  puis marque `production` sur la restauration AVANT la bascule ; refusée (la base contient de la
+  démo), la production reste en place, jamais remplacée par une base que l'API refuserait.
   La chaîne vérifiée après une restauration est celle du rôle de la sauvegarde.
 
 ### Démonstration sur le serveur

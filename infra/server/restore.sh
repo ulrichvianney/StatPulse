@@ -186,6 +186,15 @@ refuse_replace() { # $1 : motif ; la restauration est retirée, la production re
 }
 [[ "$saved_role" != demo ]] || refuse_replace "sauvegarde de la démonstration : elle ne remplace jamais la base de production"
 [[ "$saved_role" != "?" ]] || refuse_replace "rôle de la sauvegarde restaurée illisible"
+if [[ "$saved_role" == - ]]; then
+  # sauvegarde d'avant le rôle des bases : sans marque, l'API et le worker refuseraient de
+  # démarrer. Migrations puis marque « production » sur la restauration, AVANT la bascule :
+  # refusée (base qui contient de la démo), la production reste en place
+  echo "== Rôle de la base restaurée : production (sauvegarde d'avant le rôle des bases)"
+  compose run --rm --no-deps -e TARGET="$staging" migrate sh -c \
+    'export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$TARGET" && alembic upgrade head && statpulse server claim --role production' ||
+    refuse_replace "la restauration ne peut pas devenir la base de production (motif ci-dessus)"
+fi
 saved_head="$(ledger_head "$staging")" || refuse_replace "journal de la sauvegarde restaurée illisible"
 read -r saved_seq saved_day <<<"$saved_head"
 if ((saved_seq == 0)); then
@@ -236,13 +245,6 @@ ALTER DATABASE "$production_db" RENAME TO "$old";
 ALTER DATABASE "$staging" RENAME TO "$production_db";
 COMMIT;
 SQL
-if [[ "$saved_role" == - ]]; then
-  # sauvegarde d'avant le rôle des bases : sans marque, l'API et le worker refuseraient de
-  # démarrer ; migrations puis marque « production » (refusée si la base contient de la démo)
-  echo "== Rôle de la base restaurée : production (sauvegarde d'avant le rôle des bases)"
-  compose run --rm --no-deps migrate
-  compose run --rm --no-deps migrate statpulse server claim --role production
-fi
 if [[ -n "$stopped" ]]; then
   # shellcheck disable=SC2086
   compose up -d $stopped

@@ -506,6 +506,20 @@ jobs:
           refused_for "no identity matched" \
             "$restore" --identity "$RUNNER_TEMP/autre.key" --latest --replace-production --yes
           [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          # sauvegarde non marquée qui contient de la démo (base simulée remplie par e2e_seed) :
+          # marque « production » refusée AVANT la bascule, la production n'est pas touchée
+          refused_for "données de démonstration" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          no_staging
+          # suite : sauvegarde d'une production sans démo, non marquée (d'avant le rôle des
+          # bases), la plus récente
+          psql -d postgres -c "CREATE DATABASE statpulse_sans_demo"
+          (cd "$GITHUB_WORKSPACE" && DATABASE_URL="$DB/statpulse_sans_demo" uv run alembic upgrade head)
+          cp "$STATPULSE_ROOT/release.env" "$RUNNER_TEMP/release.env.ci"
+          echo STATPULSE_DATABASE=statpulse_sans_demo >> "$STATPULSE_ROOT/release.env"
+          "$STATPULSE_ROOT/server/backup.sh" sans-demo
+          cp "$RUNNER_TEMP/release.env.ci" "$STATPULSE_ROOT/release.env"
           # lignes du journal de production écrites après la sauvegarde (copie de la chaîne
           # démo) : le remplacement les effacerait, il est refusé
           psql -d statpulse <<'SQL'
@@ -540,8 +554,10 @@ jobs:
           "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
           [[ "$(psql -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")" == 2 ]]
           no_staging
+          # base restaurée marquée « production » avant la bascule, chaîne intacte
+          [[ "$(psql -d statpulse -c "SELECT role FROM server_role")" == production ]]
           cd "$GITHUB_WORKSPACE"
-          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo
+          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify
 
       - name: Démonstration sur le serveur (ADR 0020), sauvegardes à part, remplacement refusé
         run: |
