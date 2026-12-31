@@ -13,6 +13,7 @@ import math
 from datetime import UTC, datetime
 from typing import Any
 
+import numpy as np
 from engine_db_support import load_reference
 from engine_support import Synthetic
 from sqlalchemy import bindparam, select, text
@@ -65,6 +66,16 @@ def test_special_floats_are_written_as_postgresql_returns_them() -> None:
     assert canonical_json(1.7976931348623157e308) == "17976931348623157" + "0" * 292
     assert canonical_json([-1e16]) == "[-10000000000000000]"
     assert canonical_json({"a": (-0.0, 2.5)}) == '{"a":[0.0,2.5]}'
+    # numpy.float64 (sous-classe de float) arrive aussi jusqu'ici
+    assert canonical_json([np.float64(-0.0), np.float64(1e16)]) == "[0.0,10000000000000000]"
+    assert canonical_json(np.float64(0.25)) == "0.25"
+
+
+def test_non_text_keys_are_sorted_as_text() -> None:
+    """JSONB rend des clés textuelles, triées comme du texte."""
+    assert canonical_json({1: "a", 10: "b", 2: "c"}) == '{"1":"a","10":"b","2":"c"}'
+    assert canonical_json({True: 1, None: 2, 0.5: 3}) == '{"0.5":3,"null":2,"true":1}'
+    assert canonical_json({-0.0: 1}) == json.dumps({-0.0: 1}).replace(" ", "")
 
 
 async def test_postgresql_jsonb_keeps_values_and_hash(migrated: tuple[AsyncEngine, str]) -> None:
@@ -72,6 +83,9 @@ async def test_postgresql_jsonb_keeps_values_and_hash(migrated: tuple[AsyncEngin
     stmt = text("SELECT CAST(:v AS jsonb) AS v").bindparams(bindparam("v", type_=JSONB))
     async with engine.connect() as conn:
         back = (await conn.execute(stmt.columns(v=JSONB), {"v": TRICKY})).scalar_one()
+        keyed = {1: "a", 10: "b", 2: "c", -0.0: "d"}
+        keys = (await conn.execute(stmt.columns(v=JSONB), {"v": keyed})).scalar_one()
+    assert canonical_hash(keys) == canonical_hash(keyed)
     assert canonical_hash(back) == canonical_hash(TRICKY)
     assert canonical_json(back) == canonical_json(TRICKY)
     # mêmes flottants au bit près, sauf le signe de zéro que `numeric` ne garde pas (un grand
