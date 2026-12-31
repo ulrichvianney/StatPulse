@@ -6,6 +6,7 @@
 | Réponses aux questionnaires (classification d'âge, sécurité des données Google, confidentialité Apple) | [`questionnaires.md`](questionnaires.md) |
 | Captures d'écran à produire et icône définitive | [`captures.md`](captures.md) |
 | Revue d'accessibilité (lecteurs d'écran, texte agrandi) | [`accessibilite.md`](accessibilite.md) |
+| Liste de contrôle VoiceOver, sur iPhone après le renouvellement de l'adhésion Apple | [`voiceover.md`](voiceover.md) |
 
 ## Pré-revue automatique
 

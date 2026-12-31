@@ -108,7 +108,7 @@ Les tests Jest de l'app vérifient :
     d'un libellé de champ ne pose plus le focus : il faut toucher le champ. Sous iOS, un choix de
     pays n'expose plus son code aux parcours Maestro : y viser `country-SN` (à reprendre avec
     l'iPhone, #80).
-- **VoiceOver et tailles de texte d'accessibilité iOS** (jusqu'à environ ×3) sur iPhone, avec le client de développement iPhone (#80), dont la lecture des onglets du bas (« Matchs, onglet 1 sur 3, bouton ») et la loupe à l'appui long.
+- **VoiceOver et tailles de texte d'accessibilité iOS** (jusqu'à environ ×3) sur iPhone, après le renouvellement de l'adhésion Apple, avec la liste de contrôle `voiceover.md` (#80), dont la lecture des onglets du bas (« Matchs, onglet 1 sur 3, bouton ») et la loupe à l'appui long.
 - **Contrastes** : non mesurés dans cette revue. À contrôler sur les textes atténués (`text-faint`) et les tranches de calibration estompées.
 - **Hors accessibilité, relevé en passant** :
   - les libellés « {n} issues », « {n} matchs »… n'ont pas de singulier (« 1 issues ») ;

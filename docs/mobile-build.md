@@ -175,6 +175,175 @@ fait dans des comptes gratuits ; aucun fichier ni aucune clé ne passe par le d�
 En local (`npx expo run:android`), `GOOGLE_SERVICES_JSON` peut pointer directement sur le
 fichier ; sans elle, l'app se construit sans FCM et ne reçoit pas de jeton de notification.
 
+## iPhone, après le renouvellement de l'adhésion Apple
+
+L'adhésion Apple Developer n'est pas active : rien n'est créé chez Apple ni dans App Store Connect
+avant son renouvellement. Tout ce qui se prépare sans compte est prêt, et les étapes ci-dessous se
+reprennent dans `docs/exploitation/lancement.md`, juste après le renouvellement. Chaque commande
+`eas` se lance depuis `apps/mobile`, dans la copie propre de « Premiers pas EAS », par le
+titulaire des comptes. EAS demande lui-même l'identifiant Apple, le mot de passe et le code de
+validation, et crée les certificats et les profils. Aucune clé ne passe par le dépôt.
+
+### Prêt sans compte (vérifié le 31/12/2026)
+
+Configuration résolue en local par `npx expo config --type introspect`, pour chaque variante
+(`APP_VARIANT`) :
+
+| Variante (profil EAS) | Identifiant | Notifications (APNs) | Réseau |
+|---|---|---|---|
+| `development` (`development-device`) | `app.statpulseafro.mobile.dev` | `development` | HTTP accepté (Metro) |
+| `preview` | `app.statpulseafro.mobile.preview` | `production` | HTTPS seulement |
+| `production` | `app.statpulseafro.mobile` | `production` | HTTPS seulement |
+
+- Les trois variantes déclarent Sign in with Apple (`com.apple.developer.applesignin`) et
+  `ITSAppUsesNonExemptEncryption = false` : TestFlight ne pose pas la question du chiffrement.
+- Textes d'autorisation : photos (pièce jointe d'un avis), appareil photo et Face ID (exigés par
+  `expo-image-picker` et `expo-secure-store`, jamais demandés), réseau local (client de
+  développement). `pnpm store:prereview` les contrôle sur la variante production.
+- Le manifeste de confidentialité (`PrivacyInfo.xcprivacy`) n'est pas généré sous Windows
+  (`expo prebuild` refuse iOS) : React Native l'assemble au `pod install`, sur les Mac d'EAS, à
+  partir des manifestes des bibliothèques. Le lire dans l'archive de la première build
+  (`NSPrivacyTracking` à `false`, aucun domaine de suivi).
+- `eas.json` n'a pas besoin de changer. `preview` est une distribution interne (ad hoc) sur iOS.
+  `production` sert à TestFlight et à l'App Store, avec un numéro de build incrémenté à distance.
+  L'identifiant App Store Connect (`ascAppId`), public, s'ajoute à `submit.production.ios` par une
+  PR une fois la fiche créée (étape 5) : `eas submit` ne le demande plus ensuite.
+
+### API utilisée par l'iPhone
+
+- Étapes 1 à 4 : l'API de la répétition (tunnel ngrok de `docs/exploitation/repetition.md`,
+  section 9), ou le serveur une fois déployé.
+- Étapes 5 à 8 : le serveur, `https://api.[DOMAINE]`, avec `APP_ENV=beta` : les achats de
+  TestFlight sont des événements RevenueCat `SANDBOX`, ignorés seulement en `production`. Les
+  produits de l'App Store sont liés à l'identifiant `app.statpulseafro.mobile`, donc à la
+  variante production : une build `.preview` ou `.dev` ne les voit pas.
+
+Côté API, `APPLE_CLIENT_IDS` (`.env`) liste les identifiants dont la connexion Apple est acceptée.
+Répétition, puis relance de l'API :
+
+```bash
+infra/rehearsal/rehearsal.sh vps sed -i 's/^APPLE_CLIENT_IDS=.*/APPLE_CLIENT_IDS=app.statpulseafro.mobile,app.statpulseafro.mobile.preview,app.statpulseafro.mobile.dev/' .env
+infra/rehearsal/rehearsal.sh vps server/compose.sh up -d --no-deps --wait api
+```
+
+Sur le serveur, même ligne dans `/opt/statpulse/.env` (variantes de test retirées au lancement
+public), puis `server/compose.sh up -d --no-deps --wait api`.
+
+### Étapes
+
+0. **Renouveler l'adhésion** (developer.apple.com > Compte > Adhésion). Coût : 99 USD par an,
+   ou le prix local affiché par Apple. Résultat : statut « Actif ». Un compte tout juste
+   renouvelé peut mettre 24 à 72 h à accepter un nouvel appareil. Retour arrière : aucun
+   (non remboursé).
+1. **Client de développement sur l'iPhone** : section « Client de développement sur iPhone »
+   ci-dessous (enregistrement par `eas device:create`, puis
+   `eas build --profile development-device --platform ios`). Le premier build crée l'identifiant
+   `.dev` sur le compte Apple, avec les capacités Sign in with Apple et notifications. Résultat :
+   l'app se charge depuis Metro. Retour arrière : supprimer l'app de l'iPhone.
+2. **Build `preview` en distribution interne.** Il faut `EXPO_PUBLIC_API_URL` en HTTPS dans
+   l'environnement EAS `preview` (déjà créé pour Android, section 9 de `repetition.md`) :
+
+   ```powershell
+   eas build --profile preview --platform ios
+   ```
+
+   EAS propose les appareils enregistrés : cocher l'iPhone. Résultat : un lien d'installation ;
+   l'app « StatPulse (preview) » s'installe à côté du client de développement. Un iPhone ajouté
+   plus tard exige un nouveau build. Retour arrière : supprimer l'app.
+3. **Sign in with Apple.** Pas de clé ni de « Services ID » pour la connexion depuis l'app : le
+   jeton d'Apple porte l'identifiant de l'app, vérifié par l'API (`APPLE_CLIENT_IDS`). Dans
+   l'app : Compte > « Continuer avec Apple ». Résultat : la feuille d'Apple, puis « Encore une
+   étape » (date de naissance, pays) à la première connexion, puis « Connecté : … (Apple) ».
+   Apple ne donne l'adresse e-mail (réelle ou masquée) qu'à la première connexion. Retour
+   arrière : Réglages > [votre nom] > Connexion et sécurité > Se connecter avec Apple >
+   StatPulse (preview) > Arrêter d'utiliser, puis « Supprimer mon compte » dans l'app.
+4. **Notifications (clé APNs).**
+
+   ```powershell
+   $env:EXPO_PUBLIC_API_URL="https://<api>"   # eas credentials ne charge pas les variables d'EAS
+   eas credentials -p ios
+   # profil preview > Push Notifications: Manage your Apple Push Notifications Key > Set up a new key
+   ```
+
+   EAS crée la clé avec la connexion Apple et la garde. Une seule clé sert à toutes les apps du
+   compte, en développement comme en production. Apple en limite le nombre par compte. L'essai
+   est celui de `repetition.md`, section 9, avec l'iPhone à la place du téléphone Android :
+   activer « Analyses du lendemain publiées », accepter l'autorisation, puis placer l'heure
+   pilotée avant 18:00 UTC la veille d'un jour de matchs. Résultat : la notification arrive
+   quelques minutes après 18:00 ; l'appuyer ouvre l'app. Retour arrière : révoquer la clé
+   (developer.apple.com > Certificates, Identifiers & Profiles > Keys), puis la retirer
+   d'EAS (`eas credentials -p ios`).
+5. **Fiche App Store Connect** (appstoreconnect.apple.com > Apps > « + » > Nouvelle app) :
+   plateforme iOS, nom retenu (« StatPulse » peut être déjà pris), langue principale français,
+   identifiant de lot `app.statpulseafro.mobile`, SKU `statpulse`. L'identifiant de lot doit
+   exister : sinon, lancer d'abord la build de l'étape 8, qui l'enregistre. Signer aussi l'accord
+   « Apps payantes » (Accords, taxes et banque), sans lequel aucun abonnement ne s'affiche, même
+   en bac à sable. Noter l'identifiant Apple de la fiche (Informations sur l'app) pour `ascAppId`.
+   Résultat : une fiche vide, rien de publié. Retour arrière : la fiche se retire de la vente,
+   mais son nom et son identifiant de lot restent pris.
+6. **Abonnements dans App Store Connect** (fiche > Abonnements) : un groupe « StatPulse VIP »,
+   trois abonnements à renouvellement automatique (une semaine, un mois, un an), par exemple
+   `vip_weekly`, `vip_monthly` et `vip_annual`. Les mêmes identifiants servent ensuite dans
+   Google Play. Prix par pays de lancement, nom et description en français et en anglais, et une
+   capture de l'écran VIP pour la revue, jusqu'à l'état « Prêt à soumettre ». Résultat : trois
+   produits visibles par RevenueCat. Retour arrière : un produit jamais soumis se supprime ;
+   son identifiant ne se réutilise pas.
+7. **RevenueCat, côté Apple** (app.revenuecat.com, projet StatPulse) :
+   - Apps > « + » > App Store : identifiant `app.statpulseafro.mobile` ; clé d'achats intégrés
+     (App Store Connect > Utilisateurs et accès > Intégrations > Achats intégrés, fichier `.p8`,
+     téléchargé une seule fois) : la donner directement à RevenueCat, avec son identifiant et
+     celui de l'émetteur ;
+   - notifications du serveur App Store : l'URL fournie par RevenueCat, à coller dans la fiche
+     (Informations sur l'app > Notifications du serveur App Store, version 2, production et bac à
+     sable) ;
+   - produits importés, rattachés à l'accès `vip` (`REVENUECAT_VIP_ENTITLEMENT`, `vip` par
+     défaut), et offre courante avec les paquets Weekly, Monthly et Annual ; l'app choisit les
+     formules par type de paquet ;
+   - webhook (Integrations > Webhooks) : `https://api.[DOMAINE]/v1/webhooks/revenuecat`, en-tête
+     d'autorisation égal à `REVENUECAT_WEBHOOK_SECRET` du `.env` du serveur, à recopier soi-même ;
+   - clé SDK publique iOS (`appl_…`) dans l'environnement EAS `production` :
+
+     ```powershell
+     eas env:create --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value <clé publique> --environment production --visibility plaintext
+     ```
+
+   Résultat : l'offre courante liste les trois formules. Retour arrière : supprimer le webhook
+   et l'app App Store dans RevenueCat ; révoquer la clé d'achats intégrés dans App Store Connect.
+8. **TestFlight en test interne.** Il faut `EXPO_PUBLIC_API_URL=https://api.[DOMAINE]` dans
+   l'environnement EAS `production` :
+
+   ```powershell
+   eas build --profile production --platform ios
+   eas submit --profile production --platform ios --latest
+   ```
+
+   App Store Connect traite la build (de 10 à 30 minutes), puis TestFlight > Test interne : créer
+   un groupe, s'y ajouter, et cocher la build. Sur l'iPhone : app TestFlight, puis
+   « Installer ». Résultat : « StatPulse » installée depuis TestFlight, qui joint le serveur.
+   Retour arrière : TestFlight > la build > Expirer la build.
+9. **Achats en bac à sable** sur la build TestFlight : un achat TestFlight passe par le bac à
+   sable d'Apple, sans débit. Il se fait avec le compte Apple de l'iPhone ; un compte testeur
+   « Sandbox » (App Store Connect > Utilisateurs et accès > Sandbox) ne sert qu'aux builds hors
+   TestFlight. Parcours : créer un compte dans l'app > VIP > « Continuer · Mensuel » > confirmer.
+   Résultat : « Achat enregistré. Vérification de l'abonnement par notre serveur… », puis
+   « Votre abonnement VIP est actif. » ; Compte affiche « VIP actif ». Le VIP vient du webhook
+   reçu par l'API (table `revenuecat_events` du serveur), jamais de l'app. Puis :
+   - **restauration** : se déconnecter, se reconnecter sur le même compte de l'app, VIP >
+     « Restaurer mes achats » : « Achats restaurés. » ;
+   - **résiliation** : Réglages > [votre nom] > Abonnements > StatPulse > Annuler l'abonnement.
+     Le VIP reste jusqu'à l'échéance, puis l'expiration arrive par webhook. Les durées sont
+     accélérées en bac à sable et sur TestFlight (voir la documentation d'Apple sur le
+     renouvellement en test) ;
+   - en `APP_ENV=production` (lancement public), ce même achat est ignoré par l'API : c'est
+     voulu.
+
+   Retour arrière : annuler l'abonnement ; aucun montant réel n'est débité.
+10. **VoiceOver** sur la build TestFlight : `docs/stores/voiceover.md`, puis corrections et
+    nouvelle build si un parcours est bloqué.
+
+Les points de « Achats sans store » qui restent à vérifier chez Apple (champs réels des
+webhooks, `TRANSFER`, prix affichés) se contrôlent pendant l'étape 9.
+
 ## Client de développement sur iPhone
 
 L'app ne s'ouvre pas dans Expo Go : elle embarque des modules natifs (client de développement,
