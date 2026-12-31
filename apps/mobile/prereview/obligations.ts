@@ -17,6 +17,8 @@ export type Sources = {
   webPages: readonly string[];
   /** fiches des stores : « apple/fr-FR/description » → texte */
   listings: Record<string, string>;
+  /** docs/stores/questionnaires.md (absent : non lu) */
+  questionnaires?: string;
 };
 
 const ACCOUNT = "src/app/(tabs)/account.tsx";
@@ -58,6 +60,7 @@ export function checkObligations(s: Sources): Findings {
     "suppression du compte sur le site, sans l'app (/account-deletion, exigée par Google)",
   );
 
+  const hosts = new Set<string>();
   for (const lang of ["fr", "en"] as const) {
     const t = s.app[lang];
     f.check(ADULT.test(get(t, "account.adultNotice")), `inscription : mention 18+ (${lang})`);
@@ -71,18 +74,23 @@ export function checkObligations(s: Sources): Findings {
     }
     const support = s.listings[`apple/${LANGS[lang]}/support_url`]?.trim();
     const supportHost = siteHost(support, `/${lang}/support`);
-    f.check(supportHost !== null, `URL d'assistance Apple (${lang}) : ${support ?? "absente"}`);
+    f.check(
+      supportHost !== null,
+      `URL d'assistance Apple (${lang}) : ${support ?? "absente"} (attendu : https://<domaine en minuscules>/${lang}/support)`,
+    );
     const privacy = s.listings[`apple/${LANGS[lang]}/privacy_url`]?.trim();
     const privacyHost = siteHost(privacy, `/${lang}/legal/privacy`);
-    f.check(privacyHost !== null, `URL de confidentialité Apple (${lang}) : ${privacy ?? "absente"}`);
     f.check(
-      supportHost === null || supportHost === privacyHost,
-      `URL d'assistance et de confidentialité Apple (${lang}) sur le même domaine`,
+      privacyHost !== null,
+      `URL de confidentialité Apple (${lang}) : ${privacy ?? "absente"} (attendu : https://<domaine en minuscules>/${lang}/legal/privacy)`,
     );
+    if (supportHost !== null) hosts.add(supportHost);
+    if (privacyHost !== null) hosts.add(privacyHost);
   }
+  f.check(hosts.size <= 1, `URL d'assistance et de confidentialité Apple sur un seul domaine : ${[...hosts].join(", ")}`);
   f.check(s.webPages.includes("[lang]/support/page.tsx"), "page d'assistance /support sur le site");
   f.check(s.webPages.includes("[lang]/legal/[doc]/page.tsx"), "pages légales sur le site (/legal/privacy, /legal/terms)");
-  if (Object.values(s.listings).some((text) => text.includes(PLACEHOLDER))) {
+  if ([...Object.values(s.listings), s.questionnaires ?? ""].some((text) => text.includes(PLACEHOLDER))) {
     f.warn(
       "[DOMAINE] reste à remplacer par le domaine dans les fiches et les questionnaires, une fois le domaine acheté",
     );
