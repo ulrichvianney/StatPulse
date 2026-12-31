@@ -1,6 +1,8 @@
 // Connexion Apple (iOS) et Google. Chaque bouton n'apparaît que si le fournisseur est configuré :
 // identifiants clients publics (non secrets) dans `EXPO_PUBLIC_GOOGLE_*_CLIENT_ID`. Le jeton
-// d'identité est vérifié par le serveur (`/v1/auth/apple`, `/v1/auth/google`).
+// d'identité est vérifié par le serveur (`/v1/auth/apple`, `/v1/auth/google`). Pour Apple, le
+// code d'autorisation part avec lui : le serveur l'échange contre le jeton qu'il révoque à la
+// suppression du compte (exigence d'Apple).
 import * as AppleAuthentication from "expo-apple-authentication";
 import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
@@ -12,7 +14,7 @@ import { useMessages } from "@/stores/locale";
 
 WebBrowser.maybeCompleteAuthSession();
 
-export type SocialPending = { provider: "apple" | "google"; idToken: string };
+export type SocialPending = { provider: "apple" | "google"; idToken: string; authorizationCode?: string };
 
 type Props = {
   locale: Locale;
@@ -29,11 +31,18 @@ const GOOGLE = {
 };
 const googleConfigured = Platform.OS === "ios" ? Boolean(GOOGLE.iosClientId) : Boolean(GOOGLE.androidClientId);
 
-async function exchange(provider: "apple" | "google", idToken: string, props: Props) {
-  const path = provider === "apple" ? "/v1/auth/apple" : "/v1/auth/google";
-  const { data, error } = await api.POST(path, { body: { id_token: idToken, locale: props.locale } });
+export function socialBody(pending: SocialPending) {
+  return {
+    id_token: pending.idToken,
+    ...(pending.authorizationCode ? { authorization_code: pending.authorizationCode } : {}),
+  };
+}
+
+async function exchange(pending: SocialPending, props: Props) {
+  const path = pending.provider === "apple" ? "/v1/auth/apple" : "/v1/auth/google";
+  const { data, error } = await api.POST(path, { body: { ...socialBody(pending), locale: props.locale } });
   if (data) await props.onTokens(data);
-  else if (props.needsProfile(error)) props.onProfileRequired({ provider, idToken });
+  else if (props.needsProfile(error)) props.onProfileRequired(pending);
   else props.onError();
 }
 
@@ -55,7 +64,15 @@ export function SocialButtons(props: Props) {
               const credential = await AppleAuthentication.signInAsync({
                 requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
               });
-              if (credential.identityToken) await exchange("apple", credential.identityToken, props);
+              if (credential.identityToken)
+                await exchange(
+                  {
+                    provider: "apple",
+                    idToken: credential.identityToken,
+                    authorizationCode: credential.authorizationCode ?? undefined,
+                  },
+                  props,
+                );
             } catch (e) {
               if ((e as { code?: string }).code !== "ERR_REQUEST_CANCELED") props.onError();
             }
@@ -73,7 +90,7 @@ function GoogleButton(props: Props) {
   useEffect(() => {
     if (response?.type !== "success") return;
     const idToken = response.params.id_token;
-    if (idToken) exchange("google", idToken, props).catch(props.onError);
+    if (idToken) exchange({ provider: "google", idToken }, props).catch(props.onError);
     else props.onError();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule fois par réponse
   }, [response]);
