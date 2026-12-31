@@ -7,12 +7,12 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Any
 
-from celery.signals import worker_ready
+from celery.signals import worker_init, worker_ready
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from statpulse_core import demo
+from statpulse_core import demo, server_role
 from statpulse_core.db import create_engine, create_session_factory
-from statpulse_core.settings import get_settings
+from statpulse_core.settings import Settings, get_settings
 from statpulse_engine import demo_ops, service
 from statpulse_ingest import ledger_publication, sync
 from statpulse_ingest.jobs import track_job
@@ -335,6 +335,36 @@ def catch_up() -> dict[str, Any]:
 
 def should_catch_up(settings: Any) -> bool:
     return bool(settings.statpulse_beat_enabled) and settings.statpulse_mode == "normal"
+
+
+def check_server_role(settings: Settings | None = None) -> None:
+    """Serveur (production ou démo) : la base doit porter le rôle de cette pile
+    (docs/adr/0020). Sans effet ailleurs."""
+    settings = settings or get_settings()
+    role = settings.server_role
+    if role is None:
+        return
+
+    async def main() -> None:
+        engine = create_engine(settings)
+        try:
+            await server_role.ensure(engine, role)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(main())
+
+
+@worker_init.connect
+def _check_server_role_on_start(**_: Any) -> None:
+    """Avant les processus et Beat : une pile démo branchée sur la base de production (ou
+    l'inverse) ne lance aucune tâche. SystemExit traverse les signaux de Celery, qui ne
+    rattrapent que les Exception."""
+    try:
+        check_server_role()
+    except Exception as exc:
+        log.critical("worker arrêté : rôle de la base non vérifié : %s", exc)
+        raise SystemExit(1) from exc
 
 
 @worker_ready.connect

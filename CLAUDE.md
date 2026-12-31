@@ -114,7 +114,10 @@ Outils : pnpm + Turborepo (TypeScript), uv workspace (Python 3.12).
   jamais `datetime.now()`, sauf ingestion et quota fournisseur (heure réelle)
 - Production : `infra/compose.prod.yml` et `infra/server/` (durcissement `bootstrap.sh`,
   `deploy.sh`, sauvegardes chiffrées `backup.sh` / `restore.sh`), déploiement par tag `v*` sur
-  `main` (`.github/workflows/deploy.yml`), `STATPULSE_MODE=production` (démo refusée),
+  `main` (`.github/workflows/deploy.yml`), mode choisi par `STATPULSE_SERVER_MODE` du `.env`
+  (`production`, démo refusée ; ou `demo` sur sa propre base, puis bascule par
+  `server/switch-to-production.sh` ; rôle de la base `statpulse server claim|status`, voir
+  `docs/adr/0020-demonstration-sur-le-serveur.md`),
   surveillance `statpulse.watchdog` (`docs/adr/0015-production-sur-un-vps.md`, procédure
   `docs/exploitation/production.md`). Aucune commande sur le serveur depuis l'agent : scripts
   et procédures seulement. Sans Docker en local, images et sauvegarde/restauration sont

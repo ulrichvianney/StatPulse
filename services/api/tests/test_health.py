@@ -57,3 +57,27 @@ def test_demo_is_refused_in_production() -> None:
     app = main.create_app(mode="demo", store=None, settings=production)
     with pytest.raises(RuntimeError, match="mode démo désactivé"), TestClient(app):
         pass
+
+
+def test_server_api_refuses_a_base_of_the_other_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pile du serveur (docs/adr/0020) : l'API vérifie au démarrage le rôle de la base (une
+    pile démo ne démarre pas sur la base de production) ; hors serveur, aucune vérification."""
+    from statpulse_core import server_role
+
+    seen: list[str | None] = []
+
+    async def wrong_base(engine: object, role: str | None) -> None:
+        seen.append(role)
+        if role is not None:
+            raise server_role.RoleError("cette base est celle de la production")
+
+    monkeypatch.setattr(server_role, "ensure", wrong_base)
+    url = "postgresql+asyncpg://u:p@127.0.0.1:1/x"
+    demo = Settings(_env_file=None, database_url=url, statpulse_mode="demo", statpulse_server=True)  # type: ignore[call-arg]
+    app = main.create_app(settings=demo)
+    with pytest.raises(RuntimeError, match="celle de la production"), TestClient(app):
+        pass
+    local = Settings(_env_file=None, database_url=url)  # type: ignore[call-arg]
+    with TestClient(main.create_app(settings=local)) as client:
+        assert client.get("/health").status_code == 503
+    assert seen == ["demo", None]

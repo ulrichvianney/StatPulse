@@ -82,7 +82,13 @@ EXAMPLE_BEAT_SCHEDULE = {
 def beat_schedule(settings: Settings) -> dict[str, dict[str, Any]]:
     """Vide tant que `STATPULSE_BEAT_ENABLED` n'est pas vrai (activable par configuration), sauf
     la surveillance et la purge des avis sur le serveur de production
-    (`STATPULSE_MODE=production`)."""
+    (`STATPULSE_MODE=production`).
+
+    Démonstration sur le serveur (docs/adr/0020) : planning démo et surveillance, quel que soit
+    `STATPULSE_BEAT_ENABLED`, qui reste à false dans le .env jusqu'à la reprise de l'historique
+    en production. Le tick est sans effet tant que `statpulse demo start` n'a pas été lancé."""
+    if settings.server_role == "demo":
+        return {**DEMO_SCHEDULE, **WATCHDOG_SCHEDULE}
     if not settings.statpulse_beat_enabled:
         return {**WATCHDOG_SCHEDULE, **RETENTION_SCHEDULE} if settings.statpulse_production else {}
     if settings.statpulse_mode == "demo":

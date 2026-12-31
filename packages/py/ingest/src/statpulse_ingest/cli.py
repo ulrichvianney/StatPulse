@@ -13,7 +13,7 @@ import typer
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from statpulse_core import admin_accounts, demo, reference
+from statpulse_core import admin_accounts, demo, reference, server_role
 from statpulse_core.clock import Mode, SystemClock, set_clock, shift_real_time
 from statpulse_core.db import create_engine, create_session_factory
 from statpulse_core.settings import get_settings
@@ -59,6 +59,8 @@ admin_app = typer.Typer(help="Comptes du back-office (créés ici uniquement, TO
 app.add_typer(admin_app, name="admin")
 logos_app = typer.Typer(help="Logos des équipes (téléchargés une fois, servis par l'API).")
 app.add_typer(logos_app, name="logos")
+server_app = typer.Typer(help="Rôle de la base sur le serveur : production ou démo (ADR 0020).")
+app.add_typer(server_app, name="server")
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -69,10 +71,13 @@ def _run[T](
     *,
     clock: bool = True,
     piloted: bool = True,
+    role_check: bool = True,
 ) -> T:
     """Exécute `job` sur la chaîne `mode` (défaut : STATPULSE_MODE) avec l'horloge de ce mode.
 
-    `piloted=False` : heure du système même pendant la répétition (comptes du back-office)."""
+    `piloted=False` : heure du système même pendant la répétition (comptes du back-office).
+    Sur le serveur, la base doit porter le rôle de la pile (docs/adr/0020), comme pour l'API et
+    le worker ; `role_check=False` pour les commandes qui l'écrivent ou ne font que lire."""
 
     async def main() -> T:
         settings = get_settings()
@@ -86,6 +91,12 @@ def _run[T](
         engine = create_engine(mode=chosen)
         sessions = create_session_factory(engine)
         try:
+            if role_check:
+                try:
+                    await server_role.ensure(engine, settings.server_role)
+                except server_role.RoleError as exc:
+                    typer.echo(f"Rôle de la base : {exc}", err=True)
+                    raise typer.Exit(2) from exc
             if clock:
                 async with sessions() as session:
                     try:
@@ -613,7 +624,7 @@ def ledger_verify(
     broken = False
     modes: list[Mode] = ["normal", "demo"] if chain == "both" else [chain]  # type: ignore[list-item]
     for mode in modes:
-        report = _run(job, mode, clock=False)
+        report = _run(job, mode, clock=False, role_check=False)  # lecture seule
         label = CHAIN_LABEL[mode]
         if report.ok:
             typer.echo(
@@ -812,6 +823,75 @@ def demo_reset(
         return await demo_ops.reset(sessions)
 
     typer.echo(f"Chaîne démo vidée (schéma {_run(job, 'demo', clock=False)}).")
+
+
+# --------------------------------------------------------------------------- serveur
+
+
+@server_app.command("claim")
+def server_claim(
+    role: Annotated[str, typer.Option("--role", help="production | demo")],
+) -> None:
+    """Marque la base pour la production ou la démo (server/deploy.sh, après les migrations)."""
+    if role not in server_role.ROLES:
+        typer.echo("--role doit valoir production ou demo.", err=True)
+        raise typer.Exit(2)
+    expected = get_settings().server_role
+    if expected is not None and expected != role:
+        typer.echo(f"pile de {server_role.LABEL[expected]} : --role {role} refusé.", err=True)
+        raise typer.Exit(2)
+
+    async def job(sessions: Sessions) -> bool:
+        async with sessions() as session, session.begin():
+            return await server_role.claim(session, role)
+
+    try:
+        written = _run(job, "normal", clock=False, piloted=False, role_check=False)
+    except server_role.RoleError as exc:
+        typer.echo(f"Refusé : {exc}", err=True)
+        raise typer.Exit(1) from exc
+    label = server_role.LABEL[role]
+    typer.echo(
+        f"Base marquée pour la {label}." if written else f"Base de la {label} (déjà marquée)."
+    )
+
+
+@server_app.command("status")
+def server_status(
+    expect: Annotated[
+        str | None,
+        typer.Option("--expect", help="production | demo : code 1 si la base ne correspond pas."),
+    ] = None,
+    no_demo_data: Annotated[
+        bool, typer.Option("--no-demo-data", help="Code 1 s'il reste une donnée de démonstration.")
+    ] = False,
+) -> None:
+    """Rôle de la base et ce qu'elle contient (bascule de la démo vers la production)."""
+    if expect is not None and expect not in server_role.ROLES:
+        typer.echo("--expect doit valoir production ou demo.", err=True)
+        raise typer.Exit(2)
+
+    async def job(sessions: Sessions) -> server_role.Contents:
+        async with sessions() as session:
+            return await server_role.contents(session)
+
+    seen = _run(job, "normal", clock=False, piloted=False, role_check=False)
+    typer.echo(f"Rôle de la base        : {seen.role or 'non marquée'}")
+    typer.echo(f"Journal de production  : {seen.production_ledger} ligne(s)")
+    typer.echo(f"Comptes                : {seen.users}")
+    typer.echo(f"Données de démo        : {seen.demo_total} ligne(s)")
+    for table, count in seen.demo_rows.items():
+        if count:
+            typer.echo(f"  {table} : {count}")
+    failed = False
+    if expect is not None and seen.role != expect:
+        typer.echo(f"!! rôle attendu : {expect}", err=True)
+        failed = True
+    if no_demo_data and seen.demo_total:
+        typer.echo("!! il reste des données de démonstration", err=True)
+        failed = True
+    if failed:
+        raise typer.Exit(1)
 
 
 # --------------------------------------------------------------------------- back-office

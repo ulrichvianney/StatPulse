@@ -162,3 +162,80 @@ def test_demo_chain_is_refused_in_production(monkeypatch: pytest.MonkeyPatch) ->
     result = runner.invoke(cli.app, ["ledger", "verify"])
     assert result.exit_code == 0 and modes == ["normal"], result.output
     assert "Journal production intact" in result.output
+
+
+def test_server_commands_and_no_publication_in_demo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serveur de démonstration (docs/adr/0020) : `server claim` ne marque la base que pour le
+    rôle de la pile, `server status` signale ce qui reste de la démo, et aucun hash n'est
+    publié vers le dépôt public."""
+    from statpulse_core import server_role
+    from statpulse_core.settings import Settings
+    from statpulse_ingest import ledger_publication
+
+    demo = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        database_url="postgresql+asyncpg://u:p@127.0.0.1:1/x",
+        statpulse_mode="demo",
+        statpulse_server=True,
+        ledger_publish_repo="owner/ledger-hashes",
+        ledger_publish_token="jeton-de-test",  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(cli, "get_settings", lambda: demo)
+    result = runner.invoke(cli.app, ["server", "claim", "--role", "production"])
+    assert result.exit_code == 2 and "pile de démonstration" in result.output
+    assert runner.invoke(cli.app, ["server", "claim", "--role", "x"]).exit_code == 2
+    monkeypatch.setattr(cli, "_run", fake_run(True))
+    result = runner.invoke(cli.app, ["server", "claim", "--role", "demo"])
+    assert result.exit_code == 0 and "marquée pour la démonstration" in result.output
+
+    def refused(job: Any, *args: Any, **kwargs: Any) -> Any:
+        raise server_role.RoleError("cette base est celle de la production")
+
+    monkeypatch.setattr(cli, "_run", refused)
+    result = runner.invoke(cli.app, ["server", "claim", "--role", "demo"])
+    assert result.exit_code == 1 and "Refusé" in result.output
+
+    left = server_role.Contents("production", {"demo.prediction_ledger": 4}, 0, 2)
+    monkeypatch.setattr(cli, "_run", fake_run(left))
+    result = runner.invoke(cli.app, ["server", "status", "--expect", "production"])
+    assert result.exit_code == 0 and "demo.prediction_ledger : 4" in result.output
+    result = runner.invoke(cli.app, ["server", "status", "--no-demo-data"])
+    assert result.exit_code == 1 and "il reste des données de démonstration" in result.output
+    result = runner.invoke(cli.app, ["server", "status", "--expect", "demo"])
+    assert result.exit_code == 1 and "rôle attendu : demo" in result.output
+
+    with pytest.raises(ledger_publication.PublicationDisabled, match="démonstration"):
+        ledger_publication.build_publisher(demo)
+    import asyncio
+
+    monkeypatch.setattr(cli, "_run", lambda job, *a, **k: asyncio.run(job(None)))
+    result = runner.invoke(cli.app, ["ledger", "publish"])
+    assert result.exit_code == 2 and "démonstration" in result.output
+
+
+def test_cli_checks_the_role_of_the_base_on_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sur le serveur, une commande qui écrit refuse une base de l'autre rôle (ADR 0020), comme
+    l'API et le worker ; `server status` et `ledger verify` ne font que lire."""
+    from statpulse_core import server_role
+    from statpulse_core.settings import Settings
+
+    demo = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        database_url="postgresql+asyncpg://u:p@127.0.0.1:1/x",
+        statpulse_mode="demo",
+        statpulse_server=True,
+    )
+    from statpulse_core import db
+
+    monkeypatch.setattr(cli, "get_settings", lambda: demo)
+    monkeypatch.setattr(db, "get_settings", lambda: demo)  # moteur créé, jamais connecté
+    checked: list[str | None] = []
+
+    async def wrong_base(engine: object, role: str | None) -> None:
+        checked.append(role)
+        raise server_role.RoleError("cette base est celle de la production")
+
+    monkeypatch.setattr(server_role, "ensure", wrong_base)
+    result = runner.invoke(cli.app, ["ledger", "seal"])
+    assert result.exit_code == 2 and "celle de la production" in result.output
+    assert checked == ["demo"]

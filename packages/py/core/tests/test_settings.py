@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from statpulse_core.db import normalize_async_url
@@ -65,3 +67,36 @@ def test_replaced_provider_hosts_are_refused_in_production(monkeypatch: pytest.M
     monkeypatch.setenv("STATPULSE_MODE", "normal")
     monkeypatch.delenv("STATPULSE_REHEARSAL")
     assert Settings(_env_file=None).api_sports_base_url  # type: ignore[call-arg]
+
+
+def test_server_role_is_production_or_demo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sur le serveur (ADR 0020), le mode est démo ou production, jamais le mode normal du
+    poste ; la démo garde les achats en test (APP_ENV différent de production)."""
+    from pydantic import ValidationError
+
+    for name in ("STATPULSE_REHEARSAL", "API_SPORTS_BASE_URL", "APP_ENV", "STATPULSE_MODE"):
+        monkeypatch.delenv(name, raising=False)
+
+    def make(**values: Any) -> Settings:
+        return Settings(_env_file=None, **values)  # type: ignore[call-arg]
+
+    assert make().server_role is None
+    assert make(statpulse_mode="demo").server_role is None  # démo du poste
+    production = make(statpulse_mode="production")
+    assert production.server_role == "production" and production.statpulse_server
+    demo = make(statpulse_mode="demo", statpulse_server=True, app_env="beta")
+    assert demo.server_role == "demo" and not demo.statpulse_production
+    with pytest.raises(ValidationError, match="demo ou production"):
+        make(statpulse_server=True)
+    with pytest.raises(ValidationError, match="APP_ENV=production"):
+        make(statpulse_mode="demo", statpulse_server=True, app_env=" Production ")
+    assert make(statpulse_mode="production", app_env="production").server_role == "production"
+    # la clé API-Sports de la démonstration est réelle : vrais hôtes seulement, comme en production
+    with pytest.raises(ValidationError, match="interdits en production"):
+        make(statpulse_mode="demo", statpulse_server=True, api_sports_base_url="http://mock:8080")
+    assert make(
+        statpulse_mode="demo",
+        statpulse_server=True,
+        statpulse_rehearsal=True,
+        api_sports_base_url="http://mock:8080",
+    ).api_sports_base_url

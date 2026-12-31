@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     # paquet de l'API.
     statpulse_version: str | None = None
     statpulse_production: bool = False
+    # Pile du serveur (compose.prod.yml, docs/adr/0020) : vrai en production comme en démo sur le
+    # VPS. La base porte alors son rôle (`server_role`), vérifié au démarrage de l'API et du
+    # worker : une pile démo refuse la base de production, et inversement.
+    statpulse_server: bool = False
     statpulse_demo_start: datetime | None = None  # ex. 2025-01-15T08:00:00Z
     statpulse_demo_speed: float = 0.0  # 24 = 1 jour simulé par heure réelle ; 0 = manuel
     # API publique : requêtes par minute et par client (IP, puis compte à l'étape 2), durée
@@ -177,8 +181,22 @@ class Settings(BaseSettings):
         if isinstance(data, dict):
             mode = str(data.get("statpulse_mode") or "").strip().lower()
             if mode == "production":
-                return {**data, "statpulse_mode": "normal", "statpulse_production": True}
+                return {
+                    **data,
+                    "statpulse_mode": "normal",
+                    "statpulse_production": True,
+                    "statpulse_server": True,
+                }
         return data
+
+    @property
+    def server_role(self) -> Literal["production", "demo"] | None:
+        """Rôle de la pile du serveur (`None` hors serveur : poste, tests, répétition e2e)."""
+        if self.statpulse_production:
+            return "production"
+        if self.statpulse_server and self.statpulse_mode == "demo":
+            return "demo"
+        return None
 
     @model_validator(mode="after")
     def _no_demo_in_production(self) -> "Settings":
@@ -187,13 +205,25 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _server_is_production_or_demo(self) -> "Settings":
+        """Sur le serveur, le mode est choisi explicitement (`STATPULSE_SERVER_MODE` du .env) :
+        démo ou production, jamais le mode normal du poste. En démo, les achats restent en test :
+        `APP_ENV=production` ignorerait les achats de bac à sable (docs/adr/0015)."""
+        if self.statpulse_server and self.server_role is None:
+            raise ValueError("STATPULSE_SERVER : STATPULSE_MODE doit valoir demo ou production")
+        if self.server_role == "demo" and self.app_env.strip().lower() == "production":
+            raise ValueError("APP_ENV=production est interdit sur le serveur de démonstration")
+        return self
+
+    @model_validator(mode="after")
     def _provider_hosts_only_in_rehearsal(self) -> "Settings":
-        """En production, la clé API-Sports ne part que vers les vrais hôtes : un hôte remplacé
-        (simulateur) n'est accepté que pour la répétition locale, déclarée explicitement."""
+        """Sur le serveur (production ou démo), la clé API-Sports ne part que vers les vrais
+        hôtes : un hôte remplacé (simulateur) n'est accepté que pour la répétition locale,
+        déclarée explicitement."""
         replaced = (
             self.api_sports_base_url or self.api_sports_media_url or self.ledger_publish_api_url
         )
-        if self.statpulse_production and replaced and not self.statpulse_rehearsal:
+        if self.statpulse_server and replaced and not self.statpulse_rehearsal:
             raise ValueError(
                 "API_SPORTS_BASE_URL, API_SPORTS_MEDIA_URL et LEDGER_PUBLISH_API_URL sont interdits"
                 " en production (répétition locale seulement, avec STATPULSE_REHEARSAL=true)"

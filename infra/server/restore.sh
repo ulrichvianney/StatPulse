@@ -8,13 +8,19 @@
 #
 # Remplacement de la production, en cas de sinistre seulement : --replace-production.
 #   1. La sauvegarde est restaurée et vérifiée dans une base à part (<base>_restauration),
-#      pendant que la production tourne : une archive illisible ne touche à rien.
+#      pendant que la production tourne : une archive illisible ne touche à rien. Sauvegarde
+#      d'avant le rôle des bases (docs/adr/0020) : migrée et marquée « production » à ce stade,
+#      refus (données de démonstration) sans toucher la production.
 #   2. Refus si la production a des lignes de journal plus récentes que la sauvegarde (elles
 #      seraient effacées) ou si son journal est illisible, sauf --accept-ledger-loss. Refus
 #      aussi pendant un déploiement (verrou de deploy.sh).
 #   3. Confirmation (sauf --yes), puis bascule de quelques secondes, site, API et worker
 #      arrêtés : la production devient <base>_avant_<date> (gardée) et la restauration prend
 #      sa place.
+#
+# Serveur en démonstration (docs/adr/0020) : sauvegardes lues dans BACKUP_REMOTE/demo,
+# restauration en base de test seulement (--replace-production refusé) ; en production, une
+# sauvegarde de la démonstration ne remplace jamais la base de production.
 #
 # La clé privée age n'est lue que pendant la commande : la supprimer du serveur juste après.
 # Vérifications : nombre de lignes des tables clés et `statpulse ledger verify` sur la base
@@ -56,6 +62,15 @@ query() { # $1 : base ; requête SQL sur l'entrée standard ; valeurs brutes
 production_db="$(compose exec -T postgres printenv POSTGRES_DB)" \
   || die "PostgreSQL ne répond pas (server/compose.sh up -d postgres)"
 [[ "$production_db" =~ ^[a-z_][a-z0-9_]{0,39}$ ]] || die "POSTGRES_DB inattendu : $production_db"
+mode=""
+if [[ -f release.env ]]; then
+  mode="$(load_env release.env && printf '%s' "${SERVER_MODE:-}")" || die "release.env illisible"
+fi
+chain=normal
+if [[ "$mode" == demo ]]; then
+  chain=demo
+  [[ -z "$replace" ]] || die "serveur de démonstration : --replace-production est réservé à la production (la démo se remet à zéro avec statpulse demo reset)"
+fi
 if [[ -n "$replace" ]]; then
   # verrou de deploy.sh, gardé jusqu'à la fin : aucun déploiement ne relance les services
   # pendant la bascule
@@ -69,7 +84,7 @@ else
   [[ "$target" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "nom de base invalide : $target"
   [[ "$target" != "$production_db" ]] || die "la base de production se remplace avec --replace-production"
   case "$target" in
-    postgres | template0 | template1 | "${production_db}_restauration" | "${production_db}_avant_"*)
+    postgres | template0 | template1 | "${production_db}_demo" | "${production_db}_restauration" | "${production_db}_avant_"*)
       die "base réservée : $target" ;;
   esac
   staging="$target"
@@ -93,12 +108,14 @@ if [[ -n "$file" && -f "$file" ]]; then
 else
   load_env backup.env
   [[ -n "${BACKUP_REMOTE:-}" ]] || die "BACKUP_REMOTE absent de backup.env"
+  remote="${BACKUP_REMOTE%/}"
+  if [[ "$mode" == demo ]]; then remote="$remote/demo"; fi # dossier du mode en service
   if [[ -n "$latest" ]]; then
-    file="$(rclone lsf "$BACKUP_REMOTE" --max-depth 1 --include "statpulse-*.dump.age" | sort | tail -n 1)"
-    [[ -n "$file" ]] || die "aucune sauvegarde sur $BACKUP_REMOTE"
+    file="$(rclone lsf "$remote" --max-depth 1 --include "statpulse-*.dump.age" | sort | tail -n 1)"
+    [[ -n "$file" ]] || die "aucune sauvegarde sur $remote"
   fi
   [[ "$file" =~ ^statpulse-[0-9TZ]+-[A-Za-z0-9._-]+\.dump\.age$ ]] || die "nom de sauvegarde invalide : $file"
-  rclone copyto "$BACKUP_REMOTE/$file" "$work/$file"
+  rclone copyto "$remote/$file" "$work/$file"
   archive="$work/$file"
 fi
 echo "== Sauvegarde : $(basename "$archive") -> base $staging"
@@ -107,6 +124,16 @@ in_pg "$staging" 'dropdb --if-exists --force -U "$POSTGRES_USER" "$DB" && create
 age -d -i "$identity" "$archive" \
   | in_pg "$staging" 'pg_restore -U "$POSTGRES_USER" -d "$DB" --no-owner --exit-on-error'
 
+# rôle de la base sauvegardée (docs/adr/0020) ; « - » : sauvegarde d'avant le rôle des bases.
+# Il choisit la chaîne vérifiée : une sauvegarde de la démonstration restaurée sur le serveur de
+# production (consultation en base de test) voit sa chaîne démo vérifiée, pas une chaîne vide.
+saved_role="$(query "$staging" <<<"SELECT CASE WHEN to_regclass('public.server_role') IS NULL THEN '-'
+  ELSE coalesce((SELECT role FROM public.server_role WHERE id = 1), '-') END")" || saved_role="?"
+case "$saved_role" in
+  demo) chain=demo ;;
+  production) chain=normal ;;
+esac
+
 echo "== Lignes restaurées"
 query "$staging" <<'SQL'
 SELECT 'users', count(*) FROM users
@@ -114,11 +141,20 @@ UNION ALL SELECT 'fixtures', count(*) FROM fixtures
 UNION ALL SELECT 'prediction_ledger', count(*) FROM prediction_ledger
 UNION ALL SELECT 'ledger_daily_hashes', count(*) FROM ledger_daily_hashes;
 SQL
+if [[ "$chain" == demo ]]; then
+  query "$staging" <<'SQL'
+SELECT 'demo.prediction_ledger', count(*) FROM demo.prediction_ledger
+UNION ALL SELECT 'demo.ledger_daily_hashes', count(*) FROM demo.ledger_daily_hashes;
+SQL
+fi
+echo "rôle de la base : $saved_role"
 
 if [[ -n "$verify" ]]; then
   echo "== Vérification de la chaîne du journal"
-  compose run --rm --no-deps -e TARGET="$staging" migrate sh -c \
-    'DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$TARGET" statpulse ledger verify --chain normal'
+  # mode de la chaîne vérifiée, hors des gardes du serveur (lecture seule, base de restauration)
+  compose run --rm --no-deps -e TARGET="$staging" -e CHAIN="$chain" -e STATPULSE_MODE="$chain" \
+    -e STATPULSE_SERVER=false -e STATPULSE_REHEARSAL_CLOCK= migrate sh -c \
+    'DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$TARGET" statpulse ledger verify --chain "$CHAIN"'
 fi
 
 if [[ -z "$replace" ]]; then
@@ -150,6 +186,17 @@ refuse_replace() { # $1 : motif ; la restauration est retirée, la production re
   in_pg "$staging" 'dropdb --if-exists --force -U "$POSTGRES_USER" "$DB"' || true
   die "!! Refusé : $1"
 }
+[[ "$saved_role" != demo ]] || refuse_replace "sauvegarde de la démonstration : elle ne remplace jamais la base de production"
+[[ "$saved_role" != "?" ]] || refuse_replace "rôle de la sauvegarde restaurée illisible"
+if [[ "$saved_role" == - ]]; then
+  # sauvegarde d'avant le rôle des bases : sans marque, l'API et le worker refuseraient de
+  # démarrer. Migrations puis marque « production » sur la restauration, AVANT la bascule :
+  # refusée (base qui contient de la démo), la production reste en place
+  echo "== Rôle de la base restaurée : production (sauvegarde d'avant le rôle des bases)"
+  compose run --rm --no-deps -e TARGET="$staging" migrate sh -c \
+    'export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$TARGET" && alembic upgrade head && statpulse server claim --role production' ||
+    refuse_replace "la restauration ne peut pas devenir la base de production (motif ci-dessus)"
+fi
 saved_head="$(ledger_head "$staging")" || refuse_replace "journal de la sauvegarde restaurée illisible"
 read -r saved_seq saved_day <<<"$saved_head"
 if ((saved_seq == 0)); then

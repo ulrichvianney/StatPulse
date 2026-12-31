@@ -21,6 +21,8 @@
 # hors du dépôt. Les secrets de l'application sont tirés DANS le VPS, comme sur le serveur.
 # Réponses réelles du plan gratuit pour le simulateur : MOCK_API_SPORTS_SOURCE_DIR=<dossier hors
 # du dépôt> au moment de `up` (sinon : fixtures synthétiques).
+# Mode du serveur écrit dans le .env du VPS par `bootstrap` : STATPULSE_REHEARSAL_SERVER_MODE=demo
+# pour répéter la démonstration puis la bascule (défaut : production).
 set -Eeuo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' # Git Bash : chemins des conteneurs tels quels
 
@@ -170,8 +172,12 @@ SH
   step ".env et backup.env de répétition (valeurs aléatoires tirées dans le VPS)"
   # shellcheck disable=SC1090
   . "$STACK_ENV"
+  local server_mode="${STATPULSE_REHEARSAL_SERVER_MODE:-production}"
+  [[ "$server_mode" == demo || "$server_mode" == production ]] ||
+    die "STATPULSE_REHEARSAL_SERVER_MODE : demo ou production"
+  echo "mode du serveur : $server_mode (STATPULSE_REHEARSAL_SERVER_MODE)"
   compose exec -T -e RECIPIENTS="$recipients" -e S3_KEY="$MINIO_ROOT_USER" \
-    -e S3_SECRET="$MINIO_ROOT_PASSWORD" vps bash -s <<'SH'
+    -e S3_SECRET="$MINIO_ROOT_PASSWORD" -e SERVER_MODE="$server_mode" vps bash -s <<'SH'
 set -euo pipefail
 cd /opt/statpulse
 rand() { openssl rand -hex 32; }
@@ -191,6 +197,7 @@ if grep -q '^JWT_SECRET=.' .env; then
   echo ".env déjà rempli : gardé"
 else
   merge .env <<ENV
+STATPULSE_SERVER_MODE=$SERVER_MODE
 SITE_DOMAIN=statpulse.localhost
 API_DOMAIN=api.statpulse.localhost
 ACME_EMAIL=ops@statpulse.localhost
@@ -285,10 +292,10 @@ cmd_deploy() { # étapes du job deploy de .github/workflows/deploy.yml
   upload() { ssh_ci put "$2" "$(sha256sum <"$1" | cut -d' ' -f1)" <"$1"; }
   upload "$REPO/infra/compose.prod.yml" compose.prod.yml
   upload "$REPO/infra/Caddyfile" caddy/Caddyfile
-  for f in lib.sh deploy.sh backup.sh restore.sh compose.sh; do
+  for f in lib.sh deploy.sh backup.sh restore.sh compose.sh switch-to-production.sh; do
     upload "$REPO/infra/server/$f" "server/$f"
   done
-  echo "7 fichiers déposés dans incoming/"
+  echo "8 fichiers déposés dans incoming/"
   step "Mise en service $tag"
   ssh_ci deploy "$tag" "$OWNER"
 }
@@ -302,6 +309,9 @@ epoch() { date -u -d "$1" +%s 2>/dev/null || die "heure illisible : $1 (ex. 2027
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 
 vps_deployed() { as_root test -f /opt/statpulse/release.env 2>/dev/null; }
+vps_server_mode() { # mode du serveur en service (release.env) ; vide : version d'avant ADR 0020
+  as_deploy sed -n 's/^SERVER_MODE=//p' release.env | tr -d '\r'
+}
 vps_clock_line() { # ligne STATPULSE_REHEARSAL_CLOCK du VPS (vide : heure réelle)
   as_deploy sed -n 's/^STATPULSE_REHEARSAL_CLOCK=//p' .env | tr -d '\r'
 }
@@ -340,6 +350,8 @@ cmd_clock() {
   local sim=${1:-} speed=${2:-1} line="" body real floor vps sim_now now
   [[ -n "$sim" ]] || die "usage : clock <heure simulée ISO, UTC> [vitesse 1 à 60] | clock real"
   vps_deployed || die "VPS non déployé : rehearsal.sh deploy <tag> d'abord"
+  [[ "$(vps_server_mode)" != demo ]] ||
+    die "serveur en démonstration : elle a sa propre horloge (server/compose.sh exec api statpulse demo start|advance)"
   if [[ "$sim" != real ]]; then
     if ! [[ "$speed" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="$speed" 'BEGIN { exit !(v >= 1 && v <= 60) }'; then
       die "vitesse entre 1 et 60 (au moins 1 : l'heure pilotée ne repasse pas derrière l'heure réelle ; au plus 60 : Beat relit l'heure chaque seconde)"
@@ -446,7 +458,7 @@ main() {
       rm -f "$HOME_R/known_hosts" "$HOME_R/caddy-root.crt"
       echo "pile effacée (clés et stack.env gardés dans $HOME_R)"
       ;;
-    *) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
+    *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 2 ;;
   esac
 }
 main "$@"

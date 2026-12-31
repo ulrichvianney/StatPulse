@@ -301,6 +301,16 @@ jobs:
               docker run --rm --network smoke -e DATABASE_URL="$db" statpulse-api:ci alembic upgrade head
               docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
                 statpulse-api:ci statpulse ledger verify
+              # rôle de la base (docs/adr/0020) : marquée pour la production par deploy.sh, elle
+              # est ensuite refusée à une pile de démonstration
+              docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
+                statpulse-api:ci statpulse server claim --role production
+              if docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=demo \
+                  -e STATPULSE_SERVER=true statpulse-api:ci statpulse server claim --role demo; then
+                echo "::error::base de production marquée pour la démonstration"; exit 1
+              fi
+              docker run --rm --network smoke -e DATABASE_URL="$db" -e STATPULSE_MODE=production \
+                statpulse-api:ci statpulse server status --expect production --no-demo-data
               docker run --rm statpulse-api:ci test -f data/seeds/team_aliases_api_sports.csv
               ;;
             worker)
@@ -372,6 +382,7 @@ jobs:
             echo "POSTGRES_USER=statpulse"
             echo "POSTGRES_PASSWORD=$pw"
             echo "POSTGRES_DB=statpulse"
+            echo "STATPULSE_SERVER_MODE=production"
             echo "SITE_DOMAIN=statpulse.invalid"
             echo "API_DOMAIN=api.statpulse.invalid"
             echo "ACME_EMAIL=ops@statpulse.invalid"
@@ -495,6 +506,32 @@ jobs:
           refused_for "no identity matched" \
             "$restore" --identity "$RUNNER_TEMP/autre.key" --latest --replace-production --yes
           [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          # sauvegarde non marquée qui contient de la démo (base simulée remplie par e2e_seed) :
+          # marque « production » refusée AVANT la bascule, la production n'est pas touchée
+          refused_for "données de démonstration" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          [[ "$(psql -d statpulse -c "SELECT to_regclass('public.ci_after_backup')")" == ci_after_backup ]]
+          no_staging
+          # suite : sauvegarde d'une production sans démo, non marquée (d'avant le rôle des
+          # bases), la plus récente
+          psql -d postgres -c "CREATE DATABASE statpulse_sans_demo"
+          (cd "$GITHUB_WORKSPACE" && DATABASE_URL="$DB/statpulse_sans_demo" uv run alembic upgrade head)
+          # remplie : données du schéma public de la base simulée (comptes, matchs), sans démo
+          # (horloge demo_clock exclue) ; tables déjà remplies par les migrations vidées d'abord
+          "$compose" exec -T postgres sh -s <<'SH'
+          set -e
+          { echo 'SET session_replication_role = replica;'
+            psql -U statpulse -At -d statpulse_sans_demo -c "SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') || ' CASCADE;' FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+            pg_dump -U statpulse --data-only -n public -T public.alembic_version -T public.ci_after_backup \
+              -T public.demo_clock statpulse
+          } | psql -U statpulse -q -v ON_ERROR_STOP=1 -d statpulse_sans_demo
+          SH
+          users="$(psql -d statpulse_sans_demo -c "SELECT count(*) FROM users")"
+          [[ "$users" -gt 0 ]]
+          cp "$STATPULSE_ROOT/release.env" "$RUNNER_TEMP/release.env.ci"
+          echo STATPULSE_DATABASE=statpulse_sans_demo >> "$STATPULSE_ROOT/release.env"
+          "$STATPULSE_ROOT/server/backup.sh" sans-demo
+          cp "$RUNNER_TEMP/release.env.ci" "$STATPULSE_ROOT/release.env"
           # lignes du journal de production écrites après la sauvegarde (copie de la chaîne
           # démo) : le remplacement les effacerait, il est refusé
           psql -d statpulse <<'SQL'
@@ -529,5 +566,56 @@ jobs:
           "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
           [[ "$(psql -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'statpulse_avant_%'")" == 2 ]]
           no_staging
+          # base restaurée marquée « production » avant la bascule, chaîne intacte
+          [[ "$(psql -d statpulse -c "SELECT role FROM server_role")" == production ]]
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM users")" == "$users" ]]
           cd "$GITHUB_WORKSPACE"
-          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo
+          DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain normal
+
+      - name: Démonstration sur le serveur (ADR 0020), sauvegardes à part, remplacement refusé
+        run: |
+          root="$STATPULSE_ROOT"
+          compose="$root/server/compose.sh"
+          restore="$root/server/restore.sh"
+          psql() { "$compose" exec -T postgres psql -U statpulse -v ON_ERROR_STOP=1 -At "$@"; }
+          refused_for() { # $1 : motif attendu dans la sortie ; puis la commande, qui doit échouer
+            local reason=$1 out
+            shift
+            if out="$("$@" 2>&1)"; then
+              printf '%s\n' "$out"; echo "::error::accepté à tort : $*"; exit 1
+            fi
+            printf '%s\n' "$out"
+            grep -qF "$reason" <<<"$out" || { echo "::error::refus sans le motif « $reason »"; exit 1; }
+          }
+          # base de démonstration marquée « demo », remplie de données synthétiques
+          psql -d postgres -c "CREATE DATABASE statpulse_demo"
+          export DATABASE_URL="$DB/statpulse_demo"
+          uv run alembic upgrade head
+          STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out "$RUNNER_TEMP/accounts-demo.json"
+          STATPULSE_MODE=demo STATPULSE_SERVER=true uv run statpulse server claim --role demo
+          # serveur en démonstration : release.env et .env comme les écrit deploy.sh
+          cp "$root/release.env" "$RUNNER_TEMP/release.env.prod"
+          cp "$root/.env" "$RUNNER_TEMP/env.prod"
+          printf 'IMAGE_TAG=v0.0.0-ci\nIMAGE_OWNER=ci\nSERVER_MODE=demo\nSTATPULSE_DATABASE=statpulse_demo\n' > "$root/release.env"
+          sed -i 's/^STATPULSE_SERVER_MODE=production$/STATPULSE_SERVER_MODE=demo/' "$root/.env"
+          "$root/server/backup.sh" ci
+          set -- "$RUNNER_TEMP"/offsite/demo/statpulse-*-demo-ci.dump.age
+          [[ $# -eq 1 && -s $1 ]]
+          demo_dump="$1"
+          # --latest : dossier de la démonstration, chaîne démo vérifiée
+          out="$("$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse_demo_test)"
+          printf '%s\n' "$out"
+          grep -qF "rôle de la base : demo" <<<"$out"
+          grep -qF "Journal démo intact" <<<"$out"
+          refused_for "réservé à la production" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          refused_for "base réservée" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse_demo
+          # retour au serveur de production : la sauvegarde de la démonstration ne remplace
+          # jamais sa base
+          cp "$RUNNER_TEMP/release.env.prod" "$root/release.env"
+          cp "$RUNNER_TEMP/env.prod" "$root/.env"
+          rows="$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")"
+          refused_for "sauvegarde de la démonstration" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --file "$demo_dump" --replace-production --yes
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]
