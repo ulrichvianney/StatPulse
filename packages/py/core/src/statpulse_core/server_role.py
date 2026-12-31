@@ -60,7 +60,8 @@ async def _schemas(session: AsyncSession) -> tuple[str, str]:
 
 async def _exists(session: AsyncSession, schema: str, table: str) -> bool:
     found = await session.scalar(
-        text("SELECT to_regclass(:name) IS NOT NULL"), {"name": f"{_quoted(schema)}.{table}"}
+        text("SELECT to_regclass(:name) IS NOT NULL"),
+        {"name": f"{_quoted(schema)}.{_quoted(table)}"},
     )
     return bool(found)
 

@@ -48,8 +48,12 @@ done
 # pile en service (release.env de deploy.sh) : base et dossier de la démonstration à part
 mode="" database=""
 if [[ -f release.env ]]; then
-  mode="$(load_env release.env && printf '%s' "${SERVER_MODE:-}")" || fail "release.env illisible"
-  database="$(load_env release.env && printf '%s' "${STATPULSE_DATABASE:-}")" || fail "release.env illisible"
+  # une seule lecture : mode et base toujours de la même version (release.env réécrit d'un bloc)
+  pair="$(load_env release.env && printf '%s %s' "${SERVER_MODE:--}" "${STATPULSE_DATABASE:--}")" ||
+    fail "release.env illisible"
+  read -r mode database <<<"$pair"
+  [[ "$mode" != - ]] || mode=""
+  [[ "$database" != - ]] || database=""
 fi
 [[ -z "$database" || "$database" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fail "STATPULSE_DATABASE invalide (release.env)"
 REMOTE="${BACKUP_REMOTE%/}"

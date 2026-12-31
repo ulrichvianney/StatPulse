@@ -542,3 +542,51 @@ jobs:
           no_staging
           cd "$GITHUB_WORKSPACE"
           DATABASE_URL="$DB/statpulse" uv run statpulse ledger verify --chain demo
+
+      - name: Démonstration sur le serveur (ADR 0020), sauvegardes à part, remplacement refusé
+        run: |
+          root="$STATPULSE_ROOT"
+          compose="$root/server/compose.sh"
+          restore="$root/server/restore.sh"
+          psql() { "$compose" exec -T postgres psql -U statpulse -v ON_ERROR_STOP=1 -At "$@"; }
+          refused_for() { # $1 : motif attendu dans la sortie ; puis la commande, qui doit échouer
+            local reason=$1 out
+            shift
+            if out="$("$@" 2>&1)"; then
+              printf '%s\n' "$out"; echo "::error::accepté à tort : $*"; exit 1
+            fi
+            printf '%s\n' "$out"
+            grep -qF "$reason" <<<"$out" || { echo "::error::refus sans le motif « $reason »"; exit 1; }
+          }
+          # base de démonstration marquée « demo », remplie de données synthétiques
+          psql -d postgres -c "CREATE DATABASE statpulse_demo"
+          export DATABASE_URL="$DB/statpulse_demo"
+          uv run alembic upgrade head
+          STATPULSE_MODE=demo uv run python services/api/scripts/e2e_seed.py --out "$RUNNER_TEMP/accounts-demo.json"
+          STATPULSE_MODE=demo STATPULSE_SERVER=true uv run statpulse server claim --role demo
+          # serveur en démonstration : release.env et .env comme les écrit deploy.sh
+          cp "$root/release.env" "$RUNNER_TEMP/release.env.prod"
+          cp "$root/.env" "$RUNNER_TEMP/env.prod"
+          printf 'IMAGE_TAG=v0.0.0-ci\nIMAGE_OWNER=ci\nSERVER_MODE=demo\nSTATPULSE_DATABASE=statpulse_demo\n' > "$root/release.env"
+          sed -i 's/^STATPULSE_SERVER_MODE=production$/STATPULSE_SERVER_MODE=demo/' "$root/.env"
+          "$root/server/backup.sh" ci
+          set -- "$RUNNER_TEMP"/offsite/demo/statpulse-*-demo-ci.dump.age
+          [[ $# -eq 1 && -s $1 ]]
+          demo_dump="$1"
+          # --latest : dossier de la démonstration, chaîne démo vérifiée
+          out="$("$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse_demo_test)"
+          printf '%s\n' "$out"
+          grep -qF "rôle de la base : demo" <<<"$out"
+          grep -qF "Journal démo intact" <<<"$out"
+          refused_for "réservé à la production" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --replace-production --yes
+          refused_for "base réservée" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --latest --target statpulse_demo
+          # retour au serveur de production : la sauvegarde de la démonstration ne remplace
+          # jamais sa base
+          cp "$RUNNER_TEMP/release.env.prod" "$root/release.env"
+          cp "$RUNNER_TEMP/env.prod" "$root/.env"
+          rows="$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")"
+          refused_for "sauvegarde de la démonstration" \
+            "$restore" --identity "$RUNNER_TEMP/age.key" --file "$demo_dump" --replace-production --yes
+          [[ "$(psql -d statpulse -c "SELECT count(*) FROM public.prediction_ledger")" == "$rows" ]]

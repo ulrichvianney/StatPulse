@@ -71,10 +71,13 @@ def _run[T](
     *,
     clock: bool = True,
     piloted: bool = True,
+    role_check: bool = True,
 ) -> T:
     """Exécute `job` sur la chaîne `mode` (défaut : STATPULSE_MODE) avec l'horloge de ce mode.
 
-    `piloted=False` : heure du système même pendant la répétition (comptes du back-office)."""
+    `piloted=False` : heure du système même pendant la répétition (comptes du back-office).
+    Sur le serveur, la base doit porter le rôle de la pile (docs/adr/0020), comme pour l'API et
+    le worker ; `role_check=False` pour les commandes qui l'écrivent ou ne font que lire."""
 
     async def main() -> T:
         settings = get_settings()
@@ -88,6 +91,12 @@ def _run[T](
         engine = create_engine(mode=chosen)
         sessions = create_session_factory(engine)
         try:
+            if role_check:
+                try:
+                    await server_role.ensure(engine, settings.server_role)
+                except server_role.RoleError as exc:
+                    typer.echo(f"Rôle de la base : {exc}", err=True)
+                    raise typer.Exit(2) from exc
             if clock:
                 async with sessions() as session:
                     try:
@@ -615,7 +624,7 @@ def ledger_verify(
     broken = False
     modes: list[Mode] = ["normal", "demo"] if chain == "both" else [chain]  # type: ignore[list-item]
     for mode in modes:
-        report = _run(job, mode, clock=False)
+        report = _run(job, mode, clock=False, role_check=False)  # lecture seule
         label = CHAIN_LABEL[mode]
         if report.ok:
             typer.echo(
@@ -837,7 +846,7 @@ def server_claim(
             return await server_role.claim(session, role)
 
     try:
-        written = _run(job, "normal", clock=False, piloted=False)
+        written = _run(job, "normal", clock=False, piloted=False, role_check=False)
     except server_role.RoleError as exc:
         typer.echo(f"Refusé : {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -866,7 +875,7 @@ def server_status(
         async with sessions() as session:
             return await server_role.contents(session)
 
-    seen = _run(job, "normal", clock=False, piloted=False)
+    seen = _run(job, "normal", clock=False, piloted=False, role_check=False)
     typer.echo(f"Rôle de la base        : {seen.role or 'non marquée'}")
     typer.echo(f"Journal de production  : {seen.production_ledger} ligne(s)")
     typer.echo(f"Comptes                : {seen.users}")

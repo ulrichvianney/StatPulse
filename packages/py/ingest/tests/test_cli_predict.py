@@ -211,3 +211,31 @@ def test_server_commands_and_no_publication_in_demo(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(cli, "_run", lambda job, *a, **k: asyncio.run(job(None)))
     result = runner.invoke(cli.app, ["ledger", "publish"])
     assert result.exit_code == 2 and "démonstration" in result.output
+
+
+def test_cli_checks_the_role_of_the_base_on_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sur le serveur, une commande qui écrit refuse une base de l'autre rôle (ADR 0020), comme
+    l'API et le worker ; `server status` et `ledger verify` ne font que lire."""
+    from statpulse_core import server_role
+    from statpulse_core.settings import Settings
+
+    demo = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        database_url="postgresql+asyncpg://u:p@127.0.0.1:1/x",
+        statpulse_mode="demo",
+        statpulse_server=True,
+    )
+    from statpulse_core import db
+
+    monkeypatch.setattr(cli, "get_settings", lambda: demo)
+    monkeypatch.setattr(db, "get_settings", lambda: demo)  # moteur créé, jamais connecté
+    checked: list[str | None] = []
+
+    async def wrong_base(engine: object, role: str | None) -> None:
+        checked.append(role)
+        raise server_role.RoleError("cette base est celle de la production")
+
+    monkeypatch.setattr(server_role, "ensure", wrong_base)
+    result = runner.invoke(cli.app, ["ledger", "seal"])
+    assert result.exit_code == 2 and "celle de la production" in result.output
+    assert checked == ["demo"]

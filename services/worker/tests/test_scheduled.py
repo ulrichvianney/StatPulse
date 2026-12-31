@@ -313,3 +313,32 @@ async def test_night_sync_fails_when_every_provider_call_fails(
     async with AsyncSession(engine) as session:
         run = (await session.execute(select(JobRun))).scalar_one()
     assert run.status == "failed" and (run.details or {}).get("error") == failed["error"]
+
+
+def test_worker_stops_on_a_base_of_the_other_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Worker du serveur (ADR 0020) : base de l'autre rôle, arrêt avant les processus et Beat
+    (SystemExit, que les signaux de Celery ne rattrapent pas) ; hors serveur, rien n'est lu."""
+    from celery.signals import worker_init
+
+    from statpulse_core import server_role
+    from statpulse_worker import tasks
+
+    seen: list[str | None] = []
+
+    async def wrong_base(engine: object, role: str | None) -> None:
+        seen.append(role)
+        raise server_role.RoleError("cette base est celle de la production")
+
+    monkeypatch.setattr(server_role, "ensure", wrong_base)
+    tasks.check_server_role(_settings())  # hors serveur : aucune vérification
+    assert seen == []
+    demo = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        statpulse_mode="demo",
+        statpulse_server=True,
+        database_url="postgresql+asyncpg://u:p@127.0.0.1:1/x",
+    )
+    monkeypatch.setattr(tasks, "get_settings", lambda: demo)
+    with pytest.raises(SystemExit):
+        worker_init.send(sender=None)
+    assert seen == ["demo"]

@@ -78,11 +78,19 @@ fi
 
 cp release.env release.env.demo
 cp -p .env .env.demo
+# retour à la démo : .env en mode démo, même si l'exploitant l'avait déjà passé en production
+sed -i 's/^STATPULSE_SERVER_MODE=.*/STATPULSE_SERVER_MODE=demo/' .env.demo
+# jeton de la bascule : deploy.sh n'accepte --from-demo que de ce script (sauvegarde, Redis
+# vidé, tâches planifiées coupées, base vierge vérifiés ici)
+(umask 077 && od -An -N16 -tx1 /dev/urandom | tr -d ' \n' >.switch-token)
+STATPULSE_SWITCH_TOKEN="$(cat .switch-token)"
+export STATPULSE_SWITCH_TOKEN
 stage="demo" # demo : la démonstration peut revenir telle quelle ; production : base supprimée
 back_to_demo() {
   local status=$?
   trap - EXIT
   set +e
+  rm -f .switch-token
   ((status != 0)) || exit 0
   if [[ "$stage" == demo ]]; then
     echo "!! Bascule interrompue : retour à la démonstration ($TAG, base $demo_db)" >&2
@@ -121,15 +129,16 @@ echo "== Mise en service de la production ($TAG)"
 "$ROOT/server/deploy.sh" "$TAG" --from-demo
 
 stage="production"
-rm -f release.env.demo .env.demo
+rm -f release.env.demo .env.demo .switch-token
 echo "== Base de démonstration supprimée ($demo_db)"
 compose exec -T -e DB="$demo_db" postgres sh -c 'dropdb --force -U "$POSTGRES_USER" "$DB"'
 
 echo "== Vérifications"
-left="$(query postgres <<<"SELECT count(*) FROM pg_database WHERE datname LIKE '%\_demo'")"
-[[ "$left" == 0 ]] || { echo "!! base(s) de démonstration encore présentes : $left" >&2; exit 1; }
+left="$(query postgres <<<"SELECT count(*) FROM pg_database WHERE datname = '$demo_db'")"
+[[ "$left" == 0 ]] || { echo "!! base de démonstration $demo_db encore présente" >&2; exit 1; }
 compose exec -T api statpulse server status --expect production --no-demo-data
 printf '%s bascule de la démonstration vers la production (%s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TAG" >>releases.log
 trap - EXIT
 echo "== Production en service ($TAG), tâches planifiées coupées (STATPULSE_BEAT_ENABLED=false)"
 echo "   sauvegarde de la démonstration gardée dans BACKUP_REMOTE/demo (étiquette fin-de-demo)"
+echo "   images de la version d'avant la démonstration supprimées : retour arrière par le registre seulement"

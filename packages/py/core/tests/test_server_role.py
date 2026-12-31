@@ -92,3 +92,20 @@ async def test_demo_session_reads_the_role_of_the_main_schema(
                 await server_role.check(session, "production")
         finally:
             await session.close()
+
+
+async def test_demo_refuses_an_unmarked_base_with_a_production_ledger(
+    migrated: tuple[AsyncEngine, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Base non marquée qui contient un journal de production : jamais marquée pour la démo
+    (le journal, rempli par le moteur, est simulé par le relevé de contenu)."""
+    engine, _ = migrated
+
+    async def with_ledger(session: AsyncSession) -> server_role.Contents:
+        return server_role.Contents(None, {}, 3, 0)
+
+    monkeypatch.setattr(server_role, "contents", with_ledger)
+    with pytest.raises(server_role.RoleError, match="journal de production"):
+        await _claim(engine, "demo")
+    async with _sessions(engine)() as session:
+        assert await server_role.current(session) is None

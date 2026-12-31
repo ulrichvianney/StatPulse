@@ -126,7 +126,10 @@ DATABASE="$BASE_DB"
 if [[ "$MODE" == demo ]]; then DATABASE="${BASE_DB}_demo"; fi
 if [[ -n "$FROM_DEMO" ]]; then
   # bascule (switch-to-production.sh) : même version, base de production neuve
-  if [[ "$PREVIOUS_MODE" != demo || "$MODE" != production || "$PREVIOUS" != "$TAG" ]]; then
+  token=""
+  if [[ -f .switch-token ]]; then token="$(cat .switch-token)"; fi
+  if [[ "$PREVIOUS_MODE" != demo || "$MODE" != production || "$PREVIOUS" != "$TAG" ||
+    -z "$token" || "${STATPULSE_SWITCH_TOKEN:-}" != "$token" ]]; then
     echo "--from-demo : réservé à server/switch-to-production.sh (démonstration en service en $TAG)" >&2
     exit 2
   fi

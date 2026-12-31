@@ -40,8 +40,12 @@ Jusqu'ici `compose.prod.yml` imposait `STATPULSE_MODE=production` (ADR 0015).
   production pour la démo).
 - L'API et le worker du serveur vérifient le rôle au démarrage (`statpulse_core.server_role`) : une
   pile démo branchée sur la base de production, ou l'inverse, ne démarre pas (le déploiement
-  échoue au contrôle de santé et revient en arrière). Hors serveur (poste, tests), aucune
-  vérification.
+  échoue au contrôle de santé et revient en arrière). Les commandes `statpulse` qui écrivent font
+  la même vérification (`ledger verify` et `server claim|status` exceptés). Hors serveur (poste,
+  tests), aucune vérification.
+- `restore.sh --replace-production` avec une sauvegarde d'avant ce rôle (non marquée) : migrations
+  puis marque `production` avant de relancer les services, refusée si la base contient de la démo.
+  La chaîne vérifiée après une restauration est celle du rôle de la sauvegarde.
 
 ### Démonstration sur le serveur
 
@@ -69,7 +73,8 @@ Jusqu'ici `compose.prod.yml` imposait `STATPULSE_MODE=production` (ADR 0015).
 3. Vide Redis (cache des réponses de l'API, files Celery, état des alertes).
 4. Passe `STATPULSE_SERVER_MODE=production` et lance `deploy.sh <version en service> --from-demo` :
    pas de sauvegarde avant migration (base neuve), migrations, rôle `production`, santé jusqu'au
-   `/health` public.
+   `/health` public. `--from-demo` n'est accepté qu'avec le jeton de la bascule (fichier
+   `.switch-token` et variable `STATPULSE_SWITCH_TOKEN`) : lancé à la main, il est refusé.
 5. Supprime la base de démonstration, puis vérifie : plus aucune base `*_demo`, rôle `production`,
    aucune donnée de démonstration (`statpulse server status --expect production --no-demo-data`).
 
@@ -86,6 +91,11 @@ sauvegarde `fin-de-demo`, restaurable en base de test.
   script ; aucun serveur réel n'existe encore.
 - Le dossier `BACKUP_REMOTE/demo` n'est plus purgé après la bascule : le garder le temps voulu,
   puis le vider à la main.
+- Après la bascule, version précédente et version en service sont la même : les images de la
+  version d'avant la démonstration sont supprimées du serveur, le retour arrière passe par le
+  registre.
+- Un retour arrière de la démonstration vers une version antérieure à cet ADR ferait tourner
+  des images sans ces garde-fous : ne pas le faire (aucune n'a jamais servi en démonstration).
 
 ## Alternatives écartées
 

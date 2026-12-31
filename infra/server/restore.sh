@@ -122,6 +122,16 @@ in_pg "$staging" 'dropdb --if-exists --force -U "$POSTGRES_USER" "$DB" && create
 age -d -i "$identity" "$archive" \
   | in_pg "$staging" 'pg_restore -U "$POSTGRES_USER" -d "$DB" --no-owner --exit-on-error'
 
+# rôle de la base sauvegardée (docs/adr/0020) ; « - » : sauvegarde d'avant le rôle des bases.
+# Il choisit la chaîne vérifiée : une sauvegarde de la démonstration restaurée sur le serveur de
+# production (consultation en base de test) voit sa chaîne démo vérifiée, pas une chaîne vide.
+saved_role="$(query "$staging" <<<"SELECT CASE WHEN to_regclass('public.server_role') IS NULL THEN '-'
+  ELSE coalesce((SELECT role FROM public.server_role WHERE id = 1), '-') END")" || saved_role="?"
+case "$saved_role" in
+  demo) chain=demo ;;
+  production) chain=normal ;;
+esac
+
 echo "== Lignes restaurées"
 query "$staging" <<'SQL'
 SELECT 'users', count(*) FROM users
@@ -135,14 +145,13 @@ SELECT 'demo.prediction_ledger', count(*) FROM demo.prediction_ledger
 UNION ALL SELECT 'demo.ledger_daily_hashes', count(*) FROM demo.ledger_daily_hashes;
 SQL
 fi
-# rôle de la base sauvegardée (docs/adr/0020) ; « - » : sauvegarde d'avant le rôle des bases
-saved_role="$(query "$staging" <<<"SELECT CASE WHEN to_regclass('public.server_role') IS NULL THEN '-'
-  ELSE coalesce((SELECT role FROM public.server_role WHERE id = 1), '-') END")" || saved_role="?"
 echo "rôle de la base : $saved_role"
 
 if [[ -n "$verify" ]]; then
   echo "== Vérification de la chaîne du journal"
-  compose run --rm --no-deps -e TARGET="$staging" -e CHAIN="$chain" migrate sh -c \
+  # mode de la chaîne vérifiée, hors des gardes du serveur (lecture seule, base de restauration)
+  compose run --rm --no-deps -e TARGET="$staging" -e CHAIN="$chain" -e STATPULSE_MODE="$chain" \
+    -e STATPULSE_SERVER=false -e STATPULSE_REHEARSAL_CLOCK= migrate sh -c \
     'DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/$TARGET" statpulse ledger verify --chain "$CHAIN"'
 fi
 
@@ -227,6 +236,13 @@ ALTER DATABASE "$production_db" RENAME TO "$old";
 ALTER DATABASE "$staging" RENAME TO "$production_db";
 COMMIT;
 SQL
+if [[ "$saved_role" == - ]]; then
+  # sauvegarde d'avant le rôle des bases : sans marque, l'API et le worker refuseraient de
+  # démarrer ; migrations puis marque « production » (refusée si la base contient de la démo)
+  echo "== Rôle de la base restaurée : production (sauvegarde d'avant le rôle des bases)"
+  compose run --rm --no-deps migrate
+  compose run --rm --no-deps migrate statpulse server claim --role production
+fi
 if [[ -n "$stopped" ]]; then
   # shellcheck disable=SC2086
   compose up -d $stopped
