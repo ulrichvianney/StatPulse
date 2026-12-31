@@ -64,6 +64,12 @@ simulateur, et refuse toute heure antérieure à la plus avancée des deux horlo
 (Ctrl-C) pendant le changement, il laisse api et worker arrêtés : relancer `clock`, ou
 `rehearsal.sh vps server/compose.sh up -d api worker`.
 
+Mode du serveur (ADR 0020) : `bootstrap` écrit `STATPULSE_SERVER_MODE=production` dans le `.env`
+du VPS, ou `demo` avec `STATPULSE_REHEARSAL_SERVER_MODE=demo` (pile remise à zéro avant). En
+démonstration, `clock` est refusé : la démo a sa propre horloge (`statpulse demo start|advance`).
+La bascule se répète par `rehearsal.sh vps server/switch-to-production.sh` (section 10 de
+`docs/exploitation/repetition.md`).
+
 Secrets, clés SSH et clés age privées : `STATPULSE_REHEARSAL_HOME` (par défaut
 `~/.statpulse-rehearsal`). Le script refuse un dossier situé dans le dépôt. Les secrets de
 l'application (`.env`) sont tirés dans le VPS, comme sur le serveur.
