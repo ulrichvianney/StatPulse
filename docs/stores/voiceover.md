@@ -8,8 +8,9 @@ chiffres et de dates sont à remplacer par ceux de l'écran.
 
 ## Préparation
 
-- **Build** : la build TestFlight (variante production) ou, à défaut, la build `preview`. Le
-  client de développement convient aussi, mais son menu de développement ajoute des éléments.
+- **Build** : la build TestFlight (variante production). La build `preview` convient pour tout
+  sauf le VIP et les achats : sans clé RevenueCat iOS, elle affiche « Les abonnements ne sont pas
+  encore disponibles… ». Le client de développement ajoute son menu de développement.
 - **Compte** : un compte de test, jamais un compte réel de bêta-testeur ; un second compte VIP
   (achat en bac à sable) pour les écrans réservés.
 - **VoiceOver** : Réglages > Accessibilité > VoiceOver. Raccourci conseillé : Réglages >
@@ -42,20 +43,22 @@ Chaque point se coche, ou se note avec la phrase réellement prononcée.
 
 ### Bandeau de démonstration (serveur en démonstration seulement)
 
-- [ ] Un seul arrêt : « Mode démonstration. Date simulée : 19 janvier 2025 à 09:00 ».
+- [ ] Un seul arrêt : « Mode démonstration. Date simulée : 19 janv. 2025, 09:00 ».
 - [ ] Jamais tronqué, même à la taille maximale.
 
 ### Matchs
 
 - [ ] « Matchs du jour » lu comme titre.
-- [ ] Barre des jours : un arrêt par jour (« Aujourd'hui », « Hier », « Demain » ou la date),
-      le jour choisi annoncé sélectionné ; « Choisir une date dans le calendrier » ; « Revenir à
-      aujourd'hui » quand un autre jour est affiché.
-- [ ] Filtre : « Filtrer par compétition », puis « Tous » et chaque compétition, la choisie
-      annoncée sélectionnée.
-- [ ] Carte d'un match à venir : **un seul arrêt**, lu en phrase : compétition et heure,
-      « Arsenal contre Chelsea », « Arsenal 45 %, nul 27 %, Chelsea 28 % », « Confiance
-      moyenne », puis l'indication « Ouvrir la fiche du match ». La barre colorée n'est pas lue.
+- [ ] Barre des jours : un arrêt par jour, lu en entier (« Aujourd'hui, mercredi 31 décembre »,
+      « Demain, jeudi 1 janvier », « Samedi 3 janvier »), avec le rôle onglet, le jour choisi
+      annoncé sélectionné ; « Choisir une date dans le calendrier » ; « Revenir à aujourd'hui »
+      quand un autre jour est affiché.
+- [ ] Filtre : « Tous » et chaque compétition, la choisie annoncée sélectionnée. Le libellé
+      « Filtrer par compétition » est posé sur la liste défilante : noter s'il est lu.
+- [ ] Carte d'un match à venir : **un seul arrêt**, lu en phrase, morceaux séparés par une
+      pause : « Premier League, 21:00 », « Analyse gratuite » (ou « VIP »), « Arsenal contre
+      Chelsea », « Arsenal 45 %, nul 27 %, Chelsea 28 % », « Confiance moyenne », puis
+      l'indication « Ouvrir la fiche du match ». La barre colorée n'est pas lue.
 - [ ] Carte réservée au VIP (sans compte VIP) : « Probabilités réservées aux abonnés VIP »,
       aucune probabilité lue.
 - [ ] Carte d'un match terminé : « Score final : Arsenal 2, Chelsea 1 », sans « tiret ».
@@ -99,7 +102,8 @@ Chaque point se coche, ou se note avec la phrase réellement prononcée.
       meilleur »).
 - [ ] Calibration : un arrêt par tranche, « Tranche 40-50 % : annoncé 45 %, observé 47 % », puis
       le nombre d'issues.
-- [ ] Journal scellé : un arrêt par jour ; « Voir le fichier publié » ouvre la page publiée.
+- [ ] Journal scellé : deux arrêts par jour, le texte (« 2025-01-18 · 11 lignes · … »), puis le
+      lien « Voir le fichier publié », qui ouvre la page publiée.
 - [ ] Taille maximale : tranches empilées au-dessus de leur barre, rien de tronqué.
 
 ### Compte, sans compte
@@ -115,14 +119,16 @@ Chaque point se coche, ou se note avec la phrase réellement prononcée.
 - [ ] Bouton pendant l'envoi : garde son libellé (« Créer mon compte », « Se connecter ») et
       annonce l'état occupé.
 - [ ] « Mot de passe oublié ? », puis le message de confirmation annoncé après l'envoi.
-- [ ] « Continuer avec Apple » (bouton du système, libellé traduit par iOS) et « Continuer avec
-      Google ».
+- [ ] « Continuer avec Apple », bouton (notre libellé, pas le bouton du système), et
+      « Continuer avec Google », présent seulement si `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` est
+      défini dans l'environnement EAS de la build.
 - [ ] Première connexion Apple ou Google : « Encore une étape », champs date et pays, « Continuer ».
 
 ### Compte, connecté
 
-- [ ] « Connecté : … (Apple) » ou « (e-mail) », puis « Abonnement », « Gratuit » ou « VIP
-      actif », et « Vos droits sont vérifiés par notre serveur. »
+- [ ] « Connecté : Apple » (compte Apple) ou « Connecté : adresse@exemple.fr » (compte e-mail),
+      puis « Abonnement, Gratuit » ou « Abonnement, VIP jusqu'au … », et « Vos droits sont
+      vérifiés par notre serveur. »
 - [ ] Interrupteurs « Analyses du lendemain publiées » et « Analyse recalculée d'un match
       suivi » : un seul arrêt, état (activé ou désactivé), puis l'indication. Le nouvel état est
       annoncé après un double appui.
@@ -135,12 +141,13 @@ Chaque point se coche, ou se note avec la phrase réellement prononcée.
       notification. » annoncé.
 - [ ] Aide : numéro lu en chiffres, « Ouvrir joueurs-info-service.fr ».
 - [ ] « Donner un avis », « Se déconnecter », « Supprimer mon compte » ; la confirmation de
-      suppression est lue (titre, texte, « Annuler », « Supprimer définitivement »).
+      suppression est lue (titre, texte, « Supprimer définitivement », « Annuler »).
 - [ ] Taille maximale : réglages empilés sous leur libellé, boutons − et + sous le libellé.
 
 ### Donner un avis
 
-- [ ] « Votre message, champ de texte », compteur lu « 12 sur 2000 caractères ».
+- [ ] Champ du message et compteur lu « 12 sur 2000 caractères ». Le libellé visible « Votre
+      message » n'est pas masqué : noter s'il est lu deux fois (texte, puis champ).
 - [ ] « Joindre une capture d'écran » ouvre le sélecteur de photos du système, lisible par
       VoiceOver ; « Capture jointe », « Choisir une autre capture », « Retirer la capture ».
 - [ ] Accord « J'accepte d'envoyer cette capture à l'équipe StatPulse », avec son indication.
@@ -149,14 +156,18 @@ Chaque point se coche, ou se note avec la phrase réellement prononcée.
 
 ### VIP
 
-- [ ] « StatPulse VIP » comme titre, sous-titre, puis les trois avantages, chacun lu avec son
-      détail.
-- [ ] Chaque formule lue avec son nom, son prix tel que le store l'affiche et sa note
-      (« Mensuel, 4,99 €, / mois, Sans engagement ») ; la choisie annoncée sélectionnée.
+- [ ] « Toute l'analyse, sur chaque match » comme titre, puis « 5 championnats, Ligue des
+      champions et Ligue Europa. » ; chaque avantage en deux arrêts (titre, puis détail).
+- [ ] Chaque formule lue dans l'ordre de ses textes : « Mensuel, Sans engagement, 4,99 € / mois »
+      (prix tel que le store l'affiche) ; noter comment l'état choisi est annoncé
+      (« sélectionné » ou « coché »).
 - [ ] « Continuer · Mensuel », puis la feuille d'achat d'Apple, lisible par VoiceOver.
-- [ ] Après l'achat : « Achat enregistré. Vérification de l'abonnement par notre serveur… »
-      annoncé, puis « Votre abonnement VIP est actif. »
-- [ ] « Restaurer mes achats » : « Achats restaurés. » ou « Aucun abonnement actif à restaurer. »
+- [ ] Après l'achat : « Votre abonnement VIP est actif. » s'affiche (texte simple, noter s'il
+      est annoncé) ; « Achat enregistré. Vérification de l'abonnement par notre serveur… »
+      seulement si le serveur tarde.
+- [ ] « Restaurer mes achats », présent seulement sur un compte sans VIP : « Achats
+      restaurés. », « Abonnement retrouvé. Vérification par notre serveur en cours… » ou
+      « Aucun abonnement actif à restaurer. »
 - [ ] Texte légal lu en entier, liens « Conditions d'utilisation » et « Confidentialité ».
 
 ### Pages d'information (Méthodologie, Conditions, Confidentialité, Mentions légales)
@@ -166,8 +177,9 @@ Chaque point se coche, ou se note avec la phrase réellement prononcée.
 ## Compromis déjà connus (à ne pas relever comme nouveaux)
 
 - Après un chargement, le focus revient en haut de l'écran.
-- « Passer VIP » est annoncé comme un lien ; les titres d'équipe des absences et « Résultat du
-  match » ne sont pas des titres.
+- Sous TalkBack, « Devenir VIP » est annoncé comme un lien (sous iOS, il a le rôle bouton : noter
+  la phrase réelle) ; les titres d'équipe des absences et « Résultat du match » ne sont pas des
+  titres.
 - Un pays est lu par son nom mais affiché par son code (« SN »).
 - Sous iOS, un choix de pays n'expose plus son code aux parcours Maestro (`country-SN`).
 
